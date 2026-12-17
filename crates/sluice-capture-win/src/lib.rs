@@ -2,15 +2,19 @@
 //!
 //! Consumes the `Microsoft-Windows-Kernel-Network` ETW provider with
 //! `ferrisetw`: TCP/UDP send and receive events carry the PID and size, which
-//! are summed per process in an [`Accumulator`]. Needs administrator rights,
+//! are summed per process in an [`Accumulator`] and per flow in a
+//! [`FlowTable`]. Needs administrator rights,
 //! so it only runs inside `sluiced`.
 
 #![cfg(windows)]
 
 pub mod accumulator;
 pub mod events;
+pub mod flows;
 pub mod process;
 
+use std::collections::HashSet;
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,11 +23,17 @@ use ferrisetw::parser::Parser;
 use ferrisetw::provider::Provider;
 use ferrisetw::trace::{stop_trace_by_name, UserTrace};
 use ferrisetw::{EventRecord, SchemaLocator, GUID};
-use sluice_core::{ByteDelta, Capture, Error, Result};
+use sluice_core::{
+    canonical, ByteDelta, Capture, ConnectionSource, Error, FlowDelta, FlowKey, Pid, Result,
+    TableRow,
+};
 use windows_sys::Win32::System::Diagnostics::Etw::EVENT_RECORD;
 
 use crate::accumulator::Accumulator;
-use crate::events::{is_ipv6_event, is_loopback, map_event_id, read_transfer, Transfer};
+use crate::events::{
+    is_ipv6_event, is_loopback, map_event_id, read_transfer, remote_end, Transfer,
+};
+use crate::flows::FlowTable;
 
 /// `Microsoft-Windows-Kernel-Network`.
 const KERNEL_NETWORK: GUID = GUID::from_u128(0x7dd42a49_5329_4832_8dfd_43d979153a88);
@@ -46,6 +56,7 @@ pub struct EtwCapture {
 #[derive(Default)]
 struct Shared {
     acc: Accumulator,
+    flows: FlowTable,
     parse_errors: AtomicU64,
     layouts: LayoutCache,
 }
@@ -91,6 +102,15 @@ impl EtwCapture {
         })
     }
 
+    /// A handle for per-flow detail. It shares this capture's state; once the
+    /// capture is dropped the ETW session stops and the handle sees no new
+    /// data.
+    pub fn connection_source(&self) -> EtwConnections {
+        EtwConnections {
+            shared: Arc::clone(&self.shared),
+        }
+    }
+
     /// Logs the parse errors counted by the callback, at most once per minute.
     fn log_parse_errors(&mut self) {
         let errors = &self.shared.parse_errors;
@@ -114,6 +134,28 @@ impl Capture for EtwCapture {
     }
 }
 
+/// Per-flow byte counts from the capture's ETW session, as a
+/// [`ConnectionSource`]. Created by [`EtwCapture::connection_source`].
+pub struct EtwConnections {
+    shared: Arc<Shared>,
+}
+
+impl ConnectionSource for EtwConnections {
+    fn drain_flows(&mut self, out: &mut Vec<FlowDelta>) -> Result<u32> {
+        Ok(self.shared.flows.drain_into(out))
+    }
+
+    fn table(&mut self, _out: &mut Vec<TableRow>) -> Result<()> {
+        Ok(())
+    }
+
+    fn host_name(&self, _pid: Pid, _ip: IpAddr) -> Option<String> {
+        None
+    }
+
+    fn expire_names(&mut self, _live: &HashSet<IpAddr>) {}
+}
+
 impl Drop for EtwCapture {
     fn drop(&mut self) {
         if let Some(trace) = self.trace.take() {
@@ -134,7 +176,19 @@ impl Shared {
         };
         match self.transfer(record, locator) {
             Some(t) if is_loopback(&t.saddr) || is_loopback(&t.daddr) => {}
-            Some(t) => self.acc.add(t.pid, direction, protocol, u64::from(t.size)),
+            Some(t) => {
+                let bytes = u64::from(t.size);
+                self.acc.add(t.pid, direction, protocol, bytes);
+                let (remote_ip, remote_port, local_port) = remote_end(direction, &t);
+                let key = FlowKey {
+                    pid: t.pid,
+                    protocol,
+                    local_port,
+                    remote_ip: canonical(remote_ip),
+                    remote_port,
+                };
+                self.flows.add(key, direction, bytes);
+            }
             None => {
                 self.parse_errors.fetch_add(1, Ordering::Relaxed);
             }
@@ -182,6 +236,10 @@ fn parse_with_schema(record: &EventRecord, locator: &SchemaLocator) -> Option<Tr
         size: parser.try_parse("size").ok()?,
         saddr: parser.try_parse("saddr").ok()?,
         daddr: parser.try_parse("daddr").ok()?,
+        // ferrisetw reads integers in native order, but ports are in network
+        // order in the payload.
+        dport: u16::from_be(parser.try_parse::<u16>("dport").ok()?),
+        sport: u16::from_be(parser.try_parse::<u16>("sport").ok()?),
     })
 }
 
