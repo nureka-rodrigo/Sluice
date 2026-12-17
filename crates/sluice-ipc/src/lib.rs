@@ -48,6 +48,12 @@ pub enum Response {
         protocol: u32,
         daemon_version: String,
     },
+    /// The client's protocol differs from the daemon's. Carries the daemon's
+    /// protocol and version so the client can tell the user what to update.
+    VersionMismatch {
+        protocol: u32,
+        daemon_version: String,
+    },
     Snapshot {
         snapshot: Snapshot,
     },
@@ -155,6 +161,25 @@ mod tests {
         let err = read_frame::<_, Request>(&mut b).await.unwrap_err();
 
         assert!(matches!(err, Error::TooLarge(n) if n == MAX_FRAME + 1));
+    }
+
+    #[tokio::test]
+    async fn version_mismatch_round_trips_through_a_frame() {
+        let (mut a, mut b) = tokio::io::duplex(1024);
+        let sent = Response::VersionMismatch {
+            protocol: PROTOCOL_VERSION,
+            daemon_version: "1.2.3".into(),
+        };
+
+        write_frame(&mut a, &sent).await.unwrap();
+        let got: Response = read_frame(&mut b).await.unwrap();
+
+        assert_eq!(got, sent);
+        let json = serde_json::to_string(&sent).unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"version_mismatch","protocol":1,"daemon_version":"1.2.3"}"#
+        );
     }
 
     #[test]

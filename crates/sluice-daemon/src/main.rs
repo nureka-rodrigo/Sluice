@@ -6,6 +6,8 @@
 
 #[allow(dead_code)] // wired into the 1 Hz loop in Task 6
 mod apps;
+#[allow(dead_code)] // wired in Task 6
+mod server;
 
 use std::cmp::Reverse;
 use std::time::{Duration, Instant};
