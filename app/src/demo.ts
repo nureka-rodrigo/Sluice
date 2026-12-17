@@ -9,15 +9,15 @@ const APPS = [
   { app: "C:\\Users\\me\\AppData\\Local\\Discord\\app\\Discord.exe", name: "Discord", up: 60e3, down: 90e3 },
 ];
 
-const today = APPS.map(() => ({ up: 0, down: 0 }));
+const total = APPS.map(() => ({ up: 0, down: 0 }));
 
 export function demoSnapshot(): Snapshot {
   const apps = APPS.map((a, i) => {
     const jitter = () => 0.6 + Math.random() * 0.8;
     const up = Math.round(a.up * jitter());
     const down = Math.round(a.down * jitter());
-    today[i] = { up: today[i].up + up, down: today[i].down + down };
-    return { app: a.app, name: a.name, pids: [1000 + i], rate: { up_bps: up, down_bps: down }, today: today[i] };
+    total[i] = { up: total[i].up + up, down: total[i].down + down };
+    return { app: a.app, name: a.name, pids: [1000 + i], rate: { up_bps: up, down_bps: down }, total: total[i] };
   });
   apps.sort((x, y) => y.rate.down_bps + y.rate.up_bps - (x.rate.down_bps + x.rate.up_bps));
   return { unix_ms: Date.now(), apps };

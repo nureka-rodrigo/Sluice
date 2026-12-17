@@ -1,0 +1,784 @@
+//! The IPC server: the accept loop and per-client protocol handling.
+//!
+//! `serve_client` is transport-agnostic so tests can drive it over an
+//! in-memory duplex stream; `run` feeds it connections from the real endpoint.
+
+use std::io::ErrorKind;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{bail, Context};
+use sluice_ipc::transport::Listener;
+use sluice_ipc::{
+    encode, read_frame_limited, Error as IpcError, Request, Response, Snapshot, MAX_REQUEST_FRAME,
+    PROTOCOL_VERSION,
+};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::{watch, Semaphore};
+use tokio::time::timeout;
+
+/// Most clients served at once; more are told so and disconnected.
+pub const MAX_CLIENTS: usize = 16;
+
+/// A client must send `Hello` within this long of connecting.
+pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A greeted client in request mode that sends no complete request for this
+/// long is dropped, so silent clients cannot hold the slots forever.
+/// Subscribers are exempt: they have nothing to say.
+pub const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long a client being sent away (version mismatch, too many clients)
+/// gets to read its last reply and hang up before it is disconnected.
+const LINGER: Duration = Duration::from_secs(1);
+
+/// Most clients being sent away at once. Past this, more are disconnected
+/// without a reply, so a flood of connections cannot pile up tasks.
+const MAX_REJECTING: usize = 4;
+
+/// Most blocking threads. Nothing in the server blocks a thread on a
+/// client (pipe writes are never flushed), so this is only a backstop.
+const MAX_BLOCKING_THREADS: usize = MAX_CLIENTS + 4;
+
+/// How long to back off after a failed accept, so a persistent failure does
+/// not spin.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
+/// A reply that cannot be written within this long means the client is not
+/// reading; drop it instead of holding its connection slot forever.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+const NOT_SUPPORTED: &str = "not supported yet";
+
+/// Run the protocol with one client until it disconnects or misbehaves.
+///
+/// Returns `Ok` when the client leaves cleanly (EOF, or a protocol mismatch
+/// that was answered) and `Err` for a broken, oversize or silent client. Either
+/// way the connection closes when this returns, because `stream` is dropped.
+pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: S,
+    snapshots: watch::Receiver<Snapshot>,
+) -> anyhow::Result<()> {
+    let first = match timeout(HELLO_TIMEOUT, read_request(&mut stream)).await {
+        Err(_) => bail!("no Hello within {}s", HELLO_TIMEOUT.as_secs()),
+        Ok(Ok(Some(request))) => request,
+        Ok(Ok(None)) => return Ok(()),
+        Ok(Err(e)) => return Err(e),
+    };
+    match first {
+        Request::Hello { protocol } if protocol == PROTOCOL_VERSION => {
+            send(
+                &mut stream,
+                &Response::Hello {
+                    protocol: PROTOCOL_VERSION,
+                    daemon_version: env!("CARGO_PKG_VERSION").into(),
+                },
+            )
+            .await?;
+        }
+        Request::Hello { .. } => {
+            let reply = Response::VersionMismatch {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: env!("CARGO_PKG_VERSION").into(),
+            };
+            send_away(&mut stream, &reply).await;
+            return Ok(());
+        }
+        // Only the variant name: the frame itself is client data.
+        other => bail!("first frame was {}, not Hello", request_name(&other)),
+    }
+
+    loop {
+        let request = match timeout(IDLE_TIMEOUT, read_request(&mut stream)).await {
+            Err(_) => bail!("no request within {}s", IDLE_TIMEOUT.as_secs()),
+            Ok(Ok(Some(request))) => request,
+            Ok(Ok(None)) => return Ok(()),
+            Ok(Err(e)) => return Err(e),
+        };
+        match request {
+            Request::Snapshot => {
+                let snapshot = snapshots.borrow().clone();
+                send(&mut stream, &Response::Snapshot { snapshot }).await?;
+            }
+            Request::Subscribe => return stream_snapshots(stream, snapshots).await,
+            Request::SetLimit { .. } | Request::RemoveLimit { .. } => {
+                send(
+                    &mut stream,
+                    &Response::Error {
+                        message: NOT_SUPPORTED.into(),
+                    },
+                )
+                .await?;
+            }
+            Request::Hello { .. } => {
+                send(
+                    &mut stream,
+                    &Response::Error {
+                        message: "already greeted".into(),
+                    },
+                )
+                .await?;
+            }
+        }
+    }
+}
+
+/// The daemon's runtime. One thread keeps the footprint small; blocking
+/// threads are capped as a backstop.
+pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(MAX_BLOCKING_THREADS)
+        .build()
+}
+
+/// Accept clients until the task is cancelled, serving each in its own task.
+/// At most [`MAX_CLIENTS`] are served at once; one more is sent
+/// `Error { "too many clients" }` and disconnected, in a task of its own so
+/// the accept loop never waits on it.
+pub async fn run(listener: Listener, snapshots: watch::Receiver<Snapshot>) {
+    let slots = Arc::new(Semaphore::new(MAX_CLIENTS));
+    let rejecting = Arc::new(Semaphore::new(MAX_REJECTING));
+    loop {
+        let stream = match listener.accept().await {
+            Ok(stream) => stream,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not accept an IPC client");
+                tokio::time::sleep(ACCEPT_RETRY).await;
+                continue;
+            }
+        };
+        let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
+            tracing::debug!("rejected an IPC client: too many clients");
+            // Without a permit the client is dropped, unanswered, here.
+            if let Ok(permit) = Arc::clone(&rejecting).try_acquire_owned() {
+                tokio::spawn(async move {
+                    reject(stream).await;
+                    drop(permit);
+                });
+            }
+            continue;
+        };
+        let snapshots = snapshots.clone();
+        tokio::spawn(async move {
+            if let Err(e) = serve_client(stream, snapshots).await {
+                tracing::debug!(error = format!("{e:#}"), "IPC client dropped");
+            }
+            drop(slot);
+        });
+    }
+}
+
+/// Tell a client over the limit why it is being dropped, then drop it.
+async fn reject<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S) {
+    let reply = Response::Error {
+        message: "too many clients".into(),
+    };
+    send_away(&mut stream, &reply).await;
+}
+
+/// Send a last reply, then wait (at most [`LINGER`]) for the client to hang
+/// up, discarding anything it sends, so dropping the connection does not
+/// cut the reply off. Best effort: a client that does not take the reply
+/// is dropped anyway. Never flushes: a pipe flush blocks a thread until the
+/// client reads.
+async fn send_away<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, reply: &Response) {
+    let _ = timeout(LINGER, async {
+        let Ok(frame) = encode(reply) else { return };
+        if stream.write_all(&frame).await.is_err() {
+            return;
+        }
+        let mut scratch = [0u8; 256];
+        while matches!(stream.read(&mut scratch).await, Ok(n) if n > 0) {}
+    })
+    .await;
+}
+
+/// The variant name of a request, for logs that must not echo client data.
+fn request_name(request: &Request) -> &'static str {
+    match request {
+        Request::Hello { .. } => "Hello",
+        Request::Snapshot => "Snapshot",
+        Request::Subscribe => "Subscribe",
+        Request::SetLimit { .. } => "SetLimit",
+        Request::RemoveLimit { .. } => "RemoveLimit",
+    }
+}
+
+/// Push the current snapshot, then one per update, until the client leaves.
+///
+/// A subscriber has nothing more to say, so any byte it sends is a protocol
+/// violation. Reading raw bytes (not whole frames) keeps the `select!` safe:
+/// dropping a half-read frame would lose data, dropping a `read` loses none.
+async fn stream_snapshots<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: S,
+    mut snapshots: watch::Receiver<Snapshot>,
+) -> anyhow::Result<()> {
+    let mut scratch = [0u8; 64];
+    loop {
+        // `borrow_and_update` marks this value seen, so `changed()` below
+        // fires only for newer ones. Clone so the lock is not held over await.
+        let snapshot = snapshots.borrow_and_update().clone();
+        send(&mut stream, &Response::Snapshot { snapshot }).await?;
+        tokio::select! {
+            changed = snapshots.changed() => {
+                if changed.is_err() {
+                    return Ok(()); // daemon is shutting down
+                }
+            }
+            read = stream.read(&mut scratch) => {
+                if read.context("reading from subscriber")? == 0 {
+                    return Ok(());
+                }
+                bail!("subscriber sent data after Subscribe");
+            }
+        }
+    }
+}
+
+/// Read one request of at most [`MAX_REQUEST_FRAME`] bytes. `None` means
+/// the client closed the connection cleanly.
+async fn read_request<R: AsyncRead + Unpin>(reader: &mut R) -> anyhow::Result<Option<Request>> {
+    match read_frame_limited(reader, MAX_REQUEST_FRAME).await {
+        Ok(request) => Ok(Some(request)),
+        Err(IpcError::Io(e)) if e.kind() == ErrorKind::UnexpectedEof => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Write one response. Never flushes: on a pipe a flush blocks a thread
+/// until the client reads, so clients that never read could pin them all.
+async fn send<W: AsyncWrite + Unpin>(writer: &mut W, response: &Response) -> anyhow::Result<()> {
+    let frame = encode(response)?;
+    timeout(WRITE_TIMEOUT, writer.write_all(&frame))
+        .await
+        .context("client is not reading")??;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sluice_core::{AppId, Counter, LimitRule, Rate};
+    use sluice_ipc::transport::{connect_at, Listener};
+    use sluice_ipc::{read_frame, write_frame, AppStat, Response, MAX_FRAME, PROTOCOL_VERSION};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+    use tokio::task::JoinHandle;
+
+    type Served = JoinHandle<anyhow::Result<()>>;
+
+    fn snap(unix_ms: u64) -> Snapshot {
+        Snapshot {
+            unix_ms,
+            apps: vec![AppStat {
+                app: AppId(r"C:\Games\Diskord.exe".into()),
+                name: "Diskord".into(),
+                pids: vec![4242],
+                rate: Rate {
+                    up_bps: 10,
+                    down_bps: 20,
+                },
+                total: Counter { up: 1, down: 2 },
+            }],
+        }
+    }
+
+    /// Start `serve_client` on one half of a duplex stream.
+    fn connect(initial: Snapshot) -> (DuplexStream, watch::Sender<Snapshot>, Served) {
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (tx, rx) = watch::channel(initial);
+        let served = tokio::spawn(serve_client(server, rx));
+        (client, tx, served)
+    }
+
+    async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(client: &mut S) {
+        write_frame(
+            client,
+            &Request::Hello {
+                protocol: PROTOCOL_VERSION,
+            },
+        )
+        .await
+        .unwrap();
+        let reply: Response = read_frame(client).await.unwrap();
+        assert!(matches!(reply, Response::Hello { .. }), "got {reply:?}");
+    }
+
+    /// The server must have returned, and the client must now see EOF.
+    async fn assert_closed(client: &mut DuplexStream, served: Served) -> anyhow::Result<()> {
+        let result = tokio::time::timeout(Duration::from_secs(5), served)
+            .await
+            .expect("serve_client hung instead of returning")
+            .expect("serve_client panicked");
+        let mut rest = Vec::new();
+        client.read_to_end(&mut rest).await.unwrap();
+        assert!(rest.is_empty(), "unexpected bytes before EOF: {rest:?}");
+        result
+    }
+
+    #[tokio::test]
+    async fn hello_then_snapshot() {
+        let (mut client, _tx, served) = connect(snap(7));
+
+        write_frame(
+            &mut client,
+            &Request::Hello {
+                protocol: PROTOCOL_VERSION,
+            },
+        )
+        .await
+        .unwrap();
+        let hello: Response = read_frame(&mut client).await.unwrap();
+        assert_eq!(
+            hello,
+            Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: env!("CARGO_PKG_VERSION").into(),
+            }
+        );
+
+        write_frame(&mut client, &Request::Snapshot).await.unwrap();
+        let reply: Response = read_frame(&mut client).await.unwrap();
+        assert_eq!(reply, Response::Snapshot { snapshot: snap(7) });
+
+        // EOF from the client ends the session cleanly.
+        drop(client);
+        let result = tokio::time::timeout(Duration::from_secs(5), served)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn protocol_mismatch_gets_version_mismatch_and_close() {
+        let (mut client, _tx, served) = connect(snap(0));
+
+        write_frame(&mut client, &Request::Hello { protocol: 99 })
+            .await
+            .unwrap();
+        let reply: Response = read_frame(&mut client).await.unwrap();
+        assert_eq!(
+            reply,
+            Response::VersionMismatch {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: env!("CARGO_PKG_VERSION").into(),
+            }
+        );
+
+        let result = assert_closed(&mut client, served).await;
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn subscribe_streams_each_change() {
+        let (mut client, tx, served) = connect(snap(1));
+        handshake(&mut client).await;
+
+        write_frame(&mut client, &Request::Subscribe).await.unwrap();
+        let first: Response = read_frame(&mut client).await.unwrap();
+        assert_eq!(first, Response::Snapshot { snapshot: snap(1) });
+
+        tx.send(snap(2)).unwrap();
+        let second: Response = read_frame(&mut client).await.unwrap();
+        assert_eq!(second, Response::Snapshot { snapshot: snap(2) });
+
+        tx.send(snap(3)).unwrap();
+        let third: Response = read_frame(&mut client).await.unwrap();
+        assert_eq!(third, Response::Snapshot { snapshot: snap(3) });
+
+        // A subscriber that disconnects ends the stream without a new update.
+        drop(client);
+        let result = tokio::time::timeout(Duration::from_secs(5), served)
+            .await
+            .expect("subscribe did not end on client EOF")
+            .unwrap();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn subscriber_that_never_reads_is_dropped() {
+        // A tiny pipe that nobody drains: the write stalls, and the server
+        // must give up on this client rather than wait forever.
+        let (mut client, server) = tokio::io::duplex(64);
+        let (tx, rx) = watch::channel(snap(1));
+        let served = tokio::spawn(serve_client(server, rx));
+        write_frame(
+            &mut client,
+            &Request::Hello {
+                protocol: PROTOCOL_VERSION,
+            },
+        )
+        .await
+        .unwrap();
+        // Read the Hello reply (small) so only the snapshot stalls.
+        let _hello: Response = read_frame(&mut client).await.unwrap();
+        write_frame(&mut client, &Request::Subscribe).await.unwrap();
+        tx.send(snap(2)).unwrap();
+
+        let result = tokio::time::timeout(Duration::from_secs(60), served)
+            .await
+            .expect("stalled writer was never dropped")
+            .unwrap();
+        assert!(result.is_err(), "expected a write timeout, got {result:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn silent_client_dropped_after_hello_timeout() {
+        let (mut client, _tx, served) = connect(snap(0));
+        // Let the server task start waiting for Hello before time moves.
+        tokio::task::yield_now().await;
+
+        tokio::time::advance(Duration::from_secs(11)).await;
+
+        let result = assert_closed(&mut client, served).await;
+        assert!(result.is_err(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn oversize_frame_closes() {
+        let (mut client, _tx, served) = connect(snap(0));
+        handshake(&mut client).await;
+
+        let len = u32::try_from(MAX_FRAME + 1).unwrap();
+        client.write_all(&len.to_le_bytes()).await.unwrap();
+
+        let result = assert_closed(&mut client, served).await;
+        assert!(result.is_err(), "{result:?}");
+    }
+
+    /// Requests are small, so a request frame over 64 KiB closes the
+    /// connection at once instead of making the daemon buffer up to
+    /// `MAX_FRAME` per client.
+    #[tokio::test]
+    async fn oversize_request_closes() {
+        let (mut client, _tx, served) = connect(snap(0));
+        handshake(&mut client).await;
+
+        let len = u32::try_from(sluice_ipc::MAX_REQUEST_FRAME + 1).unwrap();
+        client.write_all(&len.to_le_bytes()).await.unwrap();
+
+        let result = assert_closed(&mut client, served).await;
+        assert!(result.is_err(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn garbage_json_closes() {
+        let (mut client, _tx, served) = connect(snap(0));
+        handshake(&mut client).await;
+
+        let body = b"this is not json";
+        client
+            .write_all(&u32::try_from(body.len()).unwrap().to_le_bytes())
+            .await
+            .unwrap();
+        client.write_all(body).await.unwrap();
+
+        let result = assert_closed(&mut client, served).await;
+        assert!(result.is_err(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn set_limit_not_supported() {
+        let (mut client, _tx, _served) = connect(snap(0));
+        handshake(&mut client).await;
+        let not_supported = Response::Error {
+            message: "not supported yet".into(),
+        };
+
+        write_frame(
+            &mut client,
+            &Request::SetLimit {
+                rule: LimitRule {
+                    app: AppId("x.exe".into()),
+                    up_bps: Some(1),
+                    down_bps: None,
+                    blocked: false,
+                },
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            not_supported
+        );
+
+        write_frame(
+            &mut client,
+            &Request::RemoveLimit {
+                app: AppId("x.exe".into()),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            not_supported
+        );
+    }
+
+    #[tokio::test]
+    async fn first_frame_other_than_hello_closes() {
+        let (mut client, _tx, served) = connect(snap(0));
+
+        write_frame(&mut client, &Request::Snapshot).await.unwrap();
+
+        let result = assert_closed(&mut client, served).await;
+        assert!(result.is_err(), "{result:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_greeted_client_dropped() {
+        let (mut client, _tx, served) = connect(snap(0));
+        handshake(&mut client).await;
+
+        // Requests keep the session alive...
+        tokio::time::advance(Duration::from_secs(50)).await;
+        write_frame(&mut client, &Request::Snapshot).await.unwrap();
+        let reply: Response = read_frame(&mut client).await.unwrap();
+        assert_eq!(reply, Response::Snapshot { snapshot: snap(0) });
+
+        // ...but a minute of silence ends it.
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let result = assert_closed(&mut client, served).await;
+        assert!(result.is_err(), "{result:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn quiet_subscriber_is_not_idle() {
+        let (mut client, tx, served) = connect(snap(1));
+        handshake(&mut client).await;
+        write_frame(&mut client, &Request::Subscribe).await.unwrap();
+        let _first: Response = read_frame(&mut client).await.unwrap();
+
+        tokio::time::advance(Duration::from_secs(120)).await;
+        tx.send(snap(2)).unwrap();
+        let next: Response = read_frame(&mut client).await.unwrap();
+        assert_eq!(next, Response::Snapshot { snapshot: snap(2) });
+        assert!(!served.is_finished());
+    }
+
+    #[tokio::test]
+    async fn rejected_client_gets_the_reason_and_is_released_on_hang_up() {
+        let (mut client, server) = tokio::io::duplex(1024);
+        let rejected = tokio::spawn(reject(server));
+
+        let reply: Response = read_frame(&mut client).await.unwrap();
+        assert_eq!(
+            reply,
+            Response::Error {
+                message: "too many clients".into()
+            }
+        );
+        drop(client);
+        timeout(Duration::from_millis(500), rejected)
+            .await
+            .expect("reject outlived the client")
+            .unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejected_client_that_never_reads_is_dropped_after_linger() {
+        // Too small for the reply, and nobody drains it.
+        let (_client, server) = tokio::io::duplex(8);
+        let rejected = tokio::spawn(reject(server));
+
+        timeout(LINGER + Duration::from_millis(10), rejected)
+            .await
+            .expect("reject waited past its linger")
+            .unwrap();
+    }
+
+    #[test]
+    fn rejected_first_frame_names_only_the_variant() {
+        let huge = Request::RemoveLimit {
+            app: AppId("x".repeat(100_000)),
+        };
+        assert_eq!(request_name(&huge), "RemoveLimit");
+    }
+
+    /// An endpoint no other test or process uses.
+    fn unique_endpoint() -> String {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        if cfg!(windows) {
+            format!(r"\\.\pipe\sluice-test-daemon-{pid}-{n}")
+        } else {
+            std::env::temp_dir()
+                .join(format!("sluice-test-daemon-{pid}-{n}"))
+                .join("sluiced.sock")
+                .to_string_lossy()
+                .into_owned()
+        }
+    }
+
+    /// Whether this process may serve clients on the endpoint. On Windows
+    /// the pipe's DACL lets only SYSTEM and Administrators create the
+    /// instances that `accept` needs, so an unelevated run (a developer's
+    /// shell) skips the tests that serve clients. An elevated run (CI) never
+    /// skips: any failure there fails the test.
+    fn can_serve() -> bool {
+        #[cfg(windows)]
+        if !sluice_ipc::transport::is_elevated().unwrap() {
+            eprintln!("skipped: serving the pipe needs an elevated process");
+            return false;
+        }
+        true
+    }
+
+    /// A snapshot of about 220 KB: more than the pipe buffers hold, so a
+    /// write to a client that never reads stalls.
+    fn big_snap(unix_ms: u64) -> Snapshot {
+        let mut snapshot = snap(unix_ms);
+        let row = snapshot.apps[0].clone();
+        snapshot.apps = (0..100)
+            .map(|i| AppStat {
+                name: format!("{i}{}", "x".repeat(2_000)),
+                ..row.clone()
+            })
+            .collect();
+        snapshot
+    }
+
+    /// Clients that subscribe and never read must not lock others out:
+    /// their stalled writes time out and free their slots, and no thread
+    /// stays blocked on them (a pipe flush would block one per client
+    /// until the capped pool ran dry). Runs on the daemon's own runtime.
+    #[test]
+    fn clients_that_never_read_do_not_lock_out_others() {
+        const HOGS: usize = 30;
+        const LIMIT: Duration = Duration::from_secs(10);
+        if !can_serve() {
+            return;
+        }
+        runtime().unwrap().block_on(async {
+            let endpoint = unique_endpoint();
+            let listener = Listener::bind_at(&endpoint).unwrap();
+            let (tx, rx) = watch::channel(big_snap(0));
+            let server = tokio::spawn(run(listener, rx));
+            let ticker = tokio::spawn(async move {
+                let mut n = 0;
+                loop {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    n += 1;
+                    tx.send_replace(big_snap(n));
+                }
+            });
+
+            // Slot holders and rejected clients alike: they say hello,
+            // subscribe, then never read and never hang up.
+            let mut hogs = Vec::new();
+            for _ in 0..HOGS {
+                let mut hog = timeout(LIMIT, connect_at(&endpoint))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let hello = Request::Hello {
+                    protocol: PROTOCOL_VERSION,
+                };
+                let _ = write_frame(&mut hog, &hello).await;
+                let _ = write_frame(&mut hog, &Request::Subscribe).await;
+                hogs.push(hog);
+            }
+
+            // Once the hogs' writes time out, a normal client gets in and
+            // keeps receiving snapshots.
+            let served = timeout(WRITE_TIMEOUT + Duration::from_secs(15), async {
+                loop {
+                    match sluice_ipc::client::subscribe_at(&endpoint).await {
+                        Ok(mut sub) => {
+                            for _ in 0..3 {
+                                timeout(Duration::from_secs(5), sub.next())
+                                    .await
+                                    .expect("no snapshot within 5 s")
+                                    .unwrap();
+                            }
+                            return;
+                        }
+                        Err(sluice_ipc::client::ClientError::Untrusted) => {
+                            panic!("the daemon's pipe was not trusted")
+                        }
+                        Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+                    }
+                }
+            })
+            .await;
+            assert!(served.is_ok(), "never-reading clients locked others out");
+
+            drop(hogs);
+            ticker.abort();
+            server.abort();
+        });
+    }
+
+    #[tokio::test]
+    async fn seventeenth_client_rejected() {
+        const LIMIT: Duration = Duration::from_secs(10);
+        if !can_serve() {
+            return;
+        }
+        let endpoint = unique_endpoint();
+        let listener = Listener::bind_at(&endpoint).unwrap();
+        let (_tx, rx) = watch::channel(snap(5));
+        let server = tokio::spawn(run(listener, rx));
+
+        // A completed handshake proves the server holds a slot for the client.
+        let mut held = Vec::new();
+        for _ in 0..MAX_CLIENTS {
+            let mut client = timeout(LIMIT, connect_at(&endpoint))
+                .await
+                .unwrap()
+                .unwrap();
+            timeout(LIMIT, handshake(&mut client)).await.unwrap();
+            held.push(client);
+        }
+
+        let mut extra = timeout(LIMIT, connect_at(&endpoint))
+            .await
+            .unwrap()
+            .unwrap();
+        let reply: Response = timeout(LIMIT, read_frame(&mut extra))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            reply,
+            Response::Error {
+                message: "too many clients".into()
+            }
+        );
+
+        // The clients already in are unaffected.
+        write_frame(&mut held[0], &Request::Snapshot).await.unwrap();
+        let reply: Response = timeout(LIMIT, read_frame(&mut held[0]))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(reply, Response::Snapshot { snapshot: snap(5) });
+
+        // A client that leaves frees its slot.
+        drop(held.pop());
+        let freed = timeout(LIMIT, async {
+            loop {
+                // A rejected attempt may see its write or read fail as the
+                // server hangs up; only a Hello reply counts.
+                let mut client = connect_at(&endpoint).await.unwrap();
+                let hello = Request::Hello {
+                    protocol: PROTOCOL_VERSION,
+                };
+                let _ = write_frame(&mut client, &hello).await;
+                if let Ok(Response::Hello { .. }) = read_frame(&mut client).await {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(freed.is_ok(), "slot was never freed");
+
+        server.abort();
+    }
+}

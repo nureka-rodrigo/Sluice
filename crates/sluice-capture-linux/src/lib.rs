@@ -5,6 +5,8 @@
 
 #![cfg(target_os = "linux")]
 
+pub mod process;
+
 use sluice_core::{ByteDelta, Capture, Error, Result};
 
 #[derive(Debug, Default)]

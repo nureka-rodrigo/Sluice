@@ -1,6 +1,11 @@
 //! `sluice`: scriptable client for `sluiced`, with JSON output.
 
+use std::process::ExitCode;
+
 use clap::{Parser, Subcommand};
+
+mod console;
+mod top;
 
 #[derive(Parser)]
 #[command(
@@ -22,10 +27,15 @@ enum Command {
         json: bool,
     },
     /// Live per-app rates, like `top` (needs a running sluiced).
-    Top,
+    Top {
+        /// Print one JSON snapshot per line instead of a table.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
-fn main() -> anyhow::Result<()> {
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> anyhow::Result<ExitCode> {
     match Cli::parse().command {
         Command::Info { json } => {
             let version = env!("CARGO_PKG_VERSION");
@@ -37,9 +47,7 @@ fn main() -> anyhow::Result<()> {
                 println!("sluice {version} (IPC protocol {protocol})");
             }
         }
-        Command::Top => {
-            anyhow::bail!("`sluice top` needs the daemon IPC server, which is not built yet")
-        }
+        Command::Top { json } => return Ok(top::run(json).await),
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }

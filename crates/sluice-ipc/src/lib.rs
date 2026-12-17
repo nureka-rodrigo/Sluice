@@ -9,11 +9,18 @@ use serde::{Deserialize, Serialize};
 use sluice_core::{AppId, Counter, LimitRule, Pid, Rate};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+pub mod client;
+pub mod transport;
+
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// Largest frame body accepted, to stop a bad client from forcing a huge
 /// allocation in the privileged daemon.
 pub const MAX_FRAME: usize = 1 << 20;
+
+/// Largest request frame the daemon accepts. Requests are small; this
+/// keeps a slot from holding a `MAX_FRAME` buffer.
+pub const MAX_REQUEST_FRAME: usize = 64 << 10;
 
 /// Named pipe of the daemon on Windows.
 #[cfg(windows)]
@@ -32,6 +39,10 @@ pub enum Request {
     /// One snapshot of current rates.
     Snapshot,
     /// Stream a snapshot every second until the connection closes.
+    ///
+    /// Subscribe-only: after this request the connection is one-way, daemon
+    /// to client. The daemon treats any further bytes from the client as a
+    /// protocol violation and drops the connection.
     Subscribe,
     SetLimit {
         rule: LimitRule,
@@ -45,6 +56,12 @@ pub enum Request {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     Hello {
+        protocol: u32,
+        daemon_version: String,
+    },
+    /// The client's protocol differs from the daemon's. Carries the daemon's
+    /// protocol and version so the client can tell the user what to update.
+    VersionMismatch {
         protocol: u32,
         daemon_version: String,
     },
@@ -69,12 +86,13 @@ pub struct AppStat {
     pub name: String,
     pub pids: Vec<Pid>,
     pub rate: Rate,
-    pub today: Counter,
+    /// Bytes since `sluiced` started.
+    pub total: Counter,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("frame of {0} bytes exceeds the {MAX_FRAME}-byte limit")]
+    #[error("frame of {0} bytes exceeds the size limit")]
     TooLarge(usize),
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -107,7 +125,18 @@ where
     Ok(())
 }
 
+/// Read one frame of at most [`MAX_FRAME`] bytes.
 pub async fn read_frame<R, T>(r: &mut R) -> Result<T>
+where
+    R: AsyncRead + Unpin,
+    T: DeserializeOwned,
+{
+    read_frame_limited(r, MAX_FRAME).await
+}
+
+/// Read one frame of at most `limit` bytes; a longer one fails with
+/// [`Error::TooLarge`] before its body is read.
+pub async fn read_frame_limited<R, T>(r: &mut R, limit: usize) -> Result<T>
 where
     R: AsyncRead + Unpin,
     T: DeserializeOwned,
@@ -115,7 +144,7 @@ where
     let mut len = [0u8; 4];
     r.read_exact(&mut len).await?;
     let len = u32::from_le_bytes(len) as usize;
-    if len > MAX_FRAME {
+    if len > limit {
         return Err(Error::TooLarge(len));
     }
     let mut body = vec![0u8; len];
@@ -154,6 +183,25 @@ mod tests {
         let err = read_frame::<_, Request>(&mut b).await.unwrap_err();
 
         assert!(matches!(err, Error::TooLarge(n) if n == MAX_FRAME + 1));
+    }
+
+    #[tokio::test]
+    async fn version_mismatch_round_trips_through_a_frame() {
+        let (mut a, mut b) = tokio::io::duplex(1024);
+        let sent = Response::VersionMismatch {
+            protocol: PROTOCOL_VERSION,
+            daemon_version: "1.2.3".into(),
+        };
+
+        write_frame(&mut a, &sent).await.unwrap();
+        let got: Response = read_frame(&mut b).await.unwrap();
+
+        assert_eq!(got, sent);
+        let json = serde_json::to_string(&sent).unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"version_mismatch","protocol":1,"daemon_version":"1.2.3"}"#
+        );
     }
 
     #[test]
