@@ -307,3 +307,50 @@ test("connections_rows_are_keyed", () => {
   assert.ok(/<For each=\{[^}]*\}>/.test(view), "rows render through a keyed <For>");
   assert.ok(/keyConnections/.test(view), "rows are keyed by connection id");
 });
+
+/** The body of the first `@container (max-width: Npx)` block, braces balanced. */
+function containerBlock(maxWidth: number): string {
+  const start = styles.indexOf(`@container (max-width: ${maxWidth}px)`);
+  assert.ok(start >= 0, `an @container (max-width: ${maxWidth}px) block exists`);
+  let depth = 0;
+  for (let i = styles.indexOf("{", start); i < styles.length; i++) {
+    if (styles[i] === "{") depth++;
+    if (styles[i] === "}" && --depth === 0) return styles.slice(styles.indexOf("{", start) + 1, i);
+  }
+  throw new Error("unbalanced @container block");
+}
+
+test("connections_table_fits_narrow_windows", () => {
+  for (const rule of decls(styles, ".conn")) {
+    assert.ok(!rule.has("min-width"), ".conn has no min-width: it fits its card instead of scrolling");
+  }
+  assert.ok(!/min-width:\s*960px/.test(styles), "no 960px minimum");
+  assert.ok(
+    decls(styles, ".conn-scroll").some((r) => r.get("container-type") === "inline-size"),
+    "the card's scroller is the container the table answers to",
+  );
+  // 800px window: rail 80 + 2x16 padding leaves a 673px card, which must be in the narrow range.
+  const narrow = containerBlock(919);
+  for (const sel of [".conn col.conn-proto", ".conn col.conn-state", ".conn th.conn__proto", ".conn th.conn__state", ".conn td.conn__proto", ".conn td.conn__state"]) {
+    assert.ok(decls(narrow, sel).some((r) => r.get("display") === "none"), `${sel} is hidden in the narrow block`);
+  }
+  assert.ok(/display:\s*none/.test(narrow), "the narrow block hides columns");
+  assert.ok(/\.conn__proto-suffix\s*\{[^}]*display:\s*inline/.test(narrow), "the protocol shows beside the port when Proto is hidden");
+  assert.ok(/\.conn__state-text\s*\{[^}]*clip-path/.test(narrow), "the state stays available to screen readers");
+  // Wide layout: the suffix and state text stay out of sight.
+  for (const sel of [".conn__proto-suffix", ".conn__state-text"]) {
+    assert.ok(
+      decls(styles, sel).some((r) => r.get("display") === "none"),
+      `${sel} is hidden at full width`,
+    );
+  }
+  assert.ok(/width:\s*96px/.test(containerBlock(639)), "the narrowest cards shrink the app column further");
+});
+
+test("connections_view_moves_proto_and_state_into_the_port_cell", () => {
+  const view = read("./views/Connections.tsx");
+  assert.ok(/class="conn__proto-suffix"/.test(view), "the port cell carries the protocol");
+  assert.ok(/class="conn__state-text"/.test(view), "the port cell carries the state for screen readers");
+  assert.ok(/<td class="conn__port" title=\{stateLabel/.test(view), "the port cell's title has the state");
+  assert.ok(!/<td colSpan=\{4\}/.test(view), "group rows do not span into the hidden columns");
+});

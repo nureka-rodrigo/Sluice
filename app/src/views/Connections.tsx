@@ -36,16 +36,18 @@ type Entry =
   | { id: string; kind: "row"; row: Connection }
   | { id: string; kind: "group"; group: AppGroup };
 
-const COLUMNS: { key: SortKey; label: string; num?: boolean; first: "asc" | "desc" }[] = [
+const COLUMNS: { key: SortKey; label: string; num?: boolean; cls?: string; first: "asc" | "desc" }[] = [
   { key: "app", label: "App", first: "asc" },
   { key: "host", label: "Remote host", first: "asc" },
   { key: "port", label: "Port", first: "asc" },
-  { key: "proto", label: "Proto", first: "asc" },
-  { key: "state", label: "State", first: "asc" },
+  { key: "proto", label: "Proto", cls: "conn__proto", first: "asc" },
+  { key: "state", label: "State", cls: "conn__state", first: "asc" },
   { key: "down", label: "↓ Down", num: true, first: "desc" },
   { key: "up", label: "↑ Up", num: true, first: "desc" },
   { key: "open", label: "Open", num: true, first: "desc" },
 ];
+
+const proto = (c: Connection) => (c.transport === "tcp" ? "TCP" : "UDP");
 
 /** Rates of a connection that carries none (listening or closed) show a dash. */
 const quiet = (c: Connection) => c.state === "closed" || c.state === "listening";
@@ -181,9 +183,11 @@ export default function Connections(props: Props) {
           <span class="conn__name" title={p.group.app}>{p.group.name}</span>
         </div>
       </td>
-      <td colSpan={4} class="conn__count">
+      <td colSpan={2} class="conn__count">
         {p.group.count} {p.group.count === 1 ? "connection" : "connections"}
       </td>
+      <td class="conn__proto" />
+      <td class="conn__state" />
       <td class="num down">{formatRate(p.group.down)}</td>
       <td class="num up">{formatRate(p.group.up)}</td>
       <td class="num" />
@@ -227,9 +231,15 @@ export default function Connections(props: Props) {
             </Show>
           </Show>
         </td>
-        <td class="conn__port">{shownPort(c())}</td>
-        <td>{c().transport === "tcp" ? "TCP" : "UDP"}</td>
-        <td>{stateLabel(c().state)}</td>
+        <td class="conn__port" title={stateLabel(c().state)}>
+          {shownPort(c())}
+          {/* On a narrow table the Proto and State columns are hidden; they move in here. */}
+          {" "}
+          <span class="conn__proto-suffix">{proto(c())}</span>
+          <span class="conn__state-text">, {stateLabel(c().state)}</span>
+        </td>
+        <td class="conn__proto">{proto(c())}</td>
+        <td class="conn__state">{stateLabel(c().state)}</td>
         <td class="num down">{quiet(c()) ? "—" : formatRate(c().rate.down_bps)}</td>
         <td class="num up">{quiet(c()) ? "—" : formatRate(c().rate.up_bps)}</td>
         <td class="num" title={c().before_start ? "open before Sluice started" : undefined}>
@@ -279,7 +289,7 @@ export default function Connections(props: Props) {
               <tr>
                 <For each={COLUMNS}>
                   {(col) => (
-                    <th classList={{ num: col.num }} aria-sort={ariaSort(col.key)}>
+                    <th classList={{ num: col.num, [col.cls ?? ""]: !!col.cls }} aria-sort={ariaSort(col.key)}>
                       <button type="button" class="conn__sort" onClick={() => sortBy(col.key, col.first)}>
                         {col.label}
                         <span class="conn__dir" classList={{ "conn__dir--on": sortKey() === col.key }} aria-hidden="true">

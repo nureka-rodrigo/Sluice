@@ -481,8 +481,11 @@ col.col-num {
   background: var(--md-sys-color-on-primary);
 }
 
-/* The table never gets narrower than its columns need; a narrow window scrolls it sideways. */
-.conn-scroll { overflow-x: auto; }
+/* The table answers to the width of its scroller; see the container queries below. */
+.conn-scroll {
+  overflow-x: auto;
+  container-type: inline-size;
+}
 .conn-scroll:focus-visible {
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: -2px;
@@ -490,7 +493,6 @@ col.col-num {
 
 .conn {
   width: 100%;
-  min-width: 960px;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -598,6 +600,9 @@ col.col-num {
   line-height: var(--md-sys-typescale-label-medium-line-height);
 }
 .conn__port { font-variant-numeric: tabular-nums; }
+/* Shown only where the Proto and State columns are hidden. */
+.conn__proto-suffix,
+.conn__state-text { display: none; }
 
 /* A closed row stays 10 s. Dimmed by colour, not opacity, so its text keeps
    AA contrast; only the avatar fades. */
@@ -634,6 +639,54 @@ col.col-num {
   font-size: var(--md-sys-typescale-label-medium-size);
   line-height: var(--md-sys-typescale-label-medium-line-height);
   text-align: center;
+}
+
+/* Narrower than 920px the eight columns no longer leave the host 120px, so
+   Proto and State fold into the Port cell ("443 TCP"; the state goes to
+   screen readers and the tooltip) and cells get tighter. */
+@container (max-width: 919px) {
+  .conn col.conn-app { width: 140px; }
+  .conn col.conn-port { width: 96px; }
+  .conn col.conn-proto,
+  .conn col.conn-state,
+  .conn th.conn__proto,
+  .conn th.conn__state,
+  .conn td.conn__proto,
+  .conn td.conn__state { display: none; }
+  .conn col.col-num { width: calc(9ch + 4px + 16px); }
+  .conn th,
+  .conn td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .conn__proto-suffix {
+    display: inline;
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: var(--md-sys-typescale-label-medium-size);
+  }
+  .conn__state-text {
+    display: inline;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Narrower than 640px the app column loses its avatar and the cells tighten
+   again, so the host keeps 120px down to the narrowest card (a 900px window
+   with the full drawer: 596px, 581px beside a scrollbar). */
+@container (max-width: 639px) {
+  .conn col.conn-app { width: 96px; }
+  .conn col.conn-port { width: 88px; }
+  .conn col.col-num { width: calc(9ch + 4px + 12px); }
+  .conn th,
+  .conn td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .conn .conn__app .avatar { display: none; }
 }
 
 /* Live screen. */
