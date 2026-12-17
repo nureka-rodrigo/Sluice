@@ -101,7 +101,9 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
                 send(&mut stream, &Response::Snapshot { snapshot }).await?;
             }
             Request::Subscribe => return stream_snapshots(stream, snapshots).await,
-            Request::SetLimit { .. } | Request::RemoveLimit { .. } => {
+            Request::SubscribeConnections
+            | Request::SetLimit { .. }
+            | Request::RemoveLimit { .. } => {
                 send(
                     &mut stream,
                     &Response::Error {
@@ -200,6 +202,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::Hello { .. } => "Hello",
         Request::Snapshot => "Snapshot",
         Request::Subscribe => "Subscribe",
+        Request::SubscribeConnections => "SubscribeConnections",
         Request::SetLimit { .. } => "SetLimit",
         Request::RemoveLimit { .. } => "RemoveLimit",
     }
@@ -516,6 +519,23 @@ mod tests {
         assert_eq!(
             read_frame::<_, Response>(&mut client).await.unwrap(),
             not_supported
+        );
+    }
+
+    #[tokio::test]
+    async fn subscribe_connections_not_supported_yet() {
+        let (mut client, _tx, _served) = connect(snap(0));
+        handshake(&mut client).await;
+
+        write_frame(&mut client, &Request::SubscribeConnections)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            Response::Error {
+                message: "not supported yet".into()
+            }
         );
     }
 

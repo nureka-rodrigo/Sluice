@@ -1,16 +1,19 @@
 //! The client side of the daemon protocol, shared by the CLI and the GUI.
 //!
 //! Connect, say hello, subscribe, then read [`Snapshot`]s with
-//! [`Subscription::next`]. A client never writes again after `Subscribe`:
-//! the daemon treats any further bytes on that connection as a protocol
-//! violation and drops it.
+//! [`Subscription::next`], or [`ConnectionsFrame`]s with
+//! [`ConnectionStream::next`]. A client never writes again after
+//! `Subscribe` or `SubscribeConnections`: the daemon treats any further
+//! bytes on that connection as a protocol violation and drops it.
 
 use std::io;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::transport::{self, ClientConnection};
-use crate::{read_frame, write_frame, Request, Response, Snapshot, PROTOCOL_VERSION};
+use crate::{
+    read_frame, write_frame, ConnectionsFrame, Request, Response, Snapshot, PROTOCOL_VERSION,
+};
 
 /// Why a client could not connect, subscribe or keep reading.
 #[derive(Debug, thiserror::Error)]
@@ -50,6 +53,11 @@ pub struct Subscription<S> {
     stream: S,
 }
 
+/// A live stream of connection rows from the daemon.
+pub struct ConnectionStream<S> {
+    stream: S,
+}
+
 /// Connect to the daemon's default endpoint and subscribe.
 pub async fn subscribe() -> Result<Subscription<ClientConnection>, ClientError> {
     let stream = transport::connect().await.map_err(connect_error)?;
@@ -80,12 +88,38 @@ fn trust_verdict(check: io::Result<bool>) -> Result<(), ClientError> {
     }
 }
 
+/// Connect to the daemon's default endpoint and subscribe to connection
+/// rows.
+pub async fn subscribe_connections() -> Result<ConnectionStream<ClientConnection>, ClientError> {
+    let stream = transport::connect().await.map_err(connect_error)?;
+    subscribe_connections_over(verified(stream)?).await
+}
+
 /// Say hello over `stream`, check the daemon's answer, then subscribe.
 ///
 /// Skips the check of who owns the server, so it is for tests and
 /// in-memory streams only. Real clients use [`subscribe`] or
 /// [`subscribe_at`].
-pub async fn subscribe_over<S>(mut stream: S) -> Result<Subscription<S>, ClientError>
+pub async fn subscribe_over<S>(stream: S) -> Result<Subscription<S>, ClientError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let stream = greet_and_send(stream, &Request::Subscribe).await?;
+    Ok(Subscription { stream })
+}
+
+/// Like [`subscribe_over`], for the connection stream. Skips the owner
+/// check: tests and in-memory streams only.
+pub async fn subscribe_connections_over<S>(stream: S) -> Result<ConnectionStream<S>, ClientError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let stream = greet_and_send(stream, &Request::SubscribeConnections).await?;
+    Ok(ConnectionStream { stream })
+}
+
+/// Say hello, check the daemon's answer, then send the subscribe `request`.
+async fn greet_and_send<S>(mut stream: S, request: &Request) -> Result<S, ClientError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -99,10 +133,10 @@ where
         Response::Hello { .. } => {}
         other => return Err(unexpected(other)),
     }
-    write_frame(&mut stream, &Request::Subscribe)
+    write_frame(&mut stream, request)
         .await
         .map_err(frame_error)?;
-    Ok(Subscription { stream })
+    Ok(stream)
 }
 
 impl<S> Subscription<S>
@@ -114,6 +148,20 @@ where
     pub async fn next(&mut self) -> Result<Snapshot, ClientError> {
         match read_response(&mut self.stream).await? {
             Response::Snapshot { snapshot } => Ok(snapshot),
+            other => Err(unexpected(other)),
+        }
+    }
+}
+
+impl<S> ConnectionStream<S>
+where
+    S: AsyncRead + Unpin,
+{
+    /// Wait for the next frame of connection rows. Fails with
+    /// [`ClientError::Disconnected`] once the daemon goes away.
+    pub async fn next(&mut self) -> Result<ConnectionsFrame, ClientError> {
+        match read_response(&mut self.stream).await? {
+            Response::Connections { frame } => Ok(frame),
             other => Err(unexpected(other)),
         }
     }
@@ -195,7 +243,9 @@ fn is_disconnect(e: &io::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{read_frame, write_frame, AppStat, Request, Response, PROTOCOL_VERSION};
+    use crate::{
+        read_frame, write_frame, AppStat, ConnectionsFrame, Request, Response, PROTOCOL_VERSION,
+    };
     use sluice_core::{AppId, Counter, Rate};
     use tokio::io::{duplex, AsyncWriteExt};
 
@@ -241,6 +291,70 @@ mod tests {
         let mut sub = subscribe_over(client).await.unwrap();
         assert_eq!(sub.next().await.unwrap(), snapshot());
         drop(srv.await.unwrap());
+    }
+
+    fn frame(unix_ms: u64) -> ConnectionsFrame {
+        ConnectionsFrame {
+            unix_ms,
+            rows: Vec::new(),
+            omitted: 3,
+            untracked: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn connections_stream_reads_frames() {
+        let (client, mut server) = duplex(4096);
+        tokio::spawn(async move {
+            let hello: Request = read_frame(&mut server).await.unwrap();
+            assert_eq!(
+                hello,
+                Request::Hello {
+                    protocol: PROTOCOL_VERSION
+                }
+            );
+            let reply = Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: "9.9.9".into(),
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+            let sub: Request = read_frame(&mut server).await.unwrap();
+            assert_eq!(sub, Request::SubscribeConnections);
+            for unix_ms in [1, 2] {
+                let msg = Response::Connections {
+                    frame: frame(unix_ms),
+                };
+                write_frame(&mut server, &msg).await.unwrap();
+            }
+            server.shutdown().await.unwrap();
+        });
+
+        let mut stream = subscribe_connections_over(client).await.unwrap();
+        assert_eq!(stream.next().await.unwrap(), frame(1));
+        assert_eq!(stream.next().await.unwrap(), frame(2));
+        let err = stream.next().await.unwrap_err();
+        assert!(matches!(err, ClientError::Disconnected), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn snapshot_on_a_connection_stream_is_unexpected() {
+        let (client, mut server) = duplex(4096);
+        tokio::spawn(async move {
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let reply = Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: "1.0.0".into(),
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let msg = Response::Snapshot {
+                snapshot: snapshot(),
+            };
+            write_frame(&mut server, &msg).await.unwrap();
+        });
+        let mut stream = subscribe_connections_over(client).await.unwrap();
+        let err = stream.next().await.unwrap_err();
+        assert!(matches!(err, ClientError::Rejected(_)), "{err:?}");
     }
 
     #[tokio::test]
