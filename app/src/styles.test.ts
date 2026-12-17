@@ -354,3 +354,20 @@ test("connections_view_moves_proto_and_state_into_the_port_cell", () => {
   assert.ok(/<td class="conn__port" title=\{stateLabel/.test(view), "the port cell's title has the state");
   assert.ok(!/<td colSpan=\{4\}/.test(view), "group rows do not span into the hidden columns");
 });
+
+test("connections_empty_row_keeps_the_column_count", () => {
+  const view = read("./views/Connections.tsx");
+  const empty = view.match(/<tr class="empty">([\s\S]*?)<\/tr>/)?.[1] ?? "";
+  assert.ok(empty !== "", "the empty-state row exists");
+  assert.ok(!/colSpan=\{8\}/.test(view), "no row spans all eight columns: two are hidden when narrow and would become anonymous columns");
+  assert.ok(/<td colSpan=\{6\}>\{emptyText\(\)\}<\/td>/.test(empty), "the empty message spans the six columns that always show");
+  assert.ok(/<td class="conn__proto" \/>/.test(empty) && /<td class="conn__state" \/>/.test(empty), "the two hideable columns get their own cells");
+  // Every row type: spans plus cells equal the eight header columns (the hideable ones included).
+  const header = (view.match(/\{ key: "\w+", label:/g) ?? []).length;
+  assert.equal(header, 8, "eight header columns");
+  const group = view.match(/<tr class="conn__group">([\s\S]*?)<\/tr>/)?.[1] ?? "";
+  const width = (html: string) =>
+    [...html.matchAll(/<td\b([^>]*)>/g)].reduce((n, m) => n + Number(/colSpan=\{(\d+)\}/.exec(m[1])?.[1] ?? 1), 0);
+  assert.equal(width(empty), 8, "the empty row covers eight columns");
+  assert.equal(width(group), 8, "a group row covers eight columns");
+});

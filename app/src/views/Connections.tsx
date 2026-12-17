@@ -306,7 +306,10 @@ export default function Connections(props: Props) {
                 each={ids()}
                 fallback={
                   <tr class="empty">
-                    <td colSpan={8}>{emptyText()}</td>
+                    {/* Spans the six columns that always show; the hidden two keep the cell count at eight. */}
+                    <td colSpan={6}>{emptyText()}</td>
+                    <td class="conn__proto" />
+                    <td class="conn__state" />
                   </tr>
                 }
               >
