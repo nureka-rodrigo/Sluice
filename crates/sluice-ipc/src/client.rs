@@ -208,6 +208,7 @@ mod tests {
                 rate: Rate::default(),
                 total: Counter::default(),
             }],
+            ..Snapshot::default()
         }
     }
 

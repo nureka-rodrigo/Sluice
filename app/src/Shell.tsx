@@ -1,0 +1,114 @@
+import type { JSX } from "solid-js";
+import { Show } from "solid-js";
+import { collapsed, setCollapsed } from "./drawerStore";
+import { AppsIcon, HeartIcon, LiveIcon, LogoIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./icons";
+import type { View } from "./store";
+import { flipTheme, theme } from "./themeStore";
+
+const SUPPORT_URL = "https://buymeacoffee.com/nureka.rodrigo";
+
+const NAV: { view: View; label: string; Icon: typeof LiveIcon }[] = [
+  { view: "live", label: "Live", Icon: LiveIcon },
+  { view: "apps", label: "Apps", Icon: AppsIcon },
+];
+
+const TITLES: Record<View, string> = { live: "Dashboard", apps: "Apps" };
+
+interface Props {
+  view: View;
+  onView: (view: View) => void;
+  query: string;
+  onQuery: (query: string) => void;
+  /** False in a plain browser, where the numbers are made up. */
+  inTauri: boolean;
+  onSupport: (e: MouseEvent) => void;
+  children: JSX.Element;
+}
+
+/** The drawer, the top bar and the content area. */
+export default function Shell(props: Props) {
+  return (
+    <div class="shell">
+      <nav class="drawer" classList={{ "drawer--collapsed": collapsed() }} aria-label="Main">
+        <div class="drawer__brand">
+          <button
+            type="button"
+            class="icon-btn drawer__toggle"
+            aria-label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed()}
+            onClick={() => setCollapsed(!collapsed())}
+          >
+            <MenuIcon size={24} />
+          </button>
+          <div class="brand">
+            <LogoIcon class="brand__logo" size={30} />
+            <span class="brand__name">Sluice</span>
+          </div>
+        </div>
+
+        {NAV.map((n) => (
+          <button
+            type="button"
+            class="nav-item"
+            title={n.label}
+            aria-label={n.label}
+            aria-current={props.view === n.view ? "page" : undefined}
+            onClick={() => props.onView(n.view)}
+          >
+            <n.Icon size={24} />
+            <span class="drawer__label">{n.label}</span>
+          </button>
+        ))}
+
+        <div class="drawer__spacer" />
+
+        <a
+          class="nav-item"
+          href={SUPPORT_URL}
+          target="_blank"
+          rel="noopener"
+          title="Support Sluice"
+          aria-label="Support Sluice"
+          onClick={props.onSupport}
+        >
+          <HeartIcon size={24} />
+          <span class="drawer__label">Support Sluice</span>
+        </a>
+      </nav>
+
+      <div class="main">
+        <header class="top-bar">
+          <h1 class="top-bar__title">{TITLES[props.view]}</h1>
+          <label class="search">
+            <SearchIcon size={20} />
+            <input
+              type="search"
+              placeholder="Search apps"
+              aria-label="Search apps"
+              value={props.query}
+              onInput={(e) => props.onQuery(e.currentTarget.value)}
+            />
+          </label>
+          <div class="top-bar__end">
+            <Show when={!props.inTauri}>
+              <span class="chip" title="Not connected to the Sluice service; these numbers are made up">
+                demo data
+              </span>
+            </Show>
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label={theme() === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              onClick={flipTheme}
+            >
+              <Show when={theme() === "dark"} fallback={<MoonIcon size={24} />}>
+                <SunIcon size={24} />
+              </Show>
+            </button>
+          </div>
+        </header>
+        <main class="content">{props.children}</main>
+      </div>
+    </div>
+  );
+}

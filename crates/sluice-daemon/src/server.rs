@@ -280,6 +280,7 @@ mod tests {
                 },
                 total: Counter { up: 1, down: 2 },
             }],
+            ..Snapshot::default()
         }
     }
 
