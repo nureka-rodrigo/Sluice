@@ -10,6 +10,21 @@ use sluice_ipc::{AppStat, Snapshot};
 /// An app is listed only while it had traffic within this window.
 pub const ACTIVE_WINDOW: Duration = Duration::from_secs(10);
 
+/// Most apps listed, busiest first.
+pub const MAX_APPS: usize = 500;
+/// Longest app name listed, in characters.
+pub const MAX_NAME_CHARS: usize = 256;
+/// Longest app path listed, in characters.
+pub const MAX_PATH_CHARS: usize = 1024;
+/// Most PIDs listed per app.
+pub const MAX_PIDS: usize = 32;
+
+/// Room kept in a frame for everything but the app rows.
+const ENVELOPE_BYTES: usize = 1024;
+
+/// Trimming is logged at most this often.
+const TRIM_WARNING_EVERY: Duration = Duration::from_secs(60);
+
 struct Entry {
     name: String,
     /// PIDs that moved bytes, with when each last did.
@@ -23,6 +38,7 @@ struct Entry {
 pub struct AppTable {
     engine: RateEngine<AppId>,
     entries: HashMap<AppId, Entry>,
+    last_trim_warning: Option<Instant>,
 }
 
 impl AppTable {
@@ -51,6 +67,10 @@ impl AppTable {
 
     /// Close the current window: rate every app that moved bytes, then list
     /// the active apps, busiest first (ties by name).
+    ///
+    /// The list is trimmed to fit in one frame (a snapshot that does not
+    /// encode reaches no client): names, paths and PID lists are capped,
+    /// and only the busiest [`MAX_APPS`] apps that fit are kept.
     pub fn tick(&mut self, elapsed: Duration, now: Instant, unix_ms: u64) -> Snapshot {
         let rates: HashMap<AppId, _> = self.engine.tick(elapsed).into_iter().collect();
 
@@ -79,7 +99,53 @@ impl AppTable {
                 .then_with(|| a.name.cmp(&b.name))
                 .then_with(|| a.app.cmp(&b.app))
         });
+        let trimmed = trim(&mut apps);
+        if trimmed
+            && self
+                .last_trim_warning
+                .is_none_or(|t| now.saturating_duration_since(t) >= TRIM_WARNING_EVERY)
+        {
+            self.last_trim_warning = Some(now);
+            tracing::warn!("snapshot trimmed to fit: too many apps, PIDs or overlong names");
+        }
         Snapshot { unix_ms, apps }
+    }
+}
+
+/// Apply the snapshot caps to `apps` (sorted busiest first). Returns
+/// whether anything was cut.
+fn trim(apps: &mut Vec<AppStat>) -> bool {
+    let mut trimmed = apps.len() > MAX_APPS;
+    apps.truncate(MAX_APPS);
+    let mut budget = sluice_ipc::MAX_FRAME - ENVELOPE_BYTES;
+    let mut keep = apps.len();
+    for (i, app) in apps.iter_mut().enumerate() {
+        trimmed |= truncate_chars(&mut app.name, MAX_NAME_CHARS);
+        trimmed |= truncate_chars(&mut app.app.0, MAX_PATH_CHARS);
+        trimmed |= app.pids.len() > MAX_PIDS;
+        app.pids.truncate(MAX_PIDS);
+        // The encoded row plus its 4-byte prefix: at least the row and the
+        // comma after it.
+        let size = sluice_ipc::encode(app).map_or(usize::MAX, |frame| frame.len());
+        if size > budget {
+            keep = i;
+            trimmed = true;
+            break;
+        }
+        budget -= size;
+    }
+    apps.truncate(keep);
+    trimmed
+}
+
+/// Cut `s` to at most `max` characters. Returns whether it was cut.
+fn truncate_chars(s: &mut String, max: usize) -> bool {
+    match s.char_indices().nth(max) {
+        Some((end, _)) => {
+            s.truncate(end);
+            true
+        }
+        None => false,
     }
 }
 
@@ -197,5 +263,54 @@ mod tests {
         table.record(&app, 3, Direction::Down, 10, t0 + 31 * SEC);
         let snap = table.tick(SEC, t0 + 31 * SEC, 0);
         assert_eq!(snap.apps[0].pids, vec![3]);
+    }
+
+    /// However wild the table, the snapshot must fit in one frame: a frame
+    /// that does not encode reaches no client at all.
+    #[test]
+    fn pathological_table_fits_in_a_frame() {
+        let t0 = Instant::now();
+        let mut table = AppTable::default();
+        for i in 0..2_000u32 {
+            let path = format!("C:\\{i}\\{}", "\u{6f22}".repeat(1_000));
+            let app = info(&path, &"\u{5b57}".repeat(1_000));
+            for pid in 0..100 {
+                table.record(&app, i * 100 + pid, Direction::Down, u64::from(i) + 1, t0);
+            }
+        }
+
+        let snap = table.tick(SEC, t0, 0);
+
+        let frame = sluice_ipc::encode(&sluice_ipc::Response::Snapshot {
+            snapshot: snap.clone(),
+        })
+        .expect("snapshot does not fit in a frame");
+        assert!(frame.len() <= sluice_ipc::MAX_FRAME + 4);
+        assert!(!snap.apps.is_empty() && snap.apps.len() <= MAX_APPS);
+        for app in &snap.apps {
+            assert!(app.name.chars().count() <= MAX_NAME_CHARS);
+            assert!(app.app.0.chars().count() <= MAX_PATH_CHARS);
+            assert!(app.pids.len() <= MAX_PIDS);
+        }
+        // The busiest apps are the ones kept.
+        assert_eq!(snap.apps[0].rate.down_bps, 2_000 * 100);
+    }
+
+    #[test]
+    fn caps_cut_on_char_boundaries() {
+        let t0 = Instant::now();
+        let mut table = AppTable::default();
+        table.record(
+            &info(&"\u{e9}".repeat(2_000), &"\u{e9}".repeat(300)),
+            1,
+            Direction::Up,
+            1,
+            t0,
+        );
+
+        let snap = table.tick(SEC, t0, 0);
+
+        assert_eq!(snap.apps[0].name, "\u{e9}".repeat(MAX_NAME_CHARS));
+        assert_eq!(snap.apps[0].app.0, "\u{e9}".repeat(MAX_PATH_CHARS));
     }
 }

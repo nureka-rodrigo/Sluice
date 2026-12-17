@@ -10,7 +10,8 @@ use std::time::Duration;
 use anyhow::{bail, Context};
 use sluice_ipc::transport::Listener;
 use sluice_ipc::{
-    encode, read_frame, Error as IpcError, Request, Response, Snapshot, PROTOCOL_VERSION,
+    encode, read_frame_limited, Error as IpcError, Request, Response, Snapshot, MAX_REQUEST_FRAME,
+    PROTOCOL_VERSION,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{watch, Semaphore};
@@ -235,9 +236,10 @@ async fn stream_snapshots<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
-/// Read one request. `None` means the client closed the connection cleanly.
+/// Read one request of at most [`MAX_REQUEST_FRAME`] bytes. `None` means
+/// the client closed the connection cleanly.
 async fn read_request<R: AsyncRead + Unpin>(reader: &mut R) -> anyhow::Result<Option<Request>> {
-    match read_frame(reader).await {
+    match read_frame_limited(reader, MAX_REQUEST_FRAME).await {
         Ok(request) => Ok(Some(request)),
         Err(IpcError::Io(e)) if e.kind() == ErrorKind::UnexpectedEof => Ok(None),
         Err(e) => Err(e.into()),
@@ -439,6 +441,21 @@ mod tests {
         handshake(&mut client).await;
 
         let len = u32::try_from(MAX_FRAME + 1).unwrap();
+        client.write_all(&len.to_le_bytes()).await.unwrap();
+
+        let result = assert_closed(&mut client, served).await;
+        assert!(result.is_err(), "{result:?}");
+    }
+
+    /// Requests are small, so a request frame over 64 KiB closes the
+    /// connection at once instead of making the daemon buffer up to
+    /// `MAX_FRAME` per client.
+    #[tokio::test]
+    async fn oversize_request_closes() {
+        let (mut client, _tx, served) = connect(snap(0));
+        handshake(&mut client).await;
+
+        let len = u32::try_from(sluice_ipc::MAX_REQUEST_FRAME + 1).unwrap();
         client.write_all(&len.to_le_bytes()).await.unwrap();
 
         let result = assert_closed(&mut client, served).await;

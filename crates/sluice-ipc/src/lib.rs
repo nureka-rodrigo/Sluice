@@ -18,6 +18,10 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// allocation in the privileged daemon.
 pub const MAX_FRAME: usize = 1 << 20;
 
+/// Largest request frame the daemon accepts. Requests are small; this
+/// keeps a slot from holding a `MAX_FRAME` buffer.
+pub const MAX_REQUEST_FRAME: usize = 64 << 10;
+
 /// Named pipe of the daemon on Windows.
 #[cfg(windows)]
 pub const PIPE_NAME: &str = r"\\.\pipe\sluice";
@@ -88,7 +92,7 @@ pub struct AppStat {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("frame of {0} bytes exceeds the {MAX_FRAME}-byte limit")]
+    #[error("frame of {0} bytes exceeds the size limit")]
     TooLarge(usize),
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -121,7 +125,18 @@ where
     Ok(())
 }
 
+/// Read one frame of at most [`MAX_FRAME`] bytes.
 pub async fn read_frame<R, T>(r: &mut R) -> Result<T>
+where
+    R: AsyncRead + Unpin,
+    T: DeserializeOwned,
+{
+    read_frame_limited(r, MAX_FRAME).await
+}
+
+/// Read one frame of at most `limit` bytes; a longer one fails with
+/// [`Error::TooLarge`] before its body is read.
+pub async fn read_frame_limited<R, T>(r: &mut R, limit: usize) -> Result<T>
 where
     R: AsyncRead + Unpin,
     T: DeserializeOwned,
@@ -129,7 +144,7 @@ where
     let mut len = [0u8; 4];
     r.read_exact(&mut len).await?;
     let len = u32::from_le_bytes(len) as usize;
-    if len > MAX_FRAME {
+    if len > limit {
         return Err(Error::TooLarge(len));
     }
     let mut body = vec![0u8; len];
