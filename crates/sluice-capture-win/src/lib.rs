@@ -12,6 +12,7 @@ pub mod accumulator;
 pub mod events;
 pub mod flows;
 pub mod process;
+pub mod tables;
 
 use std::collections::HashSet;
 use std::net::IpAddr;
@@ -34,6 +35,7 @@ use crate::events::{
     is_ipv6_event, is_loopback, map_event_id, read_transfer, remote_end, Transfer,
 };
 use crate::flows::FlowTable;
+use crate::tables::TableReader;
 
 /// `Microsoft-Windows-Kernel-Network`.
 const KERNEL_NETWORK: GUID = GUID::from_u128(0x7dd42a49_5329_4832_8dfd_43d979153a88);
@@ -108,6 +110,7 @@ impl EtwCapture {
     pub fn connection_source(&self) -> EtwConnections {
         EtwConnections {
             shared: Arc::clone(&self.shared),
+            tables: TableReader::default(),
         }
     }
 
@@ -138,6 +141,7 @@ impl Capture for EtwCapture {
 /// [`ConnectionSource`]. Created by [`EtwCapture::connection_source`].
 pub struct EtwConnections {
     shared: Arc<Shared>,
+    tables: TableReader,
 }
 
 impl ConnectionSource for EtwConnections {
@@ -145,8 +149,8 @@ impl ConnectionSource for EtwConnections {
         Ok(self.shared.flows.drain_into(out))
     }
 
-    fn table(&mut self, _out: &mut Vec<TableRow>) -> Result<()> {
-        Ok(())
+    fn table(&mut self, out: &mut Vec<TableRow>) -> Result<()> {
+        self.tables.read(out)
     }
 
     fn host_name(&self, _pid: Pid, _ip: IpAddr) -> Option<String> {
