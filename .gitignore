@@ -1,0 +1,31 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / front end
+node_modules/
+app/dist/
+*.log
+.pnpm-store/
+
+# Tauri
+app/src-tauri/target/
+app/src-tauri/gen/schemas/
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+.env.*
+*.pfx
+*.p12
+
+# Local data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

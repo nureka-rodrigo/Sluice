@@ -1,0 +1,69 @@
+# Sluice
+
+**See which app is using your connection, and cap it.** A light, local, open-source per-app network monitor and bandwidth limiter for Windows, built in Rust.
+
+> Status: early development (pre-alpha). Nothing to download yet.
+
+## Why Sluice
+
+- **Light.** The background service targets under 30 MB RAM and under 1% CPU. Close the window and the UI is gone, not hiding.
+- **Built for play.** Sluice never routes your game's packets through itself, so it adds no ping.
+- **Local and private.** No account, no cloud, no telemetry. Your history stays in a SQLite file on your machine.
+- **Open.** GPLv3. Read every line, build it yourself.
+
+## Planned features
+
+| Release | Features |
+|---|---|
+| v1 | Live per-app upload/download, connections view, usage history (per app, per day), upload caps per app, block an app |
+| v1.x | Download caps (optional driver), Game mode (auto-cap everything else while you play), limit presets and schedules, per-app ping, data quotas with reset time |
+| Later | Linux (eBPF), new-app alerts, anomaly detection |
+
+## Download
+
+Releases will appear on the [Releases](../../releases) page.
+
+| Your system | File |
+|---|---|
+| Windows 10/11 x64 (recommended) | `sluice_<version>_x64-setup.exe` |
+| Windows 10/11 x64, portable | `sluice_<version>_x64-portable.zip` |
+
+Setup asks for administrator rights **once**, to install the background service that reads per-app network activity. The app itself always runs as a normal user.
+
+Verify a download (PowerShell):
+
+```powershell
+Get-FileHash .\sluice_<version>_x64-setup.exe -Algorithm SHA256
+# compare with SHA256SUMS.txt from the same release
+```
+
+## Build from source
+
+Requirements: Windows 10/11, [rustup](https://rustup.rs) (stable, MSVC), Visual Studio Build Tools with the "Desktop development with C++" workload, Node.js 22+ and pnpm 10.
+
+```powershell
+git clone https://github.com/nureka-rodrigo/sluice
+cd sluice
+cargo build                 # daemon, CLI, libraries
+cargo test
+cd app; pnpm install; pnpm tauri dev   # GUI
+```
+
+## Layout
+
+```
+crates/sluice-core          types, Capture/Limiter traits, rate engine
+crates/sluice-store         SQLite history and rollups
+crates/sluice-ipc           daemon <-> client protocol
+crates/sluice-capture-win   ETW + Win32 connection tables
+crates/sluice-limit-win     QoS policies (v1), WinDivert (v1.x)
+crates/sluice-*-linux       Linux backends (stubs for now)
+crates/sluice-daemon        sluiced, the privileged service
+crates/sluice-cli           sluice, scriptable CLI with JSON output
+app/                        Tauri 2 + SolidJS desktop app
+docs/                       plan and design docs
+```
+
+## Licence
+
+Copyright (C) 2026 Nureka Rodrigo. Licensed under the [GNU GPL v3](LICENSE).

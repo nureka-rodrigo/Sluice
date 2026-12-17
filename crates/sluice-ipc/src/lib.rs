@@ -1,0 +1,164 @@
+//! Messages between `sluiced` and its clients (GUI, CLI), and their framing.
+//!
+//! Frame = 4-byte little-endian body length + JSON body. JSON keeps the
+//! protocol easy to debug; switch to MessagePack later if size matters.
+//! The daemon validates every frame: a client is never trusted.
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use sluice_core::{AppId, Counter, LimitRule, Pid, Rate};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// Largest frame body accepted, to stop a bad client from forcing a huge
+/// allocation in the privileged daemon.
+pub const MAX_FRAME: usize = 1 << 20;
+
+/// Named pipe of the daemon on Windows.
+#[cfg(windows)]
+pub const PIPE_NAME: &str = r"\\.\pipe\sluice";
+
+/// Unix socket of the daemon on Linux.
+#[cfg(unix)]
+pub const SOCKET_PATH: &str = "/run/sluice/sluiced.sock";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    Hello {
+        protocol: u32,
+    },
+    /// One snapshot of current rates.
+    Snapshot,
+    /// Stream a snapshot every second until the connection closes.
+    Subscribe,
+    SetLimit {
+        rule: LimitRule,
+    },
+    RemoveLimit {
+        app: AppId,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Response {
+    Hello {
+        protocol: u32,
+        daemon_version: String,
+    },
+    Snapshot {
+        snapshot: Snapshot,
+    },
+    Ok,
+    Error {
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub unix_ms: u64,
+    pub apps: Vec<AppStat>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppStat {
+    pub app: AppId,
+    pub name: String,
+    pub pids: Vec<Pid>,
+    pub rate: Rate,
+    pub today: Counter,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("frame of {0} bytes exceeds the {MAX_FRAME}-byte limit")]
+    TooLarge(usize),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Serialise `msg` into one length-prefixed frame.
+pub fn encode<T: Serialize>(msg: &T) -> Result<Vec<u8>> {
+    let body = serde_json::to_vec(msg)?;
+    if body.len() > MAX_FRAME {
+        return Err(Error::TooLarge(body.len()));
+    }
+    let len = u32::try_from(body.len()).map_err(|_| Error::TooLarge(body.len()))?;
+    let mut frame = Vec::with_capacity(4 + body.len());
+    frame.extend_from_slice(&len.to_le_bytes());
+    frame.extend_from_slice(&body);
+    Ok(frame)
+}
+
+pub async fn write_frame<W, T>(w: &mut W, msg: &T) -> Result<()>
+where
+    W: AsyncWrite + Unpin,
+    T: Serialize,
+{
+    w.write_all(&encode(msg)?).await?;
+    w.flush().await?;
+    Ok(())
+}
+
+pub async fn read_frame<R, T>(r: &mut R) -> Result<T>
+where
+    R: AsyncRead + Unpin,
+    T: DeserializeOwned,
+{
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len).await?;
+    let len = u32::from_le_bytes(len) as usize;
+    if len > MAX_FRAME {
+        return Err(Error::TooLarge(len));
+    }
+    let mut body = vec![0u8; len];
+    r.read_exact(&mut body).await?;
+    Ok(serde_json::from_slice(&body)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn request_round_trips_through_a_frame() {
+        let (mut a, mut b) = tokio::io::duplex(1024);
+        let sent = Request::SetLimit {
+            rule: LimitRule {
+                app: AppId(r"C:\Program Files\Steam\steam.exe".into()),
+                up_bps: Some(125_000),
+                down_bps: None,
+                blocked: false,
+            },
+        };
+
+        write_frame(&mut a, &sent).await.unwrap();
+        let got: Request = read_frame(&mut b).await.unwrap();
+
+        assert_eq!(got, sent);
+    }
+
+    #[tokio::test]
+    async fn oversized_length_prefix_is_rejected() {
+        let (mut a, mut b) = tokio::io::duplex(64);
+        let len = u32::try_from(MAX_FRAME + 1).unwrap();
+        a.write_all(&len.to_le_bytes()).await.unwrap();
+
+        let err = read_frame::<_, Request>(&mut b).await.unwrap_err();
+
+        assert!(matches!(err, Error::TooLarge(n) if n == MAX_FRAME + 1));
+    }
+
+    #[test]
+    fn json_uses_snake_case_type_tags() {
+        let json = serde_json::to_string(&Request::Snapshot).unwrap();
+        assert_eq!(json, r#"{"type":"snapshot"}"#);
+    }
+}
