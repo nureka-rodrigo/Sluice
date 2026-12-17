@@ -276,7 +276,17 @@ body {
 .apps {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
 }
+
+/* Number columns are as wide as the widest value ("99.9 Mbps", 9
+   characters in the mono font), so they stay put as the numbers change.
+   The 4px covers the cells' letter-spacing, which `ch` leaves out. */
+col.col-num {
+  font-family: var(--md-ref-typeface-mono);
+  width: calc(9ch + 4px + 12px);
+}
+.apps col.col-num { width: calc(9ch + 4px + 32px); }
 
 .apps th,
 .apps td {
@@ -339,6 +349,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .apps th.num { text-align: right; font-family: var(--md-sys-typescale-label-medium-font); }
+.apps td.num { text-align: right; }
 
 .down { color: var(--sluice-down); }
 .up { color: var(--sluice-up); }
@@ -533,6 +544,7 @@ body {
 .top-apps {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
 }
 .top-apps th {
   padding: 8px 0 8px 12px;
@@ -555,7 +567,6 @@ body {
 }
 .top-apps .num { text-align: right; }
 .top-apps th.num { font-family: var(--md-sys-typescale-label-medium-font); }
-.top-apps td:first-child { width: 100%; max-width: 0; }
 /* Always TOP_N rows tall: blank rows pad a short list, and the empty
    message lies over them, so the card never changes height. */
 .top-apps-wrap { position: relative; }

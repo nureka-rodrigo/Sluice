@@ -143,6 +143,11 @@ export default function Live(props: Props) {
           </div>
           <div class="top-apps-wrap">
             <table class="top-apps">
+              <colgroup>
+                <col />
+                <col class="col-num" />
+                <col class="col-num" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>App</th>

@@ -225,3 +225,23 @@ test("top_apps_keeps_its_height", () => {
     "the empty message overlays the padded rows",
   );
 });
+
+test("number_columns_have_fixed_widths", () => {
+  for (const [table, view] of [[".top-apps", "./views/Live.tsx"], [".apps", "./views/Apps.tsx"]] as const) {
+    assert.ok(
+      decls(styles, table).some((r) => r.get("table-layout") === "fixed"),
+      `${table} uses a fixed table layout`,
+    );
+    assert.ok(/<col class="col-num"/.test(read(view)), `${view} declares its number columns`);
+  }
+  const col = decls(styles, "col.col-num");
+  assert.ok(col.some((r) => r.get("font-family") === "var(--md-ref-typeface-mono)"), "col-num measures in the mono font");
+  assert.ok(col.some((r) => /9ch/.test(r.get("width") ?? "")), "col-num fits a 9-character rate such as 99.9 Mbps");
+});
+
+test("apps_numbers_align_right", () => {
+  assert.ok(
+    decls(styles, ".apps td.num").some((r) => r.get("text-align") === "right"),
+    ".apps td.num beats `.apps td { text-align: left }`",
+  );
+});
