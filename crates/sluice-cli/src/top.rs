@@ -37,9 +37,17 @@ fn scale(mut value: f64, units: &[&str; 5]) -> String {
         unit += 1;
     }
     let digits: i32 = if unit == 0 || value >= 100.0 { 0 } else { 1 };
-    // Round half up first: `{:.1}` rounds half to even, `toFixed` does not.
+    // `toFixed` rounds an exact tie up; `{:.1}` rounds it to even. Only a
+    // value that is exactly a tie (the product is exact and ends in .5) is
+    // moved; near-ties such as 1.15, stored just below, format as before.
     let factor = 10f64.powi(digits);
-    let value = (value * factor).round() / factor;
+    let scaled = value * factor;
+    let exact = value.mul_add(factor, -scaled) == 0.0;
+    let value = if exact && scaled.fract() == 0.5 {
+        scaled.ceil() / factor
+    } else {
+        value
+    };
     format!("{value:.digits$} {}", units[unit], digits = digits as usize)
 }
 
@@ -275,6 +283,10 @@ mod tests {
         assert_eq!(format_bytes(12_400_000), "12.4 MB");
         // Ties round half up, like `toFixed` in the app (not half to even).
         assert_eq!(format_bytes(1_250_000), "1.3 MB");
+        // Near-ties are not ties: 1.15 is stored just below, as `toFixed` sees it.
+        assert_eq!(format_bytes(1150), "1.1 KB");
+        assert_eq!(format_bytes(1450), "1.4 KB");
+        assert_eq!(format_bytes(2050), "2.0 KB");
         assert_eq!(format_bytes(u64::MAX), "18446744 TB");
     }
 

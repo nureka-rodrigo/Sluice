@@ -30,4 +30,7 @@ test("formatBytes is unchanged", () => {
   assert.equal(formatBytes(1000), "1.0 KB");
   assert.equal(formatBytes(999), "999 B");
   assert.equal(formatBytes(1_250_000), "1.3 MB");
+  assert.equal(formatBytes(1150), "1.1 KB");
+  assert.equal(formatBytes(1450), "1.4 KB");
+  assert.equal(formatBytes(2050), "2.0 KB");
 });
