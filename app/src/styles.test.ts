@@ -168,7 +168,7 @@ test("drawer_collapsed_is_rail", () => {
     decls(styles, ".drawer--collapsed").some((r) => r.get("width") === "80px"),
     "a collapsed drawer is an 80px rail",
   );
-  for (const sel of [".drawer--collapsed .drawer__label", ".drawer--collapsed .brand__name"]) {
+  for (const sel of [".drawer--collapsed .drawer__label", ".drawer--collapsed .brand"]) {
     assert.ok(
       decls(styles, sel).some((r) => r.get("display") === "none"),
       `${sel} is hidden`,

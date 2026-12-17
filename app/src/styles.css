@@ -116,20 +116,20 @@ body {
   color: var(--md-sys-color-on-secondary-container);
 }
 
-/* Collapsed by the user: an 80px rail with the mark and the icons. Below
-   900px the media query at the end makes the same rail, whatever was chosen. */
+/* Collapsed by the user: an 80px rail with the menu button and the icons.
+   The logo hides rather than move; the menu button keeps its place (18px
+   from the edge, as when expanded). Below 900px the media query at the end
+   makes a rail too, whatever was chosen. */
 .drawer--collapsed {
   width: 80px;
   padding: 20px 12px;
 }
 .drawer--collapsed .drawer__label,
-.drawer--collapsed .brand__name {
+.drawer--collapsed .brand {
   display: none;
 }
 .drawer--collapsed .drawer__brand {
-  flex-direction: column;
-  gap: 12px;
-  padding: 0 0 14px;
+  padding: 0 0 14px 6px;
 }
 .drawer--collapsed .nav-item {
   justify-content: center;
