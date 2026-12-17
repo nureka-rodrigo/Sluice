@@ -1,0 +1,138 @@
+//! Subscription to `sluiced`: forwards snapshots and the connection state
+//! to the webview as events.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::Serialize;
+use sluice_ipc::client::{client_version, subscribe, ClientError};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+/// How long to wait before reconnecting after any error.
+const RETRY_DELAY: Duration = Duration::from_secs(2);
+
+/// What the webview shows about the service.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum DaemonStatus {
+    Connected,
+    NotRunning,
+    VersionMismatch {
+        daemon_version: String,
+        client_version: String,
+    },
+}
+
+/// The status a failed connection attempt or a lost stream maps to.
+/// `Untrusted` is shown as "not running" for now (ruling R16).
+pub fn status_for(err: &ClientError) -> DaemonStatus {
+    match err {
+        ClientError::VersionMismatch { daemon_version, .. } => DaemonStatus::VersionMismatch {
+            daemon_version: daemon_version.clone(),
+            client_version: client_version().to_string(),
+        },
+        _ => DaemonStatus::NotRunning,
+    }
+}
+
+/// Record `status` and emit `"daemon-status"` if it changed.
+fn set_status(app: &AppHandle, status: DaemonStatus) {
+    let state = app.state::<Mutex<DaemonStatus>>();
+    {
+        let mut current = state.lock().unwrap_or_else(|e| e.into_inner());
+        if *current == status {
+            return;
+        }
+        *current = status.clone();
+    }
+    let _ = app.emit("daemon-status", status);
+}
+
+/// Subscribe to the daemon and forward what it sends, forever. Registers
+/// the status state (initially `NotRunning`) and starts the loop.
+pub fn spawn(app: AppHandle) {
+    app.manage(Mutex::new(DaemonStatus::NotRunning));
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let err = run_once(&app).await;
+            set_status(&app, status_for(&err));
+            tokio::time::sleep(RETRY_DELAY).await;
+        }
+    });
+}
+
+/// One connection: returns the error that ended it. `next` is not
+/// cancel-safe, so it is awaited directly and the whole subscription is
+/// dropped on error.
+async fn run_once(app: &AppHandle) -> ClientError {
+    let mut sub = match subscribe().await {
+        Ok(sub) => sub,
+        Err(e) => return e,
+    };
+    set_status(app, DaemonStatus::Connected);
+    loop {
+        match sub.next().await {
+            Ok(snapshot) => {
+                let _ = app.emit("snapshot", snapshot);
+            }
+            Err(e) => return e,
+        }
+    }
+}
+
+/// The current status, for a window that mounts after the last event.
+#[tauri::command]
+pub fn daemon_status(state: State<'_, Mutex<DaemonStatus>>) -> DaemonStatus {
+    state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sluice_ipc::client::ClientError;
+
+    #[test]
+    fn status_for_maps_each_error() {
+        let mismatch = ClientError::VersionMismatch {
+            daemon_version: "0.2.0".into(),
+            daemon_protocol: 2,
+        };
+        assert_eq!(
+            status_for(&mismatch),
+            DaemonStatus::VersionMismatch {
+                daemon_version: "0.2.0".into(),
+                client_version: sluice_ipc::client::client_version().into(),
+            }
+        );
+        let others = [
+            ClientError::NotRunning,
+            ClientError::Untrusted, // R16: shown as "not running" for now
+            ClientError::Rejected("no".into()),
+            ClientError::Disconnected,
+            ClientError::Frame(sluice_ipc::Error::TooLarge(1)),
+        ];
+        for e in &others {
+            assert_eq!(status_for(e), DaemonStatus::NotRunning, "{e:?}");
+        }
+    }
+
+    #[test]
+    fn status_serialises_with_state_tag() {
+        let s = DaemonStatus::VersionMismatch {
+            daemon_version: "0.2.0".into(),
+            client_version: "0.1.0".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&s).unwrap(),
+            r#"{"state":"version_mismatch","daemon_version":"0.2.0","client_version":"0.1.0"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&DaemonStatus::Connected).unwrap(),
+            r#"{"state":"connected"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&DaemonStatus::NotRunning).unwrap(),
+            r#"{"state":"not_running"}"#
+        );
+    }
+}
