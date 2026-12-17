@@ -118,3 +118,22 @@ test("chip uses the M3 label-large type tokens", () => {
     assert.equal(chip.get(prop), `var(--md-sys-typescale-label-large-${token})`, `.chip ${prop}`);
   }
 });
+
+test("rail_below_900px", () => {
+  const m = styles.match(/@media \(max-width: 899px\)\s*\{([\s\S]*?\n\})/);
+  assert.ok(m, "an @media (max-width: 899px) block exists");
+  const inner = m[1];
+  assert.ok(
+    decls(inner, ".drawer").some((r) => r.get("width") === "80px"),
+    "the drawer is an 80px rail",
+  );
+  assert.ok(
+    decls(inner, ".drawer__label").some((r) => r.get("display") === "none"),
+    "the nav labels are hidden",
+  );
+});
+
+test("nav items show a focus ring", () => {
+  const ring = decls(styles, ".nav-item:focus-visible");
+  assert.ok(ring.some((r) => r.has("outline")), ".nav-item:focus-visible sets an outline");
+});

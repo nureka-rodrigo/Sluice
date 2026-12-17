@@ -29,41 +29,177 @@ body {
   white-space: nowrap;
 }
 
+/* Layout: a navigation drawer beside the main column. */
 .shell {
   min-height: 100vh;
   display: flex;
-  flex-direction: column;
 }
 
-/* M3 small top app bar. */
-.app-bar {
+.drawer {
+  position: sticky;
+  top: 0;
+  flex: none;
+  width: 256px;
+  height: 100vh;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 64px;
-  padding: 0 12px 0 24px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px 14px;
+  overflow-y: auto;
   background: var(--md-sys-color-surface);
 }
 
-.app-bar__title {
-  margin: 0;
+.drawer__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px 18px;
+}
+.drawer__logo { flex: none; color: var(--md-sys-color-primary); }
+.drawer__name {
+  color: var(--md-sys-color-primary);
   font-family: var(--md-sys-typescale-title-large-font);
   font-size: var(--md-sys-typescale-title-large-size);
   line-height: var(--md-sys-typescale-title-large-line-height);
-  font-weight: var(--md-sys-typescale-title-large-weight);
-  letter-spacing: var(--md-sys-typescale-title-large-tracking);
+  font-weight: 600;
+  letter-spacing: -0.2px;
 }
 
-.app-bar__totals {
-  margin-left: auto;
+.drawer__spacer { flex: 1 1 24px; }
+
+/* M3 navigation drawer item. A button for views, an anchor for Support. */
+.nav-item {
+  position: relative;
   display: flex;
-  gap: 20px;
-  padding-right: 8px;
-  font-family: var(--md-ref-typeface-mono);
-  font-variant-numeric: tabular-nums;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  font-family: var(--md-sys-typescale-label-large-font);
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  transition: background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+.nav-item svg { flex: none; }
+.nav-item:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) var(--md-sys-state-hover-state-layer-opacity), transparent);
+}
+.nav-item:active {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) var(--md-sys-state-pressed-state-layer-opacity), transparent);
+}
+.nav-item:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.nav-item[aria-current="page"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+/* Trust card: what stays on this PC, and what the service costs. */
+.trust {
+  margin: 8px 4px;
+  padding: 14px 16px;
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.trust__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--md-sys-typescale-title-small-font);
   font-size: var(--md-sys-typescale-title-small-size);
   line-height: var(--md-sys-typescale-title-small-line-height);
+  font-weight: var(--md-sys-typescale-title-small-weight);
+  letter-spacing: var(--md-sys-typescale-title-small-tracking);
 }
+.trust__title svg { color: var(--md-sys-color-primary); }
+.trust__text {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+}
+.trust__stats {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-ref-typeface-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--md-sys-typescale-label-small-size);
+  line-height: var(--md-sys-typescale-label-small-line-height);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--md-sys-color-surface-container-low);
+}
+
+.top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  min-height: 64px;
+  padding: 16px 24px 0;
+}
+
+.top-bar__title {
+  margin: 0;
+  font-family: var(--md-sys-typescale-title-large-font);
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 500;
+}
+
+.search {
+  flex: 1 1 260px;
+  max-width: 420px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 18px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.search:focus-within {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.search svg { flex: none; }
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font: inherit;
+  font-size: 15px;
+}
+.search input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
 
 /* M3 assist chip. */
 .chip {
@@ -81,39 +217,12 @@ body {
   letter-spacing: var(--md-sys-typescale-label-large-tracking);
 }
 
-/* M3 text button, muted until hovered. */
-.text-button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: var(--md-sys-shape-corner-full);
-  color: var(--md-sys-color-on-surface-variant);
-  text-decoration: none;
-  font-family: var(--md-sys-typescale-title-small-font);
-  font-size: var(--md-sys-typescale-title-small-size);
-  line-height: var(--md-sys-typescale-title-small-line-height);
-  font-weight: var(--md-sys-typescale-title-small-weight);
-  letter-spacing: var(--md-sys-typescale-title-small-tracking);
-  transition: color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
-    background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
-}
-.text-button:hover {
-  color: var(--md-sys-color-primary);
-  background: color-mix(in srgb, var(--md-sys-color-primary) var(--md-sys-state-hover-state-layer-opacity), transparent);
-}
-.text-button:active {
-  background: color-mix(in srgb, var(--md-sys-color-primary) var(--md-sys-state-pressed-state-layer-opacity), transparent);
-}
-
 .content {
   flex: 1;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 8px 24px 24px;
+  padding: 16px 24px 24px;
 }
 
 /* M3 banner for the service state. */
@@ -232,6 +341,42 @@ body {
   text-align: center;
   color: var(--md-sys-color-on-surface-variant);
   white-space: normal;
+}
+
+.live-placeholder {
+  display: flex;
+  gap: 20px;
+  padding: 16px 24px;
+  font-family: var(--md-ref-typeface-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Below 900px the drawer shrinks to an icon rail. The nav items keep their
+   aria-labels, so every destination still has a name. */
+@media (max-width: 899px) {
+  .drawer {
+    width: 80px;
+    padding: 20px 12px;
+  }
+  .drawer__label {
+    display: none;
+  }
+  .drawer__brand {
+    justify-content: center;
+    padding: 4px 0 18px;
+  }
+  .nav-item {
+    justify-content: center;
+    padding: 0;
+  }
+  .trust {
+    display: none;
+  }
+  .top-bar,
+  .content {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

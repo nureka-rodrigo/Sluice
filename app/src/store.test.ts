@@ -1,0 +1,70 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EMPTY, onSnapshot, onStatus, SERIES_LEN, type State } from "./store.ts";
+import type { AppStat, Snapshot } from "./types.ts";
+
+function app(id: string, up: number, down: number): AppStat {
+  return { app: id, name: id, pids: [1], rate: { up_bps: up, down_bps: down }, total: { up: 0, down: 0 } };
+}
+
+function snap(unix_ms: number, ...apps: AppStat[]): Snapshot {
+  return { ...EMPTY, unix_ms, apps };
+}
+
+const fresh = (): State => ({
+  snap: EMPTY,
+  status: null,
+  series: { t: [], down: [], up: [] },
+  spark: new Map(),
+});
+
+test("onSnapshot appends the summed rates in bits per second", () => {
+  const s = onSnapshot(fresh(), snap(5_000, app("a", 10, 100), app("b", 20, 200)));
+  assert.deepEqual(s.series, { t: [5], down: [2400], up: [240] });
+  assert.equal(s.snap.unix_ms, 5_000);
+  assert.deepEqual(s.spark.get("a"), [110]);
+});
+
+test("the series keeps at most SERIES_LEN points", () => {
+  let s = fresh();
+  for (let i = 0; i <= SERIES_LEN; i++) s = onSnapshot(s, snap(i * 1000, app("a", 0, i)));
+  assert.equal(SERIES_LEN, 600);
+  assert.equal(s.series.t.length, SERIES_LEN);
+  assert.equal(s.series.down.length, SERIES_LEN);
+  assert.equal(s.series.up.length, SERIES_LEN);
+  // The oldest point (i = 0) was dropped.
+  assert.equal(s.series.t[0], 1);
+  assert.equal(s.series.down[0], 8);
+});
+
+test("onSnapshot does not change its input", () => {
+  const before = fresh();
+  onSnapshot(before, snap(1000, app("a", 1, 1)));
+  assert.deepEqual(before.series, { t: [], down: [], up: [] });
+  assert.equal(before.spark.size, 0);
+});
+
+test("disconnect_clears_series", () => {
+  let s = onSnapshot(fresh(), snap(1000, app("a", 1, 1)));
+  s = onStatus(s, { state: "not_running" });
+  assert.equal(s.snap, EMPTY);
+  assert.deepEqual(s.series, { t: [], down: [], up: [] });
+  assert.equal(s.spark.size, 0);
+  assert.deepEqual(s.status, { state: "not_running" });
+});
+
+test("a version mismatch clears the data too", () => {
+  let s = onSnapshot(fresh(), snap(1000, app("a", 1, 1)));
+  s = onStatus(s, { state: "version_mismatch", daemon_version: "1", client_version: "2" });
+  assert.equal(s.snap, EMPTY);
+  assert.equal(s.series.t.length, 0);
+});
+
+test("connecting keeps the data", () => {
+  const before = onSnapshot(fresh(), snap(1000, app("a", 1, 1)));
+  const after = onStatus(before, { state: "connected" });
+  assert.equal(after.snap, before.snap);
+  assert.equal(after.series, before.series);
+  assert.equal(after.spark, before.spark);
+  assert.deepEqual(after.status, { state: "connected" });
+});
