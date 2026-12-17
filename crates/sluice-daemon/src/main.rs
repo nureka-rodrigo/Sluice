@@ -62,7 +62,7 @@ async fn serve() -> Result<()> {
 
     let (snapshots, rx) = watch::channel(Snapshot {
         unix_ms: unix_ms(),
-        apps: Vec::new(),
+        ..Snapshot::default()
     });
     let server = tokio::spawn(server::run(listener, rx));
 

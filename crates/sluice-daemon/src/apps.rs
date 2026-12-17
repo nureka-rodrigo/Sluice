@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
-use sluice_core::{AppId, AppInfo, Direction, Pid, RateEngine};
+use sluice_core::{AppId, AppInfo, Counter, Direction, Pid, RateEngine};
 use sluice_ipc::{AppStat, Snapshot};
 
 /// An app is listed only while it had traffic within this window.
@@ -19,7 +19,9 @@ pub const MAX_PATH_CHARS: usize = 1024;
 /// Most PIDs listed per app.
 pub const MAX_PIDS: usize = 32;
 
-/// Room kept in a frame for everything but the app rows.
+/// Room kept in a frame for everything but the app rows: the response tag,
+/// `unix_ms`, and the `peak_today`, `session_total` and `daemon` fields
+/// (about 300 bytes at their widest).
 const ENVELOPE_BYTES: usize = 1024;
 
 /// Trimming is logged at most this often.
@@ -65,6 +67,12 @@ impl AppTable {
         *seen = (*seen).max(now);
     }
 
+    /// Bytes moved by every app since the table was created, including
+    /// apps that have left the snapshot list (saturating).
+    pub fn session_total(&self) -> Counter {
+        self.engine.grand_total()
+    }
+
     /// Close the current window: rate every app that moved bytes, then list
     /// the active apps, busiest first (ties by name).
     ///
@@ -108,7 +116,12 @@ impl AppTable {
             self.last_trim_warning = Some(now);
             tracing::warn!("snapshot trimmed to fit: too many apps, PIDs or overlong names");
         }
-        Snapshot { unix_ms, apps }
+        Snapshot {
+            unix_ms,
+            apps,
+            session_total: self.session_total(),
+            ..Snapshot::default()
+        }
     }
 }
 
@@ -234,6 +247,18 @@ mod tests {
     }
 
     #[test]
+    fn session_total_survives_idle_apps() {
+        let t0 = Instant::now();
+        let mut table = AppTable::default();
+        table.record(&info("a", "App"), 7, Direction::Down, 1_000, t0);
+
+        let snap = table.tick(SEC, t0 + 11 * SEC, 0);
+
+        assert!(snap.apps.is_empty());
+        assert_eq!(snap.session_total, Counter { up: 0, down: 1_000 });
+    }
+
+    #[test]
     fn zero_rate_still_listed_within_window() {
         let t0 = Instant::now();
         let mut table = AppTable::default();
@@ -279,7 +304,24 @@ mod tests {
             }
         }
 
-        let snap = table.tick(SEC, t0, 0);
+        let mut snap = table.tick(SEC, t0, u64::MAX);
+        // The widest values the other fields can take.
+        let widest = sluice_ipc::Peak {
+            bps: u64::MAX,
+            unix_ms: u64::MAX,
+        };
+        snap.peak_today = sluice_ipc::PeakToday {
+            down: widest,
+            up: widest,
+        };
+        snap.session_total = Counter {
+            up: u64::MAX,
+            down: u64::MAX,
+        };
+        snap.daemon = sluice_ipc::DaemonStats {
+            mem_bytes: u64::MAX,
+            cpu_pct: -1.234_567_9e-30,
+        };
 
         let frame = sluice_ipc::encode(&sluice_ipc::Response::Snapshot {
             snapshot: snap.clone(),

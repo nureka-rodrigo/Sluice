@@ -17,9 +17,29 @@ export interface AppStat {
   total: Counter;
 }
 
+// A rate peak; unix_ms 0 means no peak yet.
+export interface Peak {
+  bps: number;
+  unix_ms: number;
+}
+
+export interface PeakToday {
+  down: Peak;
+  up: Peak;
+}
+
+export interface DaemonStats {
+  mem_bytes: number;
+  cpu_pct: number;
+}
+
 export interface Snapshot {
   unix_ms: number;
   apps: AppStat[];
+  peak_today: PeakToday;
+  // Bytes of every app since sluiced started, idle ones included.
+  session_total: Counter;
+  daemon: DaemonStats;
 }
 
 // Mirrors the Tauri backend's DaemonStatus (serde tag "state").

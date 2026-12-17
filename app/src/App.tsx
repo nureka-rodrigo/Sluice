@@ -13,7 +13,14 @@ const SPARK_W = 80;
 const SPARK_H = 20;
 
 const inTauri = "__TAURI_INTERNALS__" in window;
-const EMPTY: Snapshot = { unix_ms: 0, apps: [] };
+const NO_PEAK = { bps: 0, unix_ms: 0 };
+const EMPTY: Snapshot = {
+  unix_ms: 0,
+  apps: [],
+  peak_today: { down: NO_PEAK, up: NO_PEAK },
+  session_total: { up: 0, down: 0 },
+  daemon: { mem_bytes: 0, cpu_pct: 0 },
+};
 
 export default function App() {
   const [snap, setSnap] = createSignal<Snapshot>(inTauri ? EMPTY : demoSnapshot());

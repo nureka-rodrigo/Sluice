@@ -12,7 +12,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Largest frame body accepted, to stop a bad client from forcing a huge
 /// allocation in the privileged daemon.
@@ -74,10 +74,39 @@ pub enum Response {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Snapshot {
     pub unix_ms: u64,
     pub apps: Vec<AppStat>,
+    /// Highest rates since local midnight.
+    pub peak_today: PeakToday,
+    /// Bytes moved by every app since `sluiced` started, including apps
+    /// that have left `apps`.
+    pub session_total: Counter,
+    /// The daemon's own footprint.
+    pub daemon: DaemonStats,
+}
+
+/// A rate peak and when it happened.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Peak {
+    pub bps: u64,
+    /// Unix time of the peak in milliseconds; 0 means no peak yet.
+    pub unix_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct PeakToday {
+    pub down: Peak,
+    pub up: Peak,
+}
+
+/// Resource use of `sluiced` itself.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct DaemonStats {
+    pub mem_bytes: u64,
+    /// CPU use of the daemon process, in percent of one core.
+    pub cpu_pct: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -200,8 +229,44 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":1,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":2,"daemon_version":"1.2.3"}"#
         );
+    }
+
+    #[tokio::test]
+    async fn snapshot_v2_round_trips() {
+        let sent = Response::Snapshot {
+            snapshot: Snapshot {
+                unix_ms: 1_700_000_000_000,
+                apps: Vec::new(),
+                peak_today: PeakToday {
+                    down: Peak {
+                        bps: 5_000_000,
+                        unix_ms: 1_699_999_999_000,
+                    },
+                    up: Peak {
+                        bps: 250_000,
+                        unix_ms: 1_699_999_998_000,
+                    },
+                },
+                session_total: Counter { up: 111, down: 222 },
+                daemon: DaemonStats {
+                    mem_bytes: 24_000_000,
+                    cpu_pct: 0.5,
+                },
+            },
+        };
+        let (mut a, mut b) = tokio::io::duplex(1024);
+
+        write_frame(&mut a, &sent).await.unwrap();
+        let got: Response = read_frame(&mut b).await.unwrap();
+
+        assert_eq!(got, sent);
+        let json = serde_json::to_value(&sent).unwrap();
+        let snapshot = &json["snapshot"];
+        assert!(snapshot.get("peak_today").is_some());
+        assert!(snapshot.get("session_total").is_some());
+        assert!(snapshot.get("daemon").is_some());
     }
 
     #[test]

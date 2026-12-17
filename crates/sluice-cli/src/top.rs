@@ -247,7 +247,11 @@ mod tests {
     }
 
     fn snapshot(apps: Vec<AppStat>) -> Snapshot {
-        Snapshot { unix_ms: 0, apps }
+        Snapshot {
+            unix_ms: 0,
+            apps,
+            ..Snapshot::default()
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import type { Snapshot } from "./types";
+import type { Peak, Snapshot } from "./types";
 
 // Placeholder data until the GUI talks to sluiced over IPC.
 const APPS = [
@@ -10,6 +10,7 @@ const APPS = [
 ];
 
 const total = APPS.map(() => ({ up: 0, down: 0 }));
+const peak = { down: { bps: 0, unix_ms: 0 } as Peak, up: { bps: 0, unix_ms: 0 } as Peak };
 
 export function demoSnapshot(): Snapshot {
   const apps = APPS.map((a, i) => {
@@ -20,5 +21,20 @@ export function demoSnapshot(): Snapshot {
     return { app: a.app, name: a.name, pids: [1000 + i], rate: { up_bps: up, down_bps: down }, total: total[i] };
   });
   apps.sort((x, y) => y.rate.down_bps + y.rate.up_bps - (x.rate.down_bps + x.rate.up_bps));
-  return { unix_ms: Date.now(), apps };
+  const now = Date.now();
+  const sum = (pick: (a: (typeof apps)[number]) => number) => apps.reduce((n, a) => n + pick(a), 0);
+  const down = sum((a) => a.rate.down_bps);
+  const up = sum((a) => a.rate.up_bps);
+  if (down > peak.down.bps) peak.down = { bps: down, unix_ms: now };
+  if (up > peak.up.bps) peak.up = { bps: up, unix_ms: now };
+  return {
+    unix_ms: now,
+    apps,
+    peak_today: { down: { ...peak.down }, up: { ...peak.up } },
+    session_total: {
+      up: total.reduce((n, t) => n + t.up, 0),
+      down: total.reduce((n, t) => n + t.down, 0),
+    },
+    daemon: { mem_bytes: 24e6, cpu_pct: 0.4 },
+  };
 }
