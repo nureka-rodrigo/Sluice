@@ -453,7 +453,7 @@ After PR 1 is squash-merged, run `git rebase --onto origin/main feat/live-per-ap
   - The latest status is kept in managed state, `Mutex<DaemonStatus>`, initially `NotRunning`.
   - `#[tauri::command] fn daemon_status(state) -> DaemonStatus`, so a window that mounts late gets the current state.
 
-- [ ] **Step 1: Write failing tests:** `status_for_maps_each_error` (all five variants) and `status_serialises_with_state_tag`. The JSON is `{"state":"version_mismatch","daemon_version":"0.2.0","client_version":"0.1.0"}`.
+- [ ] **Step 1: Write failing tests:** `status_for_maps_each_error` (all six variants, including `Untrusted` → `NotRunning`, per ruling R16) and `status_serialises_with_state_tag`. The JSON is `{"state":"version_mismatch","daemon_version":"0.2.0","client_version":"0.1.0"}`.
 - [ ] **Step 2:** `cargo test -p sluice-app --offline`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Use `tauri::async_runtime::spawn` in `.setup()` and register the command.
 - [ ] **Step 4:** Run `cargo test -p sluice-app --offline` and `cargo clippy -p sluice-app --all-targets --offline -- -D warnings`. Expected: PASS.
@@ -494,6 +494,7 @@ After PR 1 is squash-merged, run `git rebase --onto origin/main feat/live-per-ap
 **Files:**
 - Create: `app/src/history.ts`, `app/src/history.test.ts`
 - Modify: `app/src/App.tsx`, `app/src/styles.css`, `app/src/types.ts` (adds `DaemonStatus`)
+- Create: `app/src/theme.css` (Material Design 3 tokens), `app/src/icons.tsx` (Material Symbols as inline SVG), `app/src/assets/fonts/` (self-hosted Roboto Flex and Roboto Mono `woff2`, latin subset, with their `OFL.txt`)
 - Modify: `app/tsconfig.json`: `"exclude": ["src/**/*.test.ts"]`
 - Modify: `app/package.json`: script `"test": "node --test \"src/**/*.test.ts\""`
 - Modify: `.github/workflows/ci.yml`: Windows job step `pnpm --filter sluice-app test` after "Build front end".
@@ -520,14 +521,23 @@ After PR 1 is squash-merged, run `git rebase --onto origin/main feat/live-per-ap
   - Banner copy:
     - `not_running`: "Sluice service is not running (start sluiced as administrator)"
     - `version_mismatch`: "Sluice service is version X, this client is version Y; update both"
+  - **Visual design: Material Design 3** (v1 design §8.3; user decision 2026-12-17):
+    - `theme.css` defines M3 colour roles as `--md-sys-color-*` custom properties for a dark scheme (default) and a light scheme (`@media (prefers-color-scheme: light)`), generated from one seed colour (builder's pick), plus `--sluice-down` (blue) and `--sluice-up` (orange) tuned to ≥ 4.5:1 contrast on `surface` in both schemes. Type scale as `--md-sys-typescale-*` (title-large, title-small, body-medium, label-medium, label-small), shape (`--md-sys-shape-corner-*`), motion (`--md-sys-motion-*`). Components use only these tokens; no hard-coded colours.
+    - Fonts: `@font-face` for Roboto Flex (text) and Roboto Mono (numbers, `font-variant-numeric: tabular-nums`) from `app/src/assets/fonts/`; no remote font URLs anywhere.
+    - Layout: an M3 small top app bar (title "Sluice", the Support link as a text button with a Material Symbols `favorite` glyph on the right); the table sits on a `surface-container` card with M3 corner `medium`; header row in `label-medium` / `on-surface-variant`; rows separated by `outline-variant`; hover uses an M3 state layer (8% `on-surface`).
+    - Service banner: an M3 banner (`surface-container-high`, `error` icon for not running / version mismatch) above the table.
+    - "demo data" badge: an M3 assist chip.
+    - Focus: visible `:focus-visible` ring in `primary`. Respect `prefers-reduced-motion`.
+    - Icons in `icons.tsx` are the Material Symbols paths actually used (`favorite`, `error`, `apps` as the generic app icon), each as a Solid component with `aria-hidden`.
   - Columns: icon, App, Download, Upload, Total, last 60 s (an inline `<svg><polyline points=…>` 80×20).
-  - A row with `up_bps + down_bps === 0` gets the class `idle` (`opacity: .45`).
+  - A row with `up_bps + down_bps === 0` gets the class `idle`. Idle rows dim by colour, not opacity, so the text keeps WCAG AA contrast: their cells (rates included) use `--md-sys-color-on-surface-variant`, and only the icon and sparkline fade (`opacity: .45`).
+  - Sparkline stroke: `primary` (it shows combined speed, so neither traffic colour).
   - Icons: call `invoke("app_icon", { path: a.app })` once per app id, cached in a signal map. If it fails, show a generic inline SVG icon.
   - Unlisten everything in `onCleanup`.
-  - Header: a small "Support Sluice" link (a heart or coffee glyph plus text, muted until hovered).
+  - Header: a small "Support Sluice" link (M3 text button, `favorite` glyph plus text, `on-surface-variant` until hovered).
     - In Tauri, clicking it calls `invoke("open_support_page")`.
     - In a plain browser it is a normal `<a href={SUPPORT_URL} target="_blank" rel="noopener">`.
-- [ ] **Step 4:** Run `pnpm --filter sluice-app test` and `pnpm --filter sluice-app build`. Expected: PASS.
+- [ ] **Step 4:** Run `pnpm --filter sluice-app test` and `pnpm --filter sluice-app build`. Expected: PASS. `grep -rE "https?://" app/src --include=*.css` finds nothing (no remote assets).
   - Manual: run `pnpm --filter sluice-app tauri dev` with no daemon; the banner shows.
   - The user's hand-off: with `sluiced` running as admin, rows, icons and sparklines are live.
 - [ ] **Step 5:** Commit `feat(app): live per-app table with sparklines`.

@@ -134,6 +134,7 @@ Sketch of the GUI table:
   - Keep 60 samples of history per app on the client.
   - Draw the sparkline as an inline SVG polyline (cheap for 60 points). uPlot stays for the larger charts later.
   - Dim rows with zero current speed; show the "service not running" state.
+  - Style it with Material Design 3 as set out in the v1 design (section 8.3): M3 colour roles and type scale as CSS tokens, dark-first with a light scheme, self-hosted Roboto Flex and Roboto Mono, Material Symbols as inline SVG. *(User decision, 2026-12-17.)*
 - When the window closes, the backend task keeps running until the app exits. The tray and background behaviour belong to the later tray feature.
 
 ### Delivery
