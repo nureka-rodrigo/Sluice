@@ -30,6 +30,14 @@ export default function Apps(props: Props) {
   return (
     <section class="card">
       <table class="apps">
+        <colgroup>
+          <col />
+          <col />
+          <col class="col-num" />
+          <col class="col-num" />
+          <col class="col-num" />
+          <col />
+        </colgroup>
         <thead>
           <tr>
             <th class="col-icon"><span class="visually-hidden">Icon</span></th>

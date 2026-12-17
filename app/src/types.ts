@@ -46,4 +46,10 @@ export interface Snapshot {
 export type DaemonStatus =
   | { state: "connected" }
   | { state: "not_running" }
-  | { state: "version_mismatch"; daemon_version: string; client_version: string };
+  | {
+      state: "version_mismatch";
+      daemon_version: string;
+      daemon_protocol: number;
+      client_version: string;
+      client_protocol: number;
+    };

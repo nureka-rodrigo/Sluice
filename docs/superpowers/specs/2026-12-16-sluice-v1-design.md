@@ -194,7 +194,7 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
   - Sluice logo and name.
   - Destinations: **Live** (the dashboard) and **Apps**. **Connections**, **History** and **Settings** are added as their phases land.
   - **Support Sluice** at the bottom.
-  - The drawer can be collapsed by hand to a rail (the logo mark and the icons) and opened again. The state is remembered *(user decision, 2026-12-17)*.
+  - The drawer can be collapsed by hand to a rail (the menu button and the icons; the logo hides so it never jumps) and opened again. The state is remembered *(user decision, 2026-12-17)*.
   - There is no trust card. The drawer does not show the daemon's footprint. The daemon still reports its own memory and CPU in the snapshot (`daemon` field), but the GUI does not show them for now.
 - **Top app bar:**
   - The page title.

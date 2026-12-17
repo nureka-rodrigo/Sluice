@@ -116,20 +116,20 @@ body {
   color: var(--md-sys-color-on-secondary-container);
 }
 
-/* Collapsed by the user: an 80px rail with the mark and the icons. Below
-   900px the media query at the end makes the same rail, whatever was chosen. */
+/* Collapsed by the user: an 80px rail with the menu button and the icons.
+   The logo hides rather than move; the menu button keeps its place (18px
+   from the edge, as when expanded). Below 900px the media query at the end
+   makes a rail too, whatever was chosen. */
 .drawer--collapsed {
   width: 80px;
   padding: 20px 12px;
 }
 .drawer--collapsed .drawer__label,
-.drawer--collapsed .brand__name {
+.drawer--collapsed .brand {
   display: none;
 }
 .drawer--collapsed .drawer__brand {
-  flex-direction: column;
-  gap: 12px;
-  padding: 0 0 14px;
+  padding: 0 0 14px 6px;
 }
 .drawer--collapsed .nav-item {
   justify-content: center;
@@ -276,7 +276,17 @@ body {
 .apps {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
 }
+
+/* Number columns are as wide as the widest value ("99.9 Mbps", 9
+   characters in the mono font), so they stay put as the numbers change.
+   The 4px covers the cells' letter-spacing, which `ch` leaves out. */
+col.col-num {
+  font-family: var(--md-ref-typeface-mono);
+  width: calc(9ch + 4px + 12px);
+}
+.apps col.col-num { width: calc(9ch + 4px + 32px); }
 
 .apps th,
 .apps td {
@@ -339,6 +349,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .apps th.num { text-align: right; font-family: var(--md-sys-typescale-label-medium-font); }
+.apps td.num { text-align: right; }
 
 .down { color: var(--sluice-down); }
 .up { color: var(--sluice-up); }
@@ -479,17 +490,15 @@ body {
   align-items: center;
   gap: 6px;
 }
-.legend__down {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--sluice-down);
-}
+/* Line swatches, as the chart draws both series as solid lines. */
+.legend__down,
 .legend__up {
   width: 14px;
-  height: 0;
-  border-top: 2px dashed var(--sluice-up);
+  height: 2px;
+  border-radius: 1px;
 }
+.legend__down { background: var(--sluice-down); }
+.legend__up { background: var(--sluice-up); }
 
 /* The activity chart fills its parent; uPlot is laid over it so the canvas
    never sets the parent's size. */
@@ -535,10 +544,12 @@ body {
 .top-apps {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
 }
 .top-apps th {
   padding: 8px 0 8px 12px;
   text-align: left;
+  white-space: nowrap;
   color: var(--md-sys-color-on-surface-variant);
   font-family: var(--md-sys-typescale-label-medium-font);
   font-size: var(--md-sys-typescale-label-medium-size);
@@ -556,7 +567,18 @@ body {
 }
 .top-apps .num { text-align: right; }
 .top-apps th.num { font-family: var(--md-sys-typescale-label-medium-font); }
-.top-apps td:first-child { width: 100%; max-width: 0; }
+/* Always TOP_N rows tall: blank rows pad a short list, and the empty
+   message lies over them, so the card never changes height. */
+.top-apps-wrap { position: relative; }
+.top-apps__pad td { border-top-color: transparent; }
+.top-apps__spacer { display: block; height: 32px; }
+.top-apps__overlay {
+  position: absolute;
+  inset: 37px 0 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
 .top-apps__app {
   display: flex;
   align-items: center;
