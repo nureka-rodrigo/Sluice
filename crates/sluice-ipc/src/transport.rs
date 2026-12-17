@@ -275,11 +275,14 @@ mod windows {
             return Err(io::Error::from_raw_os_error(status as i32));
         }
         let descriptor = LocalDescriptor(descriptor);
-        // SAFETY: `owner` points into `descriptor`, which is still alive.
-        let trusted = unsafe {
-            IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0
-                || IsWellKnownSid(owner, WinLocalSystemSid) != 0
-        };
+        // A descriptor without an owner is not the daemon's.
+        // SAFETY: `owner` is non-null (checked first) and points into
+        // `descriptor`, which is still alive.
+        let trusted = !owner.is_null()
+            && unsafe {
+                IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0
+                    || IsWellKnownSid(owner, WinLocalSystemSid) != 0
+            };
         drop(descriptor);
         Ok(trusted)
     }

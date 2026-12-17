@@ -66,13 +66,24 @@ pub async fn subscribe_at(endpoint: &str) -> Result<Subscription<ClientConnectio
 /// Refuse an endpoint that is not the daemon's before saying anything to
 /// it. A check that cannot be made counts as a failed one.
 fn verified(stream: ClientConnection) -> Result<ClientConnection, ClientError> {
-    match transport::server_is_trusted(&stream) {
-        Ok(true) => Ok(stream),
+    trust_verdict(transport::server_is_trusted(&stream)).map(|()| stream)
+}
+
+/// The outcome of the owner check. A pipe that closes during the check is
+/// a lost connection; anything else short of a clear yes is untrusted.
+fn trust_verdict(check: io::Result<bool>) -> Result<(), ClientError> {
+    match check {
+        Ok(true) => Ok(()),
+        Err(e) if is_disconnect(&e) => Err(ClientError::Disconnected),
         Ok(false) | Err(_) => Err(ClientError::Untrusted),
     }
 }
 
 /// Say hello over `stream`, check the daemon's answer, then subscribe.
+///
+/// Skips the check of who owns the server, so it is for tests and
+/// in-memory streams only. Real clients use [`subscribe`] or
+/// [`subscribe_at`].
 pub async fn subscribe_over<S>(mut stream: S) -> Result<Subscription<S>, ClientError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -294,6 +305,45 @@ mod tests {
         for code in [232, 233] {
             let err = frame_error(crate::Error::Io(io::Error::from_raw_os_error(code)));
             assert!(matches!(err, ClientError::Disconnected), "{code}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn owner_check_verdicts() {
+        assert!(trust_verdict(Ok(true)).is_ok());
+        assert!(matches!(
+            trust_verdict(Ok(false)),
+            Err(ClientError::Untrusted)
+        ));
+        // Fail closed on errors that are not a closed pipe.
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert!(matches!(
+            trust_verdict(Err(denied)),
+            Err(ClientError::Untrusted)
+        ));
+        let closed = [
+            io::Error::from(io::ErrorKind::BrokenPipe),
+            io::Error::from(io::ErrorKind::ConnectionReset),
+        ];
+        for err in closed {
+            let verdict = trust_verdict(Err(err));
+            assert!(
+                matches!(verdict, Err(ClientError::Disconnected)),
+                "{verdict:?}"
+            );
+        }
+    }
+
+    /// The pipe's own codes for a closed pipe count as a lost connection.
+    #[cfg(windows)]
+    #[test]
+    fn owner_check_on_a_closed_pipe_is_disconnected() {
+        for code in [109, 232, 233] {
+            let verdict = trust_verdict(Err(io::Error::from_raw_os_error(code)));
+            assert!(
+                matches!(verdict, Err(ClientError::Disconnected)),
+                "{code}: {verdict:?}"
+            );
         }
     }
 
