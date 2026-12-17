@@ -6,6 +6,8 @@
 //! registration, limits and history come later.
 
 mod apps;
+#[allow(dead_code)] // wired in Task 3
+mod peak;
 mod server;
 
 use std::collections::HashMap;
