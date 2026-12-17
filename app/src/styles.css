@@ -242,6 +242,7 @@ body {
 }
 
 .content {
+  container-type: inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -370,8 +371,13 @@ body {
 /* Live screen. */
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
+}
+/* Four across, or two by two: never three and one. 1007px is the content
+   width below which four 240px cards no longer fit. */
+@container (max-width: 1007px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .live-row {

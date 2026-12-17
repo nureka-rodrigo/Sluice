@@ -184,8 +184,18 @@ test("no_trust_card", () => {
 
 test("stats_grid_two_by_two", () => {
   assert.ok(
-    decls(styles, ".stats").some((r) => r.get("grid-template-columns")?.includes("minmax(min(240px, 100%), 1fr)")),
-    ".stats cards are at least 240px wide, so 800px gives 2 by 2",
+    decls(styles, ".content").some((r) => r.get("container-type") === "inline-size"),
+    ".content is the container the stat grid answers to",
+  );
+  assert.ok(
+    decls(styles, ".stats").some((r) => r.get("grid-template-columns") === "repeat(4, minmax(0, 1fr))"),
+    ".stats is four columns by default",
+  );
+  const q = styles.match(/@container \(max-width: 1007px\)\s*\{([\s\S]*?\n\})/);
+  assert.ok(q, "a container query narrows the grid at 1007px");
+  assert.ok(
+    decls(q[1], ".stats").some((r) => r.get("grid-template-columns") === "repeat(2, minmax(0, 1fr))"),
+    "narrow content gets two columns, never three and one",
   );
 });
 

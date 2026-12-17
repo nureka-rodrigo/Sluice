@@ -1,24 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { DRAWER_KEY, readCollapsed, saveCollapsed } from "./drawerStorage.ts";
 
 /** A stand-in for `window` with a Map-backed localStorage, or one that throws. */
 function fakeWindow(initial: Record<string, string>, blocked = false) {
   const data = new Map(Object.entries(initial));
-  const guard = <T>(f: () => T) => () => {
+  const check = () => {
     if (blocked) throw new Error("storage is blocked");
-    return f();
   };
   (globalThis as { window?: unknown }).window = {
     localStorage: {
-      getItem: (k: string) => guard(() => data.get(k) ?? null)(),
-      setItem: (k: string, v: string) => guard(() => void data.set(k, v))(),
+      getItem: (k: string) => (check(), data.get(k) ?? null),
+      setItem: (k: string, v: string) => (check(), void data.set(k, v)),
     },
   };
   return data;
 }
 
-test("the saved choice is read, and unknown or blocked storage means expanded", async () => {
-  const { DRAWER_KEY, readCollapsed } = await import("./drawerStore.ts");
+test("the saved choice is read, and unknown or blocked storage means expanded", () => {
   fakeWindow({ [DRAWER_KEY]: "collapsed" });
   assert.equal(readCollapsed(), true);
   fakeWindow({ [DRAWER_KEY]: "expanded" });
@@ -31,16 +30,12 @@ test("the saved choice is read, and unknown or blocked storage means expanded", 
   assert.equal(readCollapsed(), false);
 });
 
-test("setCollapsed saves the choice, and survives blocked storage", async () => {
+test("saveCollapsed stores the choice and survives blocked storage", () => {
   const data = fakeWindow({});
-  const { DRAWER_KEY, collapsed, setCollapsed } = await import("./drawerStore.ts");
-  setCollapsed(true);
-  assert.equal(collapsed(), true);
+  saveCollapsed(true);
   assert.equal(data.get(DRAWER_KEY), "collapsed");
-  setCollapsed(false);
+  saveCollapsed(false);
   assert.equal(data.get(DRAWER_KEY), "expanded");
-
   fakeWindow({}, true);
-  setCollapsed(true);
-  assert.equal(collapsed(), true, "the choice still applies for this session");
+  assert.doesNotThrow(() => saveCollapsed(true));
 });

@@ -1,33 +1,14 @@
-// Whether the sidebar is collapsed, as a Solid signal saved in localStorage.
+// Whether the sidebar is collapsed, as a Solid signal over drawerStorage.
 import { createSignal } from "solid-js";
-
-export const DRAWER_KEY = "sluice.drawer";
-
-type Saved = "collapsed" | "expanded";
-
-/** The saved choice; a missing, unknown or unreadable value means expanded. */
-export function readCollapsed(): boolean {
-  try {
-    return window.localStorage.getItem(DRAWER_KEY) === ("collapsed" satisfies Saved);
-  } catch {
-    return false;
-  }
-}
-
-function save(isCollapsed: boolean) {
-  try {
-    window.localStorage.setItem(DRAWER_KEY, isCollapsed ? "collapsed" : "expanded");
-  } catch {
-    // Storage is blocked or full: the choice lasts until the app closes.
-  }
-}
+import { readCollapsed, saveCollapsed } from "./drawerStorage.ts";
 
 const [isCollapsed, setIsCollapsed] = createSignal(readCollapsed());
 
+export { DRAWER_KEY } from "./drawerStorage.ts";
 export const collapsed = isCollapsed;
 
 /** Collapse or expand the sidebar and remember the choice. */
 export function setCollapsed(next: boolean): void {
   setIsCollapsed(next);
-  save(next);
+  saveCollapsed(next);
 }
