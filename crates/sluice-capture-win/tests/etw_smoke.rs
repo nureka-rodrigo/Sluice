@@ -35,8 +35,11 @@ fn sees_udp_send_of_this_process() {
         seen >= 512,
         "expected at least 512 B of UDP send from pid {me}, saw {seen}"
     );
-    drop(cap);
-    // A stale-session restart must work: start the same name twice in a row.
-    let _again =
-        sluice_capture_win::EtwCapture::with_session_name(&name).expect("restart after stop");
+    // Leave the session registered without stopping it, as a crash or kill
+    // would. Starting the same name again must clear the stale session.
+    std::mem::forget(cap);
+    let again = sluice_capture_win::EtwCapture::with_session_name(&name)
+        .expect("restart over a stale session");
+    // The restarted capture stops its session cleanly.
+    drop(again);
 }
