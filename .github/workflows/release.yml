@@ -1,16 +1,17 @@
 name: Release
 
-# release-please keeps a "chore: release X.Y.Z" PR open, built from the
-# Conventional Commits on main. Merging that PR tags vX.Y.Z and creates the
-# GitHub Release; the jobs below then build and attach the installers.
+# Run by hand (Actions > Release > Run workflow) until the MVP ships; it no
+# longer runs on every push to main, so no release PR sits open to be merged
+# by mistake. Each run opens or updates a "chore: release X.Y.Z" PR built from
+# the Conventional Commits on main. Merging that PR and running this workflow
+# again tags vX.Y.Z and creates the GitHub Release; the jobs below then build
+# and attach the installers.
 #
 # Needs a GitHub App (see docs/MAINTAINING.md): PRs and tags made with the
 # default GITHUB_TOKEN do not trigger other workflows, so required checks
 # would never run on the release PR.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
