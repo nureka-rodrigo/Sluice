@@ -101,7 +101,7 @@ Sketch of the GUI table:
 
 ### IPC server (`sluiced` + `sluice-ipc`)
 
-- Named pipe `\\.\pipe\sluice` via `interprocess` (tokio).
+- Named pipe `\\.\pipe\sluice` via tokio's `NamedPipeServer` (its flush is a no-op: a real pipe flush blocks a thread until the client reads, so the server never flushes).
 - **Pipe security:** the security descriptor lets authenticated local users read and write, and denies network logons. The default descriptor gives non-admin users read only, which would block normal-user clients.
 - Each connection:
   1. The client sends `Hello { protocol }`. If the protocol does not match, the daemon replies `Error` and closes.
@@ -157,7 +157,7 @@ Two PRs, stacked *(builder's call)*:
   - `app/src-tauri`: icon extraction
   - `sluice-cli`: console VT mode and width
   
-  The GUI and CLI must not depend on `sluice-capture-win` (that would pull in `ferrisetw`). The named-pipe security descriptor uses `interprocess`'s safe SDDL API. *(Builder's call.)*
+  The GUI and CLI must not depend on `sluice-capture-win` (that would pull in `ferrisetw`). The named-pipe security descriptor is built from the SDDL with `ConvertStringSecurityDescriptorToSecurityDescriptorW` in a thin wrapper. *(Builder's call; revised in the PR 1 review, R15.)*
 - CI: the Windows runner is elevated, so an ETW smoke test can run there. Gate it behind `#[ignore]` and run it explicitly in CI. If it proves flaky, keep it manual.
 
 ## Testing

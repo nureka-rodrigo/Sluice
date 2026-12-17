@@ -3,19 +3,9 @@
 
 use std::io;
 
-/// The daemon's end of one client connection.
-#[cfg(windows)]
-pub type Connection = interprocess::os::windows::named_pipe::tokio::DuplexPipeStream<
-    interprocess::os::windows::named_pipe::pipe_mode::Bytes,
->;
-
 /// A client's end of its connection to the daemon.
 #[cfg(windows)]
 pub type ClientConnection = tokio::net::windows::named_pipe::NamedPipeClient;
-
-/// The daemon's end of one client connection.
-#[cfg(unix)]
-pub type Connection = tokio::net::UnixStream;
 
 /// A client's end of its connection to the daemon.
 #[cfg(unix)]
@@ -37,28 +27,37 @@ fn default_endpoint() -> &'static str {
 }
 
 #[cfg(windows)]
-pub use windows::{connect_at, is_elevated, Listener};
+pub use windows::{connect_at, is_elevated, server_is_trusted, Connection, Listener};
 
 #[cfg(unix)]
-pub use unix::{connect_at, Listener};
+pub use unix::{connect_at, server_is_trusted, Connection, Listener};
 
 #[cfg(windows)]
 mod windows {
     use std::ffi::OsStr;
     use std::io;
+    use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
+    use std::pin::Pin;
     use std::ptr;
+    use std::task::{Context, Poll};
     use std::time::Duration;
 
-    use interprocess::os::windows::named_pipe::pipe_mode::Bytes;
-    use interprocess::os::windows::named_pipe::tokio::PipeListener;
-    use interprocess::os::windows::named_pipe::{PipeListenerOptions, PipeMode};
-    use interprocess::os::windows::security_descriptor::SecurityDescriptor;
-    use interprocess::os::windows::ToWtf16;
+    use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+    use tokio::net::windows::named_pipe::{NamedPipeServer, PipeMode, ServerOptions};
+    use tokio::sync::Mutex;
 
-    use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        LocalFree, ERROR_INVALID_OWNER, ERROR_PIPE_BUSY, ERROR_SUCCESS, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+        SE_KERNEL_OBJECT,
+    };
     use windows_sys::Win32::Security::{
-        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+        GetTokenInformation, IsWellKnownSid, TokenElevation, WinBuiltinAdministratorsSid,
+        WinLocalSystemSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+        TOKEN_ELEVATION, TOKEN_QUERY,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_WRITE_DATA, OPEN_EXISTING,
@@ -66,7 +65,7 @@ mod windows {
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-    use super::{ClientConnection, Connection};
+    use super::ClientConnection;
 
     /// Protected DACL: deny network logons; full access for SYSTEM and
     /// Administrators (so the elevated daemon can create its instances);
@@ -80,9 +79,64 @@ mod windows {
     /// starve the daemon of instances.
     const PIPE_SDDL: &str = "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008B;;;AU)";
 
+    /// Owner given to the pipe ahead of [`PIPE_SDDL`]: Administrators, so
+    /// clients can tell the daemon's pipe from one an ordinary user made
+    /// (see [`server_is_trusted`]), whatever the token's default owner is.
+    const PIPE_OWNER_SDDL: &str = "O:BA";
+
+    /// The daemon's end of one client connection.
+    ///
+    /// Flushing it is a no-op: a real flush of a pipe (`FlushFileBuffers`)
+    /// blocks a thread until the client has read everything, so clients
+    /// that never read could pin every blocking thread.
+    ///
+    /// Dropping it disconnects the client at once, discarding what it has
+    /// not read yet, and so cancels writes it will never take. To make a
+    /// final reply land, wait for the client to hang up before dropping.
+    #[derive(Debug)]
+    pub struct Connection(NamedPipeServer);
+
+    impl Drop for Connection {
+        fn drop(&mut self) {
+            // Fails only if the client is gone already, which is the goal.
+            let _ = self.0.disconnect();
+        }
+    }
+
+    impl AsyncRead for Connection {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_read(cx, buf)
+        }
+    }
+
+    impl AsyncWrite for Connection {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.0).poll_write(cx, buf)
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
     /// The daemon's side of the pipe.
     pub struct Listener {
-        inner: PipeListener<Bytes, Bytes>,
+        endpoint: String,
+        /// The instance the next client connects to. `None` after creating
+        /// one failed; the next [`Listener::accept`] tries again.
+        pending: Mutex<Option<NamedPipeServer>>,
     }
 
     impl Listener {
@@ -92,26 +146,142 @@ mod windows {
         }
 
         /// Listen on `endpoint` (a `\\.\pipe\...` path) with the restricted
-        /// DACL, refusing remote clients. Fails if the pipe already exists,
-        /// so a second daemon (or a squatter) cannot share it.
+        /// DACL, refusing remote clients. Fails with
+        /// [`io::ErrorKind::PermissionDenied`] if the pipe already exists,
+        /// so a second daemon cannot share it. A squatter that made the
+        /// pipe first keeps it, but clients refuse to talk to it (see
+        /// [`server_is_trusted`]).
         ///
         /// Must be called inside a Tokio runtime.
         pub fn bind_at(endpoint: &str) -> io::Result<Self> {
-            let sddl = OsStr::new(PIPE_SDDL).to_wtf_16().map_err(invalid_input)?;
-            let path = OsStr::new(endpoint).to_wtf_16().map_err(invalid_input)?;
-            let inner = PipeListenerOptions::new()
-                .path(&*path)
-                .mode(PipeMode::Bytes)
-                .accept_remote(false)
-                .security_descriptor(Some(SecurityDescriptor::deserialize(&sddl)?))
-                .create_tokio_duplex::<Bytes>()?;
-            Ok(Self { inner })
+            let first = create_instance(endpoint, true)?;
+            Ok(Self {
+                endpoint: endpoint.to_owned(),
+                pending: Mutex::new(Some(first)),
+            })
         }
 
         /// Wait for the next client.
+        ///
+        /// Cancel-safe: a cancelled wait keeps its instance for the next.
         pub async fn accept(&self) -> io::Result<Connection> {
-            self.inner.accept().await
+            let mut pending = self.pending.lock().await;
+            if pending.is_none() {
+                *pending = Some(create_instance(&self.endpoint, false)?);
+            }
+            let connected = pending.as_ref().expect("set above").connect().await;
+            let server = pending.take().expect("set above");
+            // Have the next instance ready before serving this client, so
+            // the pipe never looks absent. If that fails, the next accept
+            // retries (an unelevated test process can only make the first).
+            *pending = create_instance(&self.endpoint, false).ok();
+            connected?;
+            Ok(Connection(server))
         }
+    }
+
+    /// Create one server instance of the pipe at `endpoint`: the first
+    /// (failing if the pipe exists) or one more.
+    fn create_instance(endpoint: &str, first: bool) -> io::Result<NamedPipeServer> {
+        let mut options = ServerOptions::new();
+        options
+            .first_pipe_instance(first)
+            .reject_remote_clients(true)
+            .pipe_mode(PipeMode::Byte);
+        let owned = format!("{PIPE_OWNER_SDDL}{PIPE_SDDL}");
+        match create_with_sddl(&options, endpoint, &owned) {
+            // Only an administrator or SYSTEM may give Administrators the
+            // pipe. Anyone else (an unelevated test) keeps the default
+            // owner, and clients will refuse the pipe.
+            Err(e) if e.raw_os_error() == Some(ERROR_INVALID_OWNER as i32) => {
+                create_with_sddl(&options, endpoint, PIPE_SDDL)
+            }
+            other => other,
+        }
+    }
+
+    fn create_with_sddl(
+        options: &ServerOptions,
+        endpoint: &str,
+        sddl: &str,
+    ) -> io::Result<NamedPipeServer> {
+        let descriptor = LocalDescriptor::from_sddl(sddl)?;
+        let mut attrs = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0,
+            bInheritHandle: 0,
+        };
+        // SAFETY: `attrs` is a valid `SECURITY_ATTRIBUTES` whose descriptor
+        // (owned by `descriptor`) outlives the call.
+        unsafe { options.create_with_security_attributes_raw(endpoint, (&raw mut attrs).cast()) }
+    }
+
+    /// A security descriptor allocated by the system, freed on drop.
+    struct LocalDescriptor(PSECURITY_DESCRIPTOR);
+
+    impl LocalDescriptor {
+        /// Thin wrapper over `ConvertStringSecurityDescriptorToSecurityDescriptorW`.
+        fn from_sddl(sddl: &str) -> io::Result<Self> {
+            let wide: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
+            let mut descriptor = ptr::null_mut();
+            // SAFETY: `wide` is NUL-terminated and outlives the call; on
+            // success `descriptor` receives a LocalAlloc'd descriptor we own.
+            let ok = unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    wide.as_ptr(),
+                    SDDL_REVISION_1,
+                    &mut descriptor,
+                    ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self(descriptor))
+        }
+    }
+
+    impl Drop for LocalDescriptor {
+        fn drop(&mut self) {
+            // SAFETY: the system allocated this with LocalAlloc, and nothing
+            // uses it after this.
+            unsafe { LocalFree(self.0) };
+        }
+    }
+
+    /// Whether the pipe behind `conn` belongs to Administrators or SYSTEM,
+    /// as the daemon's does. Any user can create the pipe while `sluiced`
+    /// is down; such a pipe is owned by that user, and a client must not
+    /// trust what it serves.
+    pub fn server_is_trusted(conn: &ClientConnection) -> io::Result<bool> {
+        let mut owner = ptr::null_mut();
+        let mut descriptor = ptr::null_mut();
+        // SAFETY: `conn` is an open pipe handle with READ_CONTROL (part of
+        // FILE_GENERIC_READ); only the owner is requested, and the system
+        // allocates the descriptor that `owner` points into.
+        let status = unsafe {
+            GetSecurityInfo(
+                conn.as_raw_handle(),
+                SE_KERNEL_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                &mut owner,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        let descriptor = LocalDescriptor(descriptor);
+        // SAFETY: `owner` points into `descriptor`, which is still alive.
+        let trusted = unsafe {
+            IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0
+                || IsWellKnownSid(owner, WinLocalSystemSid) != 0
+        };
+        drop(descriptor);
+        Ok(trusted)
     }
 
     /// While every instance is busy, retry this often...
@@ -123,10 +293,10 @@ mod windows {
     ///
     /// Fails with [`io::ErrorKind::NotFound`] if no daemon is listening.
     pub async fn connect_at(endpoint: &str) -> io::Result<ClientConnection> {
-        let path = OsStr::new(endpoint).to_wtf_16().map_err(invalid_input)?;
+        let path: Vec<u16> = OsStr::new(endpoint).encode_wide().chain([0]).collect();
         let mut attempt = 1;
         let handle = loop {
-            match open_pipe(path.as_slice_with_nul()) {
+            match open_pipe(&path) {
                 Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
                     if attempt == BUSY_ATTEMPTS {
                         return Err(e);
@@ -203,10 +373,6 @@ mod windows {
         }
         Ok(elevation.TokenIsElevated != 0)
     }
-
-    fn invalid_input(e: impl std::error::Error + Send + Sync + 'static) -> io::Error {
-        io::Error::new(io::ErrorKind::InvalidInput, e)
-    }
 }
 
 #[cfg(unix)]
@@ -216,7 +382,10 @@ mod unix {
 
     use tokio::net::UnixListener;
 
-    use super::{ClientConnection, Connection};
+    use super::ClientConnection;
+
+    /// The daemon's end of one client connection.
+    pub type Connection = tokio::net::UnixStream;
 
     /// The daemon's side of the socket.
     pub struct Listener {
@@ -253,6 +422,12 @@ mod unix {
             let (stream, _addr) = self.inner.accept().await?;
             Ok(stream)
         }
+    }
+
+    /// Whether the daemon behind `conn` is trusted. Always: the socket sits
+    /// in `/run/sluice`, which only root can write.
+    pub fn server_is_trusted(_conn: &ClientConnection) -> io::Result<bool> {
+        Ok(true)
     }
 
     /// Connect to the socket at `endpoint`.

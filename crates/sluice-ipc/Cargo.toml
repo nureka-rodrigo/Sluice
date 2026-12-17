@@ -17,12 +17,12 @@ thiserror.workspace = true
 tokio.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-interprocess.workspace = true
-# CreateFileW for the pipe client, and the token query in `is_elevated`,
-# in transport.rs.
+# In transport.rs: CreateFileW for the pipe client, the pipe's security
+# descriptor and the owner check, and the token query in `is_elevated`.
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Security",
+  "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",
   "Win32_System_Threading",
 ] }

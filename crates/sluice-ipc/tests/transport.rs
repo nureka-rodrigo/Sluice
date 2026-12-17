@@ -48,11 +48,13 @@ async fn roundtrip_over_real_endpoint() {
     let endpoint = unique_endpoint();
     let listener = Listener::bind_at(&endpoint).unwrap();
 
+    // The server hands back its connection, because dropping it would
+    // disconnect the client before it reads the echo.
     let server = tokio::spawn(async move {
         let mut conn = listener.accept().await.unwrap();
         let got: Request = read_frame(&mut conn).await.unwrap();
         write_frame(&mut conn, &got).await.unwrap();
-        got
+        (got, conn)
     });
 
     let mut client = timeout(LIMIT, connect_at(&endpoint))
@@ -67,7 +69,7 @@ async fn roundtrip_over_real_endpoint() {
 
     assert_eq!(echoed, Request::Snapshot);
     assert_eq!(
-        timeout(LIMIT, server).await.unwrap().unwrap(),
+        timeout(LIMIT, server).await.unwrap().unwrap().0,
         Request::Snapshot
     );
 }
@@ -94,7 +96,7 @@ async fn early_hangup_does_not_break_the_listener() {
             };
             if let Ok(got) = read_frame::<_, Request>(&mut conn).await {
                 write_frame(&mut conn, &got).await.unwrap();
-                return;
+                return conn; // kept open until the client has read
             }
         }
         panic!("listener never produced a working connection");
@@ -121,6 +123,20 @@ async fn connect_to_missing_endpoint_fails() {
         .unwrap()
         .unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+}
+
+/// The daemon's pipe belongs to Administrators, so clients trust it; a
+/// pipe an ordinary user made does not (see the client's tests).
+#[cfg(windows)]
+#[tokio::test]
+async fn daemon_pipe_is_trusted() {
+    if !can_serve() {
+        return;
+    }
+    let endpoint = unique_endpoint();
+    let _listener = Listener::bind_at(&endpoint).unwrap();
+    let client = connect_at(&endpoint).await.unwrap();
+    assert!(sluice_ipc::transport::server_is_trusted(&client).unwrap());
 }
 
 /// The pipe's DACL must stop an ordinary user from adding server instances
@@ -168,6 +184,28 @@ async fn pipe_dacl_is_applied() {
         "AU ACE is {:?}: {sddl}",
         users[0]
     );
+}
+
+/// The server's flush must never wait for the client to read: on a pipe a
+/// real flush (`FlushFileBuffers`) blocks a thread until the client drains
+/// the pipe, so clients that never read could pin every blocking thread.
+/// The first instance needs no elevation, so this runs everywhere.
+#[cfg(windows)]
+#[tokio::test]
+async fn server_flush_does_not_wait_for_the_client() {
+    use tokio::io::AsyncWriteExt;
+
+    let endpoint = unique_endpoint();
+    let listener = Listener::bind_at(&endpoint).unwrap();
+    let (client, conn) = tokio::join!(connect_at(&endpoint), listener.accept());
+    let _client = client.unwrap(); // connected, never reads
+    let mut conn = conn.unwrap();
+
+    conn.write_all(&[0u8; 1024]).await.unwrap();
+    timeout(Duration::from_secs(1), conn.flush())
+        .await
+        .expect("flush waited for the client to read")
+        .unwrap();
 }
 
 #[cfg(windows)]

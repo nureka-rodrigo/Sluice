@@ -21,7 +21,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::apps::AppTable;
 
-/// How long exit waits for blocking work (pipe flushes) after Ctrl+C.
+/// How long exit waits for blocking work after Ctrl+C.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn main() -> ExitCode {
@@ -36,17 +36,10 @@ fn main() -> ExitCode {
         "sluiced starting"
     );
 
-    // One thread keeps the footprint small. Blocking threads are capped
-    // because each pipe flush runs on one and waits for its client to read:
-    // without a cap, clients that never read could pin hundreds of threads.
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .max_blocking_threads(server::MAX_CLIENTS + 4)
-        .build();
-    let result = match runtime {
+    let result = match server::runtime() {
         Ok(runtime) => {
             let result = runtime.block_on(serve());
-            // Blocking flushes to clients that never read must not hold up exit.
+            // Stray blocking work must not hold up exit.
             runtime.shutdown_timeout(SHUTDOWN_TIMEOUT);
             result
         }
