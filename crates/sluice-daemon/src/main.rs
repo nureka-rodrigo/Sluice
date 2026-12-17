@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use sluice_core::{AppInfo, AppResolver, Capture, Pid};
 use sluice_ipc::transport::Listener;
 use sluice_ipc::Snapshot;
@@ -71,9 +71,11 @@ async fn serve() -> Result<()> {
     let mut deltas = Vec::new();
     let mut resolved: HashMap<Pid, AppInfo> = HashMap::new();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
+    // After a stall, carry on a second later instead of firing a burst.
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last = Instant::now();
 
-    let shutdown = tokio::signal::ctrl_c();
+    let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
 
     loop {
@@ -94,11 +96,12 @@ async fn serve() -> Result<()> {
                         .or_insert_with(|| resolver.resolve(d.pid));
                     table.record(info, d.pid, d.direction, d.bytes, now);
                 }
-                let snapshot = table.tick(now.duration_since(last), now, unix_ms());
+                let snapshot = table.tick(tick_elapsed(now, last), now, unix_ms());
                 last = now;
                 snapshots.send_replace(snapshot);
             }
-            _ = &mut shutdown => {
+            signal = &mut shutdown => {
+                signal?;
                 tracing::info!("shutting down");
                 break;
             }
@@ -108,6 +111,28 @@ async fn serve() -> Result<()> {
     server.abort();
     // Dropping the capture stops the ETW session.
     drop(capture);
+    Ok(())
+}
+
+/// Wait for a request to stop: Ctrl+C, and on Windows also Ctrl+Break or
+/// the console window closing (Windows waits for this handler, so the
+/// capture is still dropped cleanly).
+async fn shutdown_signal() -> Result<()> {
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows::{ctrl_break, ctrl_close};
+        let mut brk = ctrl_break().context("could not watch for Ctrl+Break")?;
+        let mut close = ctrl_close().context("could not watch for the console closing")?;
+        tokio::select! {
+            r = tokio::signal::ctrl_c() => r.context("could not watch for Ctrl+C")?,
+            _ = brk.recv() => {}
+            _ = close.recv() => {}
+        }
+    }
+    #[cfg(not(windows))]
+    tokio::signal::ctrl_c()
+        .await
+        .context("could not watch for Ctrl+C")?;
     Ok(())
 }
 
@@ -126,6 +151,16 @@ fn bind_error(e: std::io::Error) -> anyhow::Error {
         );
     }
     anyhow::Error::new(e).context("could not open the IPC endpoint")
+}
+
+/// Shortest window a tick rates over. A tick that comes microseconds after
+/// the last (after a stall) would otherwise turn a few bytes into a huge
+/// rate.
+const MIN_ELAPSED: Duration = Duration::from_millis(250);
+
+/// The window the tick at `now` rates over.
+fn tick_elapsed(now: Instant, last: Instant) -> Duration {
+    now.duration_since(last).max(MIN_ELAPSED)
 }
 
 fn unix_ms() -> u64 {
@@ -160,6 +195,19 @@ fn platform() -> Result<Platform> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elapsed_is_floored_after_a_stall() {
+        let last = Instant::now();
+        assert_eq!(
+            tick_elapsed(last + Duration::from_micros(10), last),
+            MIN_ELAPSED
+        );
+        assert_eq!(
+            tick_elapsed(last + Duration::from_secs(3), last),
+            Duration::from_secs(3)
+        );
+    }
 
     #[cfg(windows)]
     #[test]

@@ -161,6 +161,16 @@ fn frame_error(e: crate::Error) -> ClientError {
 
 /// The daemon closed the connection (EOF, or the OS reporting a dead peer).
 fn is_disconnect(e: &io::Error) -> bool {
+    // A pipe being closed (`ERROR_NO_DATA`) or already disconnected
+    // (`ERROR_PIPE_NOT_CONNECTED`) by the daemon.
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED};
+        if matches!(e.raw_os_error(), Some(c) if c == ERROR_NO_DATA as i32 || c == ERROR_PIPE_NOT_CONNECTED as i32)
+        {
+            return true;
+        }
+    }
     matches!(
         e.kind(),
         io::ErrorKind::UnexpectedEof
@@ -275,6 +285,16 @@ mod tests {
         let mut sub = subscribe_over(client).await.unwrap();
         let err = sub.next().await.unwrap_err();
         assert!(matches!(err, ClientError::Disconnected), "{err:?}");
+    }
+
+    /// Writing to a pipe the daemon closed fails with these, not EOF.
+    #[cfg(windows)]
+    #[test]
+    fn closed_pipe_errors_are_disconnected() {
+        for code in [232, 233] {
+            let err = frame_error(crate::Error::Io(io::Error::from_raw_os_error(code)));
+            assert!(matches!(err, ClientError::Disconnected), "{code}: {err:?}");
+        }
     }
 
     #[tokio::test]

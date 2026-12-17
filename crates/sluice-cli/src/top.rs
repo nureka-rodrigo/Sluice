@@ -106,13 +106,17 @@ fn paint(text: &str, code: &str, color: bool) -> String {
     }
 }
 
-/// Replace control characters (an executable name must not drive the
-/// terminal), then shorten to `width` characters with a trailing `…`.
-fn fit(name: &str, width: usize) -> String {
-    let clean: Vec<char> = name
-        .chars()
+/// Replace control characters: text from the daemon (an executable name,
+/// an error message) must not drive the terminal.
+fn printable(text: &str) -> String {
+    text.chars()
         .map(|c| if c.is_control() { '?' } else { c })
-        .collect();
+        .collect()
+}
+
+/// [`printable`], then shorten to `width` characters with a trailing `…`.
+fn fit(name: &str, width: usize) -> String {
+    let clean: Vec<char> = printable(name).chars().collect();
     if clean.len() <= width {
         clean.into_iter().collect()
     } else {
@@ -139,14 +143,20 @@ enum Next {
 
 fn interactive_next(error: &ClientError) -> Next {
     match error {
-        ClientError::VersionMismatch { .. } => Next::Exit(error.to_string()),
+        ClientError::VersionMismatch { .. } => Next::Exit(error_text(error)),
         ClientError::NotRunning | ClientError::Disconnected => {
-            Next::Retry(ClientError::NotRunning.to_string())
+            Next::Retry(error_text(&ClientError::NotRunning))
         }
         ClientError::Untrusted | ClientError::Rejected(_) | ClientError::Frame(_) => {
-            Next::Retry(error.to_string())
+            Next::Retry(error_text(error))
         }
     }
+}
+
+/// An error as shown to the user. It may carry daemon text (a rejection
+/// message, a version), which must not drive the terminal either.
+fn error_text(error: &ClientError) -> String {
+    printable(&error.to_string())
 }
 
 /// Run `sluice top`. Ctrl+C ends it cleanly.
@@ -163,7 +173,7 @@ async fn run_json() -> ExitCode {
     match stream_json().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{e}");
+            eprintln!("{}", error_text(&e));
             ExitCode::FAILURE
         }
     }
@@ -307,6 +317,23 @@ Discord                       5.0 KB/s    1.2 KB/s    5.0 MB
         let out = render(&snapshot(vec![]), 60, false);
         assert!(out.contains("no network activity"), "{out}");
         assert!(out.starts_with("0 apps"), "{out}");
+    }
+
+    /// Text from the daemon must not drive the terminal either.
+    #[test]
+    fn daemon_text_in_errors_is_filtered() {
+        let rejected = ClientError::Rejected("a\x1b[2Jb".into());
+        let mismatch = ClientError::VersionMismatch {
+            daemon_version: "9\x1b]0;x\x07".into(),
+            daemon_protocol: 7,
+        };
+        for error in [rejected, mismatch] {
+            let shown = error_text(&error);
+            assert!(!shown.chars().any(char::is_control), "{shown:?}");
+            match interactive_next(&error) {
+                Next::Retry(m) | Next::Exit(m) => assert_eq!(m, shown),
+            }
+        }
     }
 
     #[test]
