@@ -2,8 +2,10 @@
  * Material Design 3 tokens for Sluice (v1 design, section 8.3).
  *
  * Colour roles come from the M3 tonal palettes of one seed colour, #0B57D0
- * (the design's blue). Dark is the default
- * scheme; the light scheme follows the OS. Components use only these tokens.
+ * (the design's blue). Dark tokens sit on :root and light tokens on
+ * :root[data-theme="light"]; index.tsx sets data-theme from the saved choice
+ * or, until the user presses the toggle, from the OS. Components use only
+ * these tokens.
  *
  * --sluice-down (blue) and --sluice-up (orange) are extra roles for traffic
  * direction. They are a colour-blind-safe pair and reach at least 4.5:1 on
@@ -123,36 +125,34 @@
   --md-sys-motion-duration-medium2: 300ms;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
+:root[data-theme="light"] {
+  color-scheme: light;
 
-    --md-sys-color-primary: #0856cf;
-    --md-sys-color-on-primary: #ffffff;
-    --md-sys-color-primary-container: #dae2ff;
-    --md-sys-color-on-primary-container: #001847;
-    --md-sys-color-secondary: #585e71;
-    --md-sys-color-on-secondary: #ffffff;
-    --md-sys-color-secondary-container: #dce2f9;
-    --md-sys-color-on-secondary-container: #151b2c;
-    --md-sys-color-error: #ba1a1a;
-    --md-sys-color-on-error: #ffffff;
-    --md-sys-color-error-container: #ffdad6;
-    --md-sys-color-on-error-container: #410002;
-    --md-sys-color-surface: #fbf8fd;
-    --md-sys-color-on-surface: #1b1b1f;
-    --md-sys-color-on-surface-variant: #45464f;
-    --md-sys-color-surface-container-lowest: #ffffff;
-    --md-sys-color-surface-container-low: #f5f3f7;
-    --md-sys-color-surface-container: #efedf1;
-    --md-sys-color-surface-container-high: #e9e7ec;
-    --md-sys-color-surface-container-highest: #e4e2e6;
-    --md-sys-color-outline: #757780;
-    --md-sys-color-outline-variant: #c5c6d0;
+  --md-sys-color-primary: #0856cf;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #dae2ff;
+  --md-sys-color-on-primary-container: #001847;
+  --md-sys-color-secondary: #585e71;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #dce2f9;
+  --md-sys-color-on-secondary-container: #151b2c;
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+  --md-sys-color-surface: #fbf8fd;
+  --md-sys-color-on-surface: #1b1b1f;
+  --md-sys-color-on-surface-variant: #45464f;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f5f3f7;
+  --md-sys-color-surface-container: #efedf1;
+  --md-sys-color-surface-container-high: #e9e7ec;
+  --md-sys-color-surface-container-highest: #e4e2e6;
+  --md-sys-color-outline: #757780;
+  --md-sys-color-outline-variant: #c5c6d0;
 
-    --sluice-down: #1b5fb0;
-    --sluice-up: #9a4a00;
-  }
+  --sluice-down: #1b5fb0;
+  --sluice-up: #9a4a00;
 }
 
 @media (prefers-reduced-motion: reduce) {

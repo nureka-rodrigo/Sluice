@@ -1,8 +1,9 @@
 import type { JSX } from "solid-js";
 import { Show } from "solid-js";
 import { formatBytes, formatPct } from "./format";
-import { AppsIcon, HeartIcon, LiveIcon, LogoIcon, SearchIcon, ShieldIcon } from "./icons";
+import { AppsIcon, HeartIcon, LiveIcon, LogoIcon, MoonIcon, SearchIcon, ShieldIcon, SunIcon } from "./icons";
 import type { View } from "./store";
+import { flipTheme, theme } from "./themeStore";
 import type { DaemonStats } from "./types";
 
 const SUPPORT_URL = "https://buymeacoffee.com/nureka.rodrigo";
@@ -94,6 +95,16 @@ export default function Shell(props: Props) {
               onInput={(e) => props.onQuery(e.currentTarget.value)}
             />
           </label>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label={theme() === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            onClick={flipTheme}
+          >
+            <Show when={theme() === "dark"} fallback={<MoonIcon size={24} />}>
+              <SunIcon size={24} />
+            </Show>
+          </button>
           <Show when={!props.inTauri}>
             <span class="chip" title="Not connected to the Sluice service; these numbers are made up">
               demo data

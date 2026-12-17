@@ -73,6 +73,17 @@ export const HeartIcon = icon(() => (
   <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />
 ));
 
+/** Shown in dark mode: press to switch to light. */
+export const SunIcon = icon(() => (
+  <>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+  </>
+));
+
+/** Shown in light mode: press to switch to dark. */
+export const MoonIcon = icon(() => <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />);
+
 export const WarningIcon = icon(() => (
   <>
     <path d="M12 3l10 18H2z" />

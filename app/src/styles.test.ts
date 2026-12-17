@@ -24,16 +24,22 @@ function decls(css: string, selector: string): Map<string, string>[] {
   return out;
 }
 
-/** The colour tokens of one scheme: dark is the default, light overrides. */
+/** The colour tokens of one scheme: dark sits on :root, light overrides it. */
 function scheme(light: boolean): Map<string, string> {
-  const split = theme.indexOf("@media (prefers-color-scheme: light)");
-  assert.ok(split > 0, "theme.css has a light scheme");
   const tokens = new Map<string, string>();
-  const parts = light ? [theme.slice(0, split), theme.slice(split)] : [theme.slice(0, split)];
-  for (const part of parts) {
-    for (const m of part.matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) tokens.set(m[1], m[2]);
+  const blocks = light ? [decls(theme, ":root")[0], lightBlock()] : [decls(theme, ":root")[0]];
+  for (const block of blocks) {
+    for (const [name, value] of block) {
+      if (/^#[0-9a-fA-F]{6}$/.test(value)) tokens.set(name, value);
+    }
   }
   return tokens;
+}
+
+function lightBlock(): Map<string, string> {
+  const rules = decls(theme, ':root[data-theme="light"]');
+  assert.equal(rules.length, 1, 'theme.css has one :root[data-theme="light"] block');
+  return rules[0];
 }
 
 function luminance(hex: string): number {
@@ -136,4 +142,13 @@ test("rail_below_900px", () => {
 test("nav items show a focus ring", () => {
   const ring = decls(styles, ".nav-item:focus-visible");
   assert.ok(ring.some((r) => r.has("outline")), ".nav-item:focus-visible sets an outline");
+});
+
+test("theme_css_has_no_media_scheme", () => {
+  assert.ok(!theme.includes("prefers-color-scheme"), "the theme is set by data-theme, not by a media query");
+});
+
+test("light_block_sets_color_scheme", () => {
+  assert.equal(lightBlock().get("color-scheme"), "light");
+  assert.equal(decls(theme, ":root")[0].get("color-scheme"), "dark");
 });
