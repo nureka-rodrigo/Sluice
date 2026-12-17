@@ -21,8 +21,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::apps::AppTable;
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -34,7 +33,18 @@ async fn main() -> ExitCode {
         "sluiced starting"
     );
 
-    match serve().await {
+    // One thread keeps the footprint small. Blocking threads are capped
+    // because each pipe flush runs on one and waits for its client to read:
+    // without a cap, clients that never read could pin hundreds of threads.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(server::MAX_CLIENTS + 4)
+        .build();
+    let result = match runtime {
+        Ok(runtime) => runtime.block_on(serve()),
+        Err(e) => Err(anyhow::Error::new(e).context("could not start the async runtime")),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("sluiced: {e:#}");
