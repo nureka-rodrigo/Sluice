@@ -21,3 +21,9 @@ export interface Snapshot {
   unix_ms: number;
   apps: AppStat[];
 }
+
+// Mirrors the Tauri backend's DaemonStatus (serde tag "state").
+export type DaemonStatus =
+  | { state: "connected" }
+  | { state: "not_running" }
+  | { state: "version_mismatch"; daemon_version: string; client_version: string };
