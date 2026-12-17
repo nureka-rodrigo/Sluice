@@ -27,7 +27,7 @@ default-members = [
 [workspace.package]
 version = "0.1.0" # x-release-please-version
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.89"
 license = "GPL-3.0-only"
 repository = "https://github.com/nureka-rodrigo/Sluice"
 authors = ["Sluice contributors"]
@@ -43,7 +43,7 @@ sluice-capture-linux = { path = "crates/sluice-capture-linux" }
 # External (minimum versions; cargo picks the newest compatible release)
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
