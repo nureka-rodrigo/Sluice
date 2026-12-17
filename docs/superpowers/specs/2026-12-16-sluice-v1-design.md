@@ -54,7 +54,7 @@ Gamers and home power users. Typical jobs:
 | Topic | Decision |
 |---|---|
 | Business model | Fully open source. Revenue from signed builds, support and donations. No licence keys in code |
-| Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in the app header) |
+| Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in the drawer footer) |
 | Licence | GPL-3.0-only (WinDivert's LGPLv3 is compatible) |
 | Platforms | Windows 10/11 x64 first. Linux backends stay compiling stubs; real Linux work starts after Windows v1 |
 | v1 public release (MVP) | Live per-app monitoring, connections view, history, QoS upload caps, block toggle. No kernel driver |
@@ -185,23 +185,24 @@ The GUI and CLI must not depend on capture or limit crates; they talk to the dae
 
 ### 8.0 Target UI (user mockup, 2026-12-17)
 
-The finished v1 app should look and feel like the user's mockup: a rich Material Design 3 dashboard, not a bare table. Reference image: [`docs/design/2026-12-17-dashboard-mockup.png`](../../design/2026-12-17-dashboard-mockup.png) (light theme; the dark theme uses the same layout).
+The finished v1 app should look and feel like this mockup: a rich Material Design 3 dashboard, not a bare table. Reference image: [`docs/design/2026-12-17-dashboard-mockup.png`](../../design/2026-12-17-dashboard-mockup.png), rendered from the design canvas "Sluice dashboard shell" (light theme; the dark theme uses the same layout).
 
 ![Sluice dashboard mockup](../../design/2026-12-17-dashboard-mockup.png)
 
 **App shell**
 - **Navigation drawer** (M3 standard drawer, always visible on desktop widths; collapses to a navigation rail on narrow windows):
   - Sluice logo and name.
-  - A prominent **Pause traffic** button: a kill switch that blocks every app's traffic until it is pressed again. The pause lives in the daemon, so it survives closing or restarting the app. While paused, the drawer and the top bar show a clear "Paused" state with a Resume button. *(User decision, 2026-12-17.)* This needs the block mechanism from phase 4.
-  - Destinations: **Live** (the dashboard), **Apps**, **Connections**, **History**.
-  - At the bottom, a trust card: "Local only", "No telemetry or account", and the daemon's own footprint (`sluiced 24 MB · 0.4% CPU`). The daemon reports its own memory and CPU in the snapshot.
-  - **Settings**.
+  - Destinations: **Live** (the dashboard) and **Apps**. **Connections**, **History** and **Settings** are added as their phases land.
+  - **Support Sluice** at the bottom.
+  - The drawer can be collapsed by hand to a rail (the logo mark and the icons) and opened again. The state is remembered *(user decision, 2026-12-17)*.
+  - There is no trust card. The drawer does not show the daemon's footprint. The daemon still reports its own memory and CPU in the snapshot (`daemon` field), but the GUI does not show them for now.
 - **Top app bar:**
   - The page title.
   - A search field: "Search apps, hosts or IPs". It filters the current screen.
   - Range segmented buttons: **Live · 1 h · 24 h · 7 d**. Only Live works until history (phase 3).
   - A notifications bell that opens the alerts.
-  - The "Support Sluice" link (§8.1) stays in the bar or the drawer footer.
+  - The "Support Sluice" link (§8.1) sits in the drawer footer.
+  - A **theme toggle** (sun/moon) at the far right. The theme follows Windows until the toggle is pressed. Then the choice is remembered. Settings will later offer "Follow Windows" to go back *(user decision, 2026-12-17)*.
 
 **Live dashboard**
 1. **Four stat cards**, each with a tonal icon:
@@ -213,6 +214,8 @@ The finished v1 app should look and feel like the user's mockup: a rich Material
    - Download as a filled area and upload as a dashed line, on a shared axis.
    - A legend, and the last 10 minutes in Live mode. Other ranges come from history.
    - Drawn with `uPlot`.
+   - The y-axis adapts to the traffic: the top is a nice value just above the busiest point, with 4–6 gridlines and one unit for the whole axis.
+   - An **Expand** button on the card opens the same live chart in a large dialog (about 90% of the window). Esc, the close button or a click outside closes it.
 3. **Top apps card:**
    - Each row shows the app icon (letter avatar fallback), name, and ↓/↑ rates.
    - An **upload cap chip** ("No cap" / "↑ 2 Mbps") that opens the limit control.
@@ -231,7 +234,7 @@ The finished v1 app should look and feel like the user's mockup: a rich Material
 - Rates default to **bits per second** (Mbps, Kbps), matching ISP plans and the mockup.
 - Volumes are shown in **bytes** (MB, GB).
 - A Settings option can switch rates to bytes per second later.
-- The first live table (PR #9) and `sluice top` show bytes per second. They switch to bits with the dashboard shell.
+- The GUI and `sluice top` show bits per second (since the dashboard shell).
 
 **What each part needs.** The mockup is the target for the finished v1, not one release:
 
@@ -240,7 +243,7 @@ The finished v1 app should look and feel like the user's mockup: a rich Material
 | Shell, drawer, top bar, Live dashboard stat cards (rates), activity chart (Live), top apps (rates) | Phase 2 (GUI v1) on today's data, plus peak-today and daemon self-stats in the snapshot |
 | Active connections card, Connections screen | Connections view (phase 2) |
 | Ranges 1 h / 24 h / 7 d, Used this month, History screen | History (phase 3) |
-| Upload cap chip, Block switch, Limited apps card, Pause traffic | Limiting and block (phase 4) |
+| Upload cap chip, Block switch, Limited apps card | Limiting and block (phase 4) |
 | Recent alerts, bell | Alerts (phase 5) |
 | Countries | Opt-in GeoIP |
 
@@ -255,7 +258,7 @@ Until a part's data exists, it is hidden, not shown empty or faked.
 5. **Alerts (later):** first-time connection prompts, spike alerts.
 6. **Settings:** autostart, data retention, theme, language, service status with Repair and Uninstall.
 
-The header always carries a small, muted "Support Sluice" link that opens the donation page in the default browser.
+The drawer footer always carries a small, muted "Support Sluice" link that opens the donation page in the default browser.
 
 ### 8.2 Behaviour
 
@@ -268,12 +271,15 @@ The header always carries a small, muted "Support Sluice" link that opens the do
 
 The GUI follows Google's Material Design 3 (Material You) guidelines: <https://m3.material.io>.
 
-- **Theme:** light and dark schemes with the same layout. The default follows the Windows theme *(user decision, 2026-12-17)*; Settings can force either. Colours come from an M3 tonal palette generated from one seed colour, used through M3 colour roles (`primary`, `on-primary`, `surface`, `surface-container-*`, `on-surface-variant`, `outline-variant`, `error`, …) exposed as CSS custom properties (`--md-sys-color-*`). No hard-coded colours in components.
+- **Theme:** light and dark schemes with the same layout. The default follows the Windows theme *(user decision, 2026-12-17)*; the top-bar toggle (§8.0) and, later, Settings can force either. The scheme is chosen by `data-theme` on the root element, set from the saved choice or, without one, from Windows. Colours come from an M3 tonal palette generated from one seed colour, `#0B57D0` (the design's blue), used through M3 colour roles (`primary`, `on-primary`, `surface`, `surface-container-*`, `on-surface-variant`, `outline-variant`, `error`, …) exposed as CSS custom properties (`--md-sys-color-*`). No hard-coded colours in components.
 - **Traffic colours:** download and upload keep fixed, colour-blind-safe hues (blue and orange) in every theme, tuned for contrast on M3 surfaces; they are extra roles (`--sluice-down`, `--sluice-up`), not the brand colour.
 - **Type:** the M3 type scale (`display`, `headline`, `title`, `body`, `label`) as `--md-sys-typescale-*` tokens. Roboto Flex for text and Roboto Mono (tabular figures) for rates and byte counts, **self-hosted** in the app bundle; no Google Fonts CDN.
 - **Shape, elevation, state:** M3 corner shape scale, tonal elevation (surface tint) rather than heavy shadows, and M3 state layers for hover, focus and pressed. Visible focus rings for keyboard use.
 - **Components:** built in SolidJS following M3 specs: top app bar, navigation rail (one destination per screen), data table, filled/tonal/text buttons, chips (limit presets), slider (limit), switch (block toggle), banner (service status), snackbar, dialogs, menus, tooltips. No component library: Material Web is web-components based and would add weight and a dependency to fetch; the M3 token set and component specs are enough for a small app.
-- **Icons:** Material Symbols (Apache-2.0, compatible with GPL-3.0) as inline SVG, only the glyphs used; app icons are the executables' own icons.
+- **Icons** *(user decision, 2026-12-17)*:
+  - UI icons are the mockup's own outline set, drawn inline as SVG: a 24 px grid, 2 px round strokes, `currentColor`, no fill. They replace Material Symbols.
+  - The Sluice logo is the mockup's mark: two signal arcs over a dot on a mast. It is used in the drawer and as the app and tray icon.
+  - Apps show the executables' own icons.
 - **Motion:** M3 easing and duration tokens, applied to transitions and charts only; respects `prefers-reduced-motion`.
 - **Density:** dense but calm. Tables use M3 compact density; numbers are monospace and right-aligned.
 - **Accessibility:** WCAG 2.1 AA contrast, full keyboard navigation, readable at 125–150% scaling.

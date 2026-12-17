@@ -77,6 +77,17 @@ impl<K: Eq + Hash + Clone> RateEngine<K> {
     pub fn total(&self, key: &K) -> Counter {
         self.totals.get(key).copied().unwrap_or_default()
     }
+
+    /// All bytes recorded for every key since the engine was created
+    /// (saturating).
+    pub fn grand_total(&self) -> Counter {
+        self.totals
+            .values()
+            .fold(Counter::default(), |sum, c| Counter {
+                up: sum.up.saturating_add(c.up),
+                down: sum.down.saturating_add(c.down),
+            })
+    }
 }
 
 #[cfg(test)]
@@ -129,6 +140,19 @@ mod tests {
 
         assert!(rates.is_empty());
         assert_eq!(engine.total(&1), Counter { up: 300, down: 0 });
+    }
+
+    #[test]
+    fn grand_total_sums_every_key_and_saturates() {
+        let mut engine = RateEngine::new();
+        engine.record(1, Direction::Up, 300);
+        engine.record(2, Direction::Up, 100);
+        engine.record(2, Direction::Down, 7);
+
+        assert_eq!(engine.grand_total(), Counter { up: 400, down: 7 });
+
+        engine.record(3, Direction::Down, u64::MAX);
+        assert_eq!(engine.grand_total().down, u64::MAX);
     }
 
     #[test]

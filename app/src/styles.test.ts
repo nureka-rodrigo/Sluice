@@ -24,16 +24,22 @@ function decls(css: string, selector: string): Map<string, string>[] {
   return out;
 }
 
-/** The colour tokens of one scheme: dark is the default, light overrides. */
+/** The colour tokens of one scheme: dark sits on :root, light overrides it. */
 function scheme(light: boolean): Map<string, string> {
-  const split = theme.indexOf("@media (prefers-color-scheme: light)");
-  assert.ok(split > 0, "theme.css has a light scheme");
   const tokens = new Map<string, string>();
-  const parts = light ? [theme.slice(0, split), theme.slice(split)] : [theme.slice(0, split)];
-  for (const part of parts) {
-    for (const m of part.matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) tokens.set(m[1], m[2]);
+  const blocks = light ? [decls(theme, ":root")[0], lightBlock()] : [decls(theme, ":root")[0]];
+  for (const block of blocks) {
+    for (const [name, value] of block) {
+      if (/^#[0-9a-fA-F]{6}$/.test(value)) tokens.set(name, value);
+    }
   }
   return tokens;
+}
+
+function lightBlock(): Map<string, string> {
+  const rules = decls(theme, ':root[data-theme="light"]');
+  assert.equal(rules.length, 1, 'theme.css has one :root[data-theme="light"] block');
+  return rules[0];
 }
 
 function luminance(hex: string): number {
@@ -117,4 +123,85 @@ test("chip uses the M3 label-large type tokens", () => {
   ]) {
     assert.equal(chip.get(prop), `var(--md-sys-typescale-label-large-${token})`, `.chip ${prop}`);
   }
+});
+
+test("rail_below_900px", () => {
+  const m = styles.match(/@media \(max-width: 899px\)\s*\{([\s\S]*?\n\})/);
+  assert.ok(m, "an @media (max-width: 899px) block exists");
+  const inner = m[1];
+  assert.ok(
+    decls(inner, ".drawer").some((r) => r.get("width") === "80px"),
+    "the drawer is an 80px rail",
+  );
+  assert.ok(
+    decls(inner, ".drawer__label").some((r) => r.get("display") === "none"),
+    "the nav labels are hidden",
+  );
+});
+
+test("nav items show a focus ring", () => {
+  const ring = decls(styles, ".nav-item:focus-visible");
+  assert.ok(ring.some((r) => r.has("outline")), ".nav-item:focus-visible sets an outline");
+});
+
+test("theme_css_has_no_media_scheme", () => {
+  assert.ok(!theme.includes("prefers-color-scheme"), "the theme is set by data-theme, not by a media query");
+});
+
+test("light_block_sets_color_scheme", () => {
+  assert.equal(lightBlock().get("color-scheme"), "light");
+  assert.equal(decls(theme, ":root")[0].get("color-scheme"), "dark");
+});
+
+test("chart_dialog_is_large", () => {
+  const dialog = decls(styles, ".chart-dialog");
+  assert.ok(dialog.some((r) => r.get("width") === "90vw"), ".chart-dialog is 90vw wide");
+  assert.ok(dialog.some((r) => r.get("height") === "85vh"), ".chart-dialog is 85vh tall");
+  assert.ok(
+    decls(styles, ".chart-dialog::backdrop").some((r) => r.has("background")),
+    ".chart-dialog::backdrop has a scrim background",
+  );
+});
+
+test("drawer_collapsed_is_rail", () => {
+  assert.ok(
+    decls(styles, ".drawer--collapsed").some((r) => r.get("width") === "80px"),
+    "a collapsed drawer is an 80px rail",
+  );
+  for (const sel of [".drawer--collapsed .drawer__label", ".drawer--collapsed .brand__name"]) {
+    assert.ok(
+      decls(styles, sel).some((r) => r.get("display") === "none"),
+      `${sel} is hidden`,
+    );
+  }
+});
+
+test("no_trust_card", () => {
+  const shell = readFileSync(new URL("./Shell.tsx", import.meta.url), "utf8");
+  assert.ok(!/trust/i.test(styles), "styles.css has no trust card");
+  assert.ok(!/trust/i.test(shell), "Shell.tsx has no trust card");
+});
+
+test("stats_grid_two_by_two", () => {
+  assert.ok(
+    decls(styles, ".content").some((r) => r.get("container-type") === "inline-size"),
+    ".content is the container the stat grid answers to",
+  );
+  assert.ok(
+    decls(styles, ".stats").some((r) => r.get("grid-template-columns") === "repeat(4, minmax(0, 1fr))"),
+    ".stats is four columns by default",
+  );
+  const q = styles.match(/@container \(max-width: 1007px\)\s*\{([\s\S]*?\n\})/);
+  assert.ok(q, "a container query narrows the grid at 1007px");
+  assert.ok(
+    decls(q[1], ".stats").some((r) => r.get("grid-template-columns") === "repeat(2, minmax(0, 1fr))"),
+    "narrow content gets two columns, never three and one",
+  );
+});
+
+test("drawer_width_animates_unless_motion_is_reduced", () => {
+  assert.ok(
+    decls(styles, ".drawer").some((r) => /width\s+var\(--md-sys-motion-duration-short4\)\s+var\(--md-sys-motion-easing-standard\)/.test(r.get("transition") ?? "")),
+    ".drawer width transitions over 200ms with standard easing",
+  );
 });

@@ -8,7 +8,14 @@ function app(id: string, up: number, down: number): AppStat {
 }
 
 function snap(...apps: AppStat[]): Snapshot {
-  return { unix_ms: 0, apps };
+  const zero = { bps: 0, unix_ms: 0 };
+  return {
+    unix_ms: 0,
+    apps,
+    peak_today: { down: zero, up: zero },
+    session_total: { up: 0, down: 0 },
+    daemon: { mem_bytes: 0, cpu_pct: 0 },
+  };
 }
 
 test("keeps last 60", () => {

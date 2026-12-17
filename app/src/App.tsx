@@ -1,42 +1,40 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { createSignal, Index, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { demoSnapshot } from "./demo";
-import { formatBytes, formatRate } from "./format";
-import { pushSnapshot, sparklinePoints } from "./history";
-import { AppsIcon, ErrorIcon, FavoriteIcon } from "./icons";
+import { filterApps } from "./filter";
+import { WarningIcon } from "./icons";
+import Shell from "./Shell";
+import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, type State, type View } from "./store";
 import type { AppStat, DaemonStatus, Snapshot } from "./types";
+import Apps from "./views/Apps";
+import Live from "./views/Live";
 
-const SUPPORT_URL = "https://buymeacoffee.com/nureka.rodrigo";
 const PNG_DATA_URL = "data:image/png;base64,";
-const SPARK_W = 80;
-const SPARK_H = 20;
 
 const inTauri = "__TAURI_INTERNALS__" in window;
-const EMPTY: Snapshot = { unix_ms: 0, apps: [] };
 
 export default function App() {
-  const [snap, setSnap] = createSignal<Snapshot>(inTauri ? EMPTY : demoSnapshot());
-  const [history, setHistory] = createSignal(new Map<string, number[]>());
-  const [status, setStatus] = createSignal<DaemonStatus | null>(null);
+  const [state, setState] = createSignal<State>({
+    snap: inTauri ? EMPTY : demoSnapshot(),
+    status: null,
+    series: EMPTY_SERIES,
+    spark: new Map(),
+  });
+  const [view, setView] = createSignal<View>("live");
+  const [query, setQuery] = createSignal("");
   // App id -> PNG data URL, or null when the executable has no usable icon.
   const [icons, setIcons] = createSignal(new Map<string, string | null>());
   const requested = new Set<string>();
 
+  const status = () => state().status;
+
   const accept = (s: Snapshot) => {
-    setSnap(s);
-    setHistory((h) => pushSnapshot(h, s));
+    setState((st) => onSnapshot(st, s));
     if (inTauri) requestIcons(s.apps);
   };
 
-  const applyStatus = (s: DaemonStatus) => {
-    setStatus(s);
-    // No snapshots arrive while disconnected: do not leave stale rows up.
-    if (s.state !== "connected") {
-      setSnap(EMPTY);
-      setHistory(new Map());
-    }
-  };
+  const applyStatus = (s: DaemonStatus) => setState((st) => onStatus(st, s));
 
   function requestIcons(apps: AppStat[]) {
     for (const a of apps) {
@@ -51,7 +49,7 @@ export default function App() {
 
   onMount(() => {
     if (!inTauri) {
-      accept(snap());
+      accept(state().snap);
       const id = setInterval(() => accept(demoSnapshot()), 1000);
       onCleanup(() => clearInterval(id));
       return;
@@ -84,11 +82,8 @@ export default function App() {
     return s?.state === "version_mismatch" ? s : null;
   };
 
-  const total = () =>
-    snap().apps.reduce(
-      (acc, a) => ({ up: acc.up + a.rate.up_bps, down: acc.down + a.rate.down_bps }),
-      { up: 0, down: 0 },
-    );
+  const connected = () => status()?.state === "connected";
+  const visibleApps = createMemo(() => filterApps(state().snap.apps, query()));
 
   const openSupport = (e: MouseEvent) => {
     if (!inTauri) return;
@@ -97,106 +92,53 @@ export default function App() {
   };
 
   return (
-    <div class="shell">
-      <header class="app-bar">
-        <h1 class="app-bar__title">Sluice</h1>
-        <Show when={!inTauri}>
-          <span class="chip" title="Not connected to the Sluice service; these numbers are made up">
-            demo data
-          </span>
-        </Show>
-        <div class="app-bar__totals" role="group" aria-label="Total speed">
-          <span class="down" title="Download">↓ {formatRate(total().down)}</span>
-          <span class="up" title="Upload">↑ {formatRate(total().up)}</span>
-        </div>
-        <a
-          class="text-button"
-          href={SUPPORT_URL}
-          target="_blank"
-          rel="noopener"
-          onClick={openSupport}
-        >
-          <FavoriteIcon size={18} />
-          Support Sluice
-        </a>
-      </header>
+    <Shell
+      view={view()}
+      onView={setView}
+      query={query()}
+      onQuery={setQuery}
+      inTauri={inTauri}
+      onSupport={openSupport}
+    >
+      <Switch>
+        <Match when={status()?.state === "not_running"}>
+          <ServiceBanner text="Sluice service is not running (start sluiced as administrator)" />
+        </Match>
+        <Match when={mismatch()}>
+          {(s) => (
+            <ServiceBanner
+              text={`Sluice service is version ${s().daemon_version}, this client is version ${s().client_version}; update both`}
+            />
+          )}
+        </Match>
+      </Switch>
 
-      <main class="content">
-        <Switch>
-          <Match when={status()?.state === "not_running"}>
-            <ServiceBanner text="Sluice service is not running (start sluiced as administrator)" />
-          </Match>
-          <Match when={mismatch()}>
-            {(s) => (
-              <ServiceBanner
-                text={`Sluice service is version ${s().daemon_version}, this client is version ${s().client_version}; update both`}
-              />
-            )}
-          </Match>
-        </Switch>
-
-        <section class="card">
-          <table class="apps">
-            <thead>
-              <tr>
-                <th class="col-icon"><span class="visually-hidden">Icon</span></th>
-                <th>App</th>
-                <th class="num">Download</th>
-                <th class="num">Upload</th>
-                <th class="num">Total</th>
-                <th class="col-spark">Last 60 s</th>
-              </tr>
-            </thead>
-            <tbody>
-              <Index
-                each={snap().apps}
-                fallback={
-                  <tr class="empty">
-                    <td colSpan={6}>
-                      {status()?.state === "connected"
-                        ? "No app has used the network in the last 10 seconds."
-                        : "Per-app speeds show here once the Sluice service is running."}
-                    </td>
-                  </tr>
-                }
-              >
-                {(a) => (
-                  <tr classList={{ idle: a().rate.up_bps + a().rate.down_bps === 0 }}>
-                    <td class="col-icon">
-                      <Show when={icons().get(a().app)} fallback={<AppsIcon class="app-icon generic" size={20} />}>
-                        {(url) => <img class="app-icon" src={url()} width={20} height={20} alt="" />}
-                      </Show>
-                    </td>
-                    <td class="name" title={a().app}>{a().name}</td>
-                    <td class="num down">{formatRate(a().rate.down_bps)}</td>
-                    <td class="num up">{formatRate(a().rate.up_bps)}</td>
-                    <td class="num">{formatBytes(a().total.down + a().total.up)}</td>
-                    <td class="col-spark">
-                      <svg
-                        class="spark"
-                        width={SPARK_W}
-                        height={SPARK_H}
-                        viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
-                        aria-hidden="true"
-                      >
-                        <polyline points={sparklinePoints(history().get(a().app) ?? [], SPARK_W, SPARK_H)} />
-                      </svg>
-                    </td>
-                  </tr>
-                )}
-              </Index>
-            </tbody>
-          </table>
-        </section>
-      </main>
-    </div>
+      <Show when={view() === "apps"} fallback={
+          <Live
+            snap={state().snap}
+            series={state().series}
+            query={query()}
+            connected={connected()}
+            icons={icons()}
+            onSeeAll={() => setView("apps")}
+          />
+        }>
+        <Apps
+          apps={visibleApps()}
+          query={query()}
+          connected={connected()}
+          icons={icons()}
+          spark={state().spark}
+        />
+      </Show>
+    </Shell>
   );
 }
 
 function ServiceBanner(props: { text: string }) {
   return (
     <div class="banner" role="status">
-      <ErrorIcon class="banner__icon" size={24} />
+      <WarningIcon class="banner__icon" size={24} />
       <p class="banner__text">{props.text}</p>
     </div>
   );
