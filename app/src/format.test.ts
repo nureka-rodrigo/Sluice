@@ -11,6 +11,7 @@ test("formatRate shows bits per second", () => {
     [12_500, "100 Kbps"],
     [1_550_000, "12.4 Mbps"],
     [125_000_000, "1.0 Gbps"],
+    [156_250, "1.3 Mbps"],
   ];
   for (const [bytes, text] of cases) assert.equal(formatRate(bytes), text);
 });
@@ -28,4 +29,5 @@ test("formatPct has one decimal", () => {
 test("formatBytes is unchanged", () => {
   assert.equal(formatBytes(1000), "1.0 KB");
   assert.equal(formatBytes(999), "999 B");
+  assert.equal(formatBytes(1_250_000), "1.3 MB");
 });

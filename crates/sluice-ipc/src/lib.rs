@@ -95,6 +95,8 @@ pub struct Peak {
     pub unix_ms: u64,
 }
 
+/// Download and upload peaks in bytes per second since local midnight;
+/// `unix_ms` 0 means none yet.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct PeakToday {
     pub down: Peak,
@@ -105,7 +107,8 @@ pub struct PeakToday {
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct DaemonStats {
     pub mem_bytes: u64,
-    /// CPU use of the daemon process, in percent of one core.
+    /// CPU use of the daemon process over the last tick, in percent of the
+    /// whole machine (all logical CPUs), clamped to 0-100.
     pub cpu_pct: f32,
 }
 

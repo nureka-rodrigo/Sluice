@@ -73,8 +73,14 @@ export default function ActivityChart(props: { series: Series }) {
             values: (_u, splits) => splits.map((v) => axisRate(v, scale.top)),
             size: (self, values) => {
               const widest = (values ?? []).reduce((a, v) => (v.length > a.length ? v : a), "");
+              // uPlot keeps its own (pixel-ratio scaled) font on this context:
+              // measure with the CSS-px font, then put the old font back. The
+              // width is already in CSS px.
+              const prev = self.ctx.font;
               self.ctx.font = font;
-              return Math.ceil(self.ctx.measureText(widest).width / devicePixelRatio + 8 + 4);
+              const w = self.ctx.measureText(widest).width;
+              self.ctx.font = prev;
+              return Math.ceil(w + 8 + 4);
             },
           },
         ],

@@ -74,8 +74,9 @@ export default function Live(props: Props) {
   // The dialog's chart lives only while it is open.
   const [open, setOpen] = createSignal(false);
   const openDialog = () => {
-    setOpen(true);
+    // Open first so the chart is built at the dialog's real size, not 1x1.
     dialog.showModal();
+    setOpen(true);
   };
 
   return (

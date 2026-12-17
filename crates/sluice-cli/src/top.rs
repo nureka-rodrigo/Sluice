@@ -36,8 +36,11 @@ fn scale(mut value: f64, units: &[&str; 5]) -> String {
         value /= 1000.0;
         unit += 1;
     }
-    let digits = if unit == 0 || value >= 100.0 { 0 } else { 1 };
-    format!("{value:.digits$} {}", units[unit])
+    let digits: i32 = if unit == 0 || value >= 100.0 { 0 } else { 1 };
+    // Round half up first: `{:.1}` rounds half to even, `toFixed` does not.
+    let factor = 10f64.powi(digits);
+    let value = (value * factor).round() / factor;
+    format!("{value:.digits$} {}", units[unit], digits = digits as usize)
 }
 
 /// Human-readable byte count, base 1000.
@@ -270,6 +273,8 @@ mod tests {
         assert_eq!(format_bytes(1000), "1.0 KB");
         assert_eq!(format_bytes(123_456), "123 KB");
         assert_eq!(format_bytes(12_400_000), "12.4 MB");
+        // Ties round half up, like `toFixed` in the app (not half to even).
+        assert_eq!(format_bytes(1_250_000), "1.3 MB");
         assert_eq!(format_bytes(u64::MAX), "18446744 TB");
     }
 
@@ -281,6 +286,7 @@ mod tests {
         assert_eq!(format_rate(12_400), "99.2 Kbps");
         assert_eq!(format_rate(12_500), "100 Kbps");
         assert_eq!(format_rate(1_550_000), "12.4 Mbps");
+        assert_eq!(format_rate(156_250), "1.3 Mbps");
         assert_eq!(format_rate(125_000_000), "1.0 Gbps");
         assert_eq!(format_rate(u64::MAX), "147573953 Tbps");
     }

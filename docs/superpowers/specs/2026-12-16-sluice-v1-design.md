@@ -54,7 +54,7 @@ Gamers and home power users. Typical jobs:
 | Topic | Decision |
 |---|---|
 | Business model | Fully open source. Revenue from signed builds, support and donations. No licence keys in code |
-| Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in the app header) |
+| Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in the drawer footer) |
 | Licence | GPL-3.0-only (WinDivert's LGPLv3 is compatible) |
 | Platforms | Windows 10/11 x64 first. Linux backends stay compiling stubs; real Linux work starts after Windows v1 |
 | v1 public release (MVP) | Live per-app monitoring, connections view, history, QoS upload caps, block toggle. No kernel driver |
@@ -258,7 +258,7 @@ Until a part's data exists, it is hidden, not shown empty or faked.
 5. **Alerts (later):** first-time connection prompts, spike alerts.
 6. **Settings:** autostart, data retention, theme, language, service status with Repair and Uninstall.
 
-The header always carries a small, muted "Support Sluice" link that opens the donation page in the default browser.
+The drawer footer always carries a small, muted "Support Sluice" link that opens the donation page in the default browser.
 
 ### 8.2 Behaviour
 
