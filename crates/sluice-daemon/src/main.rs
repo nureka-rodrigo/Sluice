@@ -21,6 +21,9 @@ use tracing_subscriber::EnvFilter;
 
 use crate::apps::AppTable;
 
+/// How long exit waits for blocking work (pipe flushes) after Ctrl+C.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -41,7 +44,12 @@ fn main() -> ExitCode {
         .max_blocking_threads(server::MAX_CLIENTS + 4)
         .build();
     let result = match runtime {
-        Ok(runtime) => runtime.block_on(serve()),
+        Ok(runtime) => {
+            let result = runtime.block_on(serve());
+            // Blocking flushes to clients that never read must not hold up exit.
+            runtime.shutdown_timeout(SHUTDOWN_TIMEOUT);
+            result
+        }
         Err(e) => Err(anyhow::Error::new(e).context("could not start the async runtime")),
     };
     match result {
