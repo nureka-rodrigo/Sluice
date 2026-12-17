@@ -35,6 +35,12 @@ pub fn status_for(err: &ClientError) -> DaemonStatus {
     }
 }
 
+/// The initial managed state; register it with `Builder::manage` so it
+/// exists before any command can run.
+pub fn initial_status() -> Mutex<DaemonStatus> {
+    Mutex::new(DaemonStatus::NotRunning)
+}
+
 /// Record `status` and emit `"daemon-status"` if it changed.
 fn set_status(app: &AppHandle, status: DaemonStatus) {
     let state = app.state::<Mutex<DaemonStatus>>();
@@ -48,10 +54,10 @@ fn set_status(app: &AppHandle, status: DaemonStatus) {
     let _ = app.emit("daemon-status", status);
 }
 
-/// Subscribe to the daemon and forward what it sends, forever. Registers
-/// the status state (initially `NotRunning`) and starts the loop.
+/// Subscribe to the daemon and forward what it sends, forever. The status
+/// state (initially `NotRunning`) must already be managed: see
+/// `initial_status`.
 pub fn spawn(app: AppHandle) {
-    app.manage(Mutex::new(DaemonStatus::NotRunning));
     tauri::async_runtime::spawn(async move {
         loop {
             let err = run_once(&app).await;

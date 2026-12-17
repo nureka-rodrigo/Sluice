@@ -14,10 +14,23 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+base64 = "0.23"
+png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 sluice-ipc.workspace = true
 tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# In icons.rs: SHGetFileInfoW and ShellExecuteW (Shell), DestroyIcon and
+# GetIconInfo (WindowsAndMessaging), GetDIBits and friends (Gdi).
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
+] }
 
 [lints]
 workspace = true
