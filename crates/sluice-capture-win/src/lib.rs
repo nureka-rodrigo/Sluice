@@ -1,29 +1,289 @@
 //! Windows capture backend.
 //!
-//! Plan: consume the `Microsoft-Windows-Kernel-Network` ETW provider with
-//! `ferrisetw` (TCP/UDP send and receive events carry PID and size), and
-//! read connection tables with `GetExtendedTcpTable` / `GetExtendedUdpTable`.
-//! Needs administrator rights, so it only runs inside `sluiced`.
+//! Consumes the `Microsoft-Windows-Kernel-Network` ETW provider with
+//! `ferrisetw`: TCP/UDP send and receive events carry the PID and size, which
+//! are summed per process in an [`Accumulator`]. Needs administrator rights,
+//! so it only runs inside `sluiced`.
 
 #![cfg(windows)]
 
-use sluice_core::{ByteDelta, Capture, Error, Result};
+pub mod accumulator;
+pub mod events;
+pub mod process;
 
-/// ETW-based per-process byte counter. Not implemented yet (phase 0 spike).
-#[derive(Debug, Default)]
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ferrisetw::parser::Parser;
+use ferrisetw::provider::Provider;
+use ferrisetw::trace::{stop_trace_by_name, UserTrace};
+use ferrisetw::{EventRecord, SchemaLocator, GUID};
+use sluice_core::{ByteDelta, Capture, Error, Result};
+use windows_sys::Win32::System::Diagnostics::Etw::EVENT_RECORD;
+
+use crate::accumulator::Accumulator;
+use crate::events::{is_ipv6_event, is_loopback, map_event_id, read_transfer, Transfer};
+
+/// `Microsoft-Windows-Kernel-Network`.
+const KERNEL_NETWORK: GUID = GUID::from_u128(0x7dd42a49_5329_4832_8dfd_43d979153a88);
+/// The provider's IPv4 (0x10) and IPv6 (0x20) keywords.
+const KEYWORDS_IPV4_IPV6: u64 = 0x30;
+/// Session name used by `sluiced`.
+const SESSION_NAME: &str = "Sluice";
+/// Parse errors are logged at most this often.
+const PARSE_ERROR_LOG_INTERVAL: Duration = Duration::from_secs(60);
+
+/// ETW-based per-process byte counter. Dropping it stops the ETW session.
 pub struct EtwCapture {
-    _private: (),
+    /// Held in an `Option` so `Drop` can take it and call `UserTrace::stop`.
+    trace: Option<UserTrace>,
+    shared: Arc<Shared>,
+    last_parse_error_log: Option<Instant>,
+}
+
+/// State shared between the ETW callback thread and [`EtwCapture`].
+#[derive(Default)]
+struct Shared {
+    acc: Accumulator,
+    parse_errors: AtomicU64,
+    layouts: LayoutCache,
 }
 
 impl EtwCapture {
+    /// Starts the `Sluice` ETW session.
     pub fn new() -> Result<Self> {
-        tracing::warn!("ETW capture is not implemented yet");
-        Ok(Self::default())
+        Self::with_session_name(SESSION_NAME)
+    }
+
+    /// Starts an ETW session with the given name. A stale session with the
+    /// same name (left behind by a crash or kill) is stopped first.
+    pub fn with_session_name(name: &str) -> Result<Self> {
+        let shared = Arc::new(Shared::default());
+
+        let provider = {
+            let shared = Arc::clone(&shared);
+            Provider::by_guid(KERNEL_NETWORK)
+                .any(KEYWORDS_IPV4_IPV6)
+                .add_callback(move |record: &EventRecord, locator: &SchemaLocator| {
+                    shared.on_event(record, locator);
+                })
+                .build()
+        };
+
+        // Clears a stale session of the same name; "not found" is the normal case.
+        let _ = stop_trace_by_name(name);
+
+        let trace = UserTrace::new()
+            .named(name.to_owned())
+            .enable(provider)
+            .start_and_process()
+            .map_err(|e| {
+                Error::Backend(format!(
+                    "could not start the ETW session ({e:?}); sluiced must run as administrator"
+                ))
+            })?;
+
+        Ok(Self {
+            trace: Some(trace),
+            shared,
+            last_parse_error_log: None,
+        })
+    }
+
+    /// Logs the parse errors counted by the callback, at most once per minute.
+    fn log_parse_errors(&mut self) {
+        let errors = &self.shared.parse_errors;
+        let due = self
+            .last_parse_error_log
+            .is_none_or(|at| at.elapsed() >= PARSE_ERROR_LOG_INTERVAL);
+        if !due || errors.load(Ordering::Relaxed) == 0 {
+            return;
+        }
+        let count = errors.swap(0, Ordering::Relaxed);
+        tracing::warn!(count, "could not parse some Kernel-Network ETW events");
+        self.last_parse_error_log = Some(Instant::now());
     }
 }
 
 impl Capture for EtwCapture {
-    fn drain(&mut self, _out: &mut Vec<ByteDelta>) -> Result<()> {
-        Err(Error::Unsupported("ETW capture not implemented yet"))
+    fn drain(&mut self, out: &mut Vec<ByteDelta>) -> Result<()> {
+        self.shared.acc.drain_into(out);
+        self.log_parse_errors();
+        Ok(())
+    }
+}
+
+impl Drop for EtwCapture {
+    fn drop(&mut self) {
+        if let Some(trace) = self.trace.take() {
+            if let Err(e) = trace.stop() {
+                tracing::warn!("could not stop the ETW session: {e:?}");
+            }
+        }
+    }
+}
+
+impl Shared {
+    /// ETW callback. Runs on ferrisetw's processing thread, must never panic,
+    /// and does not allocate in steady state (once each event id's layout is
+    /// checked).
+    fn on_event(&self, record: &EventRecord, locator: &SchemaLocator) {
+        let Some((direction, protocol)) = map_event_id(record.event_id()) else {
+            return;
+        };
+        match self.transfer(record, locator) {
+            Some(t) if is_loopback(&t.saddr) || is_loopback(&t.daddr) => {}
+            Some(t) => self.acc.add(t.pid, direction, protocol, u64::from(t.size)),
+            None => {
+                self.parse_errors.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Reads the event's fields at fixed offsets once its (id, version)
+    /// layout has been checked against ferrisetw's schema parser. Until then,
+    /// and for any layout that does not match, it uses the parser.
+    fn transfer(&self, record: &EventRecord, locator: &SchemaLocator) -> Option<Transfer> {
+        let (id, version) = (record.event_id(), record.version());
+        let ipv6 = is_ipv6_event(id);
+        match self.layouts.get(id, version) {
+            Some(Layout::Fixed) => read_transfer(ipv6, user_data(record)),
+            Some(Layout::Parser) => parse_with_schema(record, locator),
+            None => {
+                // An unparseable event leaves the layout unchecked: the next
+                // event of this id tries again.
+                let parsed = parse_with_schema(record, locator)?;
+                if read_transfer(ipv6, user_data(record)) == Some(parsed) {
+                    self.layouts.set(id, version, Layout::Fixed);
+                } else {
+                    self.layouts.set(id, version, Layout::Parser);
+                    tracing::warn!(
+                        id,
+                        version,
+                        "Kernel-Network event layout is not the expected one; \
+                         using the slower schema parser for it"
+                    );
+                }
+                Some(parsed)
+            }
+        }
+    }
+}
+
+/// Reads the fields through the event's schema. Allocates (ferrisetw's parser
+/// caches property names), so it only runs to check a layout, or for an
+/// event whose layout did not match.
+fn parse_with_schema(record: &EventRecord, locator: &SchemaLocator) -> Option<Transfer> {
+    let schema = locator.event_schema(record).ok()?;
+    let parser = Parser::create(record, &schema);
+    Some(Transfer {
+        pid: parser.try_parse("PID").ok()?,
+        size: parser.try_parse("size").ok()?,
+        saddr: parser.try_parse("saddr").ok()?,
+        daddr: parser.try_parse("daddr").ok()?,
+    })
+}
+
+/// How the fields of one (event id, version) are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    /// Fixed offsets ([`read_transfer`]), allocation-free.
+    Fixed,
+    /// ferrisetw's schema parser.
+    Parser,
+}
+
+/// Checked layouts, one slot per byte-carrying event id. A slot holds 0 while
+/// unchecked, otherwise `layout << 8 | version`. A version change re-checks.
+#[derive(Default)]
+struct LayoutCache {
+    slots: [AtomicU16; 8],
+}
+
+impl LayoutCache {
+    const FIXED: u16 = 1;
+    const PARSER: u16 = 2;
+
+    fn slot(&self, id: u16) -> Option<&AtomicU16> {
+        let index = match id {
+            10 => 0,
+            11 => 1,
+            26 => 2,
+            27 => 3,
+            42 => 4,
+            43 => 5,
+            58 => 6,
+            59 => 7,
+            _ => return None,
+        };
+        self.slots.get(index)
+    }
+
+    fn get(&self, id: u16, version: u8) -> Option<Layout> {
+        let value = self.slot(id)?.load(Ordering::Relaxed);
+        if value & 0xff != u16::from(version) {
+            return None;
+        }
+        match value >> 8 {
+            Self::FIXED => Some(Layout::Fixed),
+            Self::PARSER => Some(Layout::Parser),
+            _ => None,
+        }
+    }
+
+    fn set(&self, id: u16, version: u8, layout: Layout) {
+        let tag = match layout {
+            Layout::Fixed => Self::FIXED,
+            Layout::Parser => Self::PARSER,
+        };
+        if let Some(slot) = self.slot(id) {
+            slot.store(tag << 8 | u16::from(version), Ordering::Relaxed);
+        }
+    }
+}
+
+// `user_data` relies on these: ferrisetw's `EventRecord` and windows-sys's
+// `EVENT_RECORD` must be the same size and alignment.
+const _: () = assert!(size_of::<EventRecord>() == size_of::<EVENT_RECORD>());
+const _: () = assert!(align_of::<EventRecord>() == align_of::<EVENT_RECORD>());
+
+/// The event's payload (`UserData`). Thin FFI wrapper: ferrisetw keeps its
+/// own accessor (`EventRecord::user_buffer`) crate-private.
+fn user_data(record: &EventRecord) -> &[u8] {
+    // SAFETY: ferrisetw declares `EventRecord` `#[repr(transparent)]` over the
+    // Win32 `EVENT_RECORD`, and windows-sys's `EVENT_RECORD` is the same
+    // `#[repr(C)]` struct (size and alignment asserted above), so the cast
+    // reads valid fields of the record ETW handed to the callback.
+    let raw = unsafe { &*(record as *const EventRecord).cast::<EVENT_RECORD>() };
+    if raw.UserData.is_null() || raw.UserDataLength == 0 {
+        return &[];
+    }
+    // SAFETY: ETW guarantees `UserData` points to `UserDataLength` readable
+    // bytes for the duration of the callback, which outlives the borrow of
+    // `record`. ferrisetw's own `user_buffer` builds the same slice.
+    unsafe {
+        std::slice::from_raw_parts(raw.UserData.cast::<u8>(), usize::from(raw.UserDataLength))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_cache_is_per_id_and_version() {
+        let cache = LayoutCache::default();
+        assert_eq!(cache.get(10, 0), None);
+        cache.set(10, 0, Layout::Fixed);
+        cache.set(59, 2, Layout::Parser);
+        assert_eq!(cache.get(10, 0), Some(Layout::Fixed));
+        assert_eq!(cache.get(59, 2), Some(Layout::Parser));
+        assert_eq!(cache.get(11, 0), None);
+        // A different version of a checked id is unchecked again.
+        assert_eq!(cache.get(10, 1), None);
+        // Ids without a byte count have no slot.
+        cache.set(12, 0, Layout::Fixed);
+        assert_eq!(cache.get(12, 0), None);
     }
 }

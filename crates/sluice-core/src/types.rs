@@ -47,3 +47,28 @@ pub struct LimitRule {
     pub down_bps: Option<u64>,
     pub blocked: bool,
 }
+
+/// An app as shown to the user: its identity plus a display name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppInfo {
+    pub app: AppId,
+    pub name: String,
+}
+
+impl AppInfo {
+    /// The kernel and other system PIDs that have no executable path.
+    pub fn system() -> Self {
+        Self {
+            app: AppId("system".to_owned()),
+            name: "System".to_owned(),
+        }
+    }
+
+    /// A process that exited or denied access before it could be resolved.
+    pub fn unknown() -> Self {
+        Self {
+            app: AppId("unknown".to_owned()),
+            name: "Unknown".to_owned(),
+        }
+    }
+}

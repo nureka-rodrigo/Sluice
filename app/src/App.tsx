@@ -34,7 +34,7 @@ export default function App() {
             <th>App</th>
             <th class="num">Download</th>
             <th class="num">Upload</th>
-            <th class="num">Today</th>
+            <th class="num">Total</th>
           </tr>
         </thead>
         <tbody>
@@ -44,7 +44,7 @@ export default function App() {
                 <td title={a.app}>{a.name}</td>
                 <td class="num down">{formatRate(a.rate.down_bps)}</td>
                 <td class="num up">{formatRate(a.rate.up_bps)}</td>
-                <td class="num">{formatBytes(a.today.down + a.today.up)}</td>
+                <td class="num">{formatBytes(a.total.down + a.total.up)}</td>
               </tr>
             )}
           </For>

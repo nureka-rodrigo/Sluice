@@ -43,6 +43,7 @@ sluice-capture-linux = { path = "crates/sluice-capture-linux" }
 # External (minimum versions; cargo picks the newest compatible release)
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+ferrisetw = "1.2"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -50,6 +51,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net", "io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+windows-sys = "0.61"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

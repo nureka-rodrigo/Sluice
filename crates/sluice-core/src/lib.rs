@@ -8,8 +8,8 @@ pub mod traits;
 pub mod types;
 
 pub use rate::{Counter, RateEngine};
-pub use traits::{Capture, Limiter, LimiterCaps};
-pub use types::{AppId, ByteDelta, Direction, LimitRule, Pid, Protocol, Rate};
+pub use traits::{AppResolver, Capture, Limiter, LimiterCaps};
+pub use types::{AppId, AppInfo, ByteDelta, Direction, LimitRule, Pid, Protocol, Rate};
 
 /// Errors shared by every backend.
 #[derive(Debug, thiserror::Error)]

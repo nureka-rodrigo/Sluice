@@ -14,7 +14,7 @@ export interface AppStat {
   name: string;
   pids: number[];
   rate: Rate;
-  today: Counter;
+  total: Counter;
 }
 
 export interface Snapshot {

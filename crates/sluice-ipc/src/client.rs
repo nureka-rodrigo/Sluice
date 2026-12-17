@@ -1,0 +1,451 @@
+//! The client side of the daemon protocol, shared by the CLI and the GUI.
+//!
+//! Connect, say hello, subscribe, then read [`Snapshot`]s with
+//! [`Subscription::next`]. A client never writes again after `Subscribe`:
+//! the daemon treats any further bytes on that connection as a protocol
+//! violation and drops it.
+
+use std::io;
+
+use tokio::io::{AsyncRead, AsyncWrite};
+
+use crate::transport::{self, ClientConnection};
+use crate::{read_frame, write_frame, Request, Response, Snapshot, PROTOCOL_VERSION};
+
+/// Why a client could not connect, subscribe or keep reading.
+#[derive(Debug, thiserror::Error)]
+pub enum ClientError {
+    #[error("Sluice service is not running (start sluiced as administrator)")]
+    NotRunning,
+    #[error(
+        "Sluice service is version {daemon_version}, this client is version {}; update both",
+        client_version()
+    )]
+    VersionMismatch {
+        daemon_version: String,
+        daemon_protocol: u32,
+    },
+    /// The daemon refused or sent something unexpected.
+    #[error("Sluice service rejected the request: {0}")]
+    Rejected(String),
+    #[error("lost the connection to the Sluice service")]
+    Disconnected,
+    /// The endpoint is not the daemon's: on Windows, a pipe not owned by
+    /// Administrators or SYSTEM, made by another program while `sluiced`
+    /// was down.
+    #[error("Another program is using Sluice's connection; restart sluiced as administrator")]
+    Untrusted,
+    #[error(transparent)]
+    Frame(crate::Error),
+}
+
+/// The version of this client (the crate version).
+pub fn client_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// A live stream of snapshots from the daemon.
+pub struct Subscription<S> {
+    stream: S,
+}
+
+/// Connect to the daemon's default endpoint and subscribe.
+pub async fn subscribe() -> Result<Subscription<ClientConnection>, ClientError> {
+    let stream = transport::connect().await.map_err(connect_error)?;
+    subscribe_over(verified(stream)?).await
+}
+
+/// Connect to the daemon at `endpoint` and subscribe.
+pub async fn subscribe_at(endpoint: &str) -> Result<Subscription<ClientConnection>, ClientError> {
+    let stream = transport::connect_at(endpoint)
+        .await
+        .map_err(connect_error)?;
+    subscribe_over(verified(stream)?).await
+}
+
+/// Refuse an endpoint that is not the daemon's before saying anything to
+/// it. A check that cannot be made counts as a failed one.
+fn verified(stream: ClientConnection) -> Result<ClientConnection, ClientError> {
+    trust_verdict(transport::server_is_trusted(&stream)).map(|()| stream)
+}
+
+/// The outcome of the owner check. A pipe that closes during the check is
+/// a lost connection; anything else short of a clear yes is untrusted.
+fn trust_verdict(check: io::Result<bool>) -> Result<(), ClientError> {
+    match check {
+        Ok(true) => Ok(()),
+        Err(e) if is_disconnect(&e) => Err(ClientError::Disconnected),
+        Ok(false) | Err(_) => Err(ClientError::Untrusted),
+    }
+}
+
+/// Say hello over `stream`, check the daemon's answer, then subscribe.
+///
+/// Skips the check of who owns the server, so it is for tests and
+/// in-memory streams only. Real clients use [`subscribe`] or
+/// [`subscribe_at`].
+pub async fn subscribe_over<S>(mut stream: S) -> Result<Subscription<S>, ClientError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let hello = Request::Hello {
+        protocol: PROTOCOL_VERSION,
+    };
+    write_frame(&mut stream, &hello)
+        .await
+        .map_err(frame_error)?;
+    match read_response(&mut stream).await? {
+        Response::Hello { .. } => {}
+        other => return Err(unexpected(other)),
+    }
+    write_frame(&mut stream, &Request::Subscribe)
+        .await
+        .map_err(frame_error)?;
+    Ok(Subscription { stream })
+}
+
+impl<S> Subscription<S>
+where
+    S: AsyncRead + Unpin,
+{
+    /// Wait for the next snapshot. Fails with
+    /// [`ClientError::Disconnected`] once the daemon goes away.
+    pub async fn next(&mut self) -> Result<Snapshot, ClientError> {
+        match read_response(&mut self.stream).await? {
+            Response::Snapshot { snapshot } => Ok(snapshot),
+            other => Err(unexpected(other)),
+        }
+    }
+}
+
+/// Read one response, mapping the daemon's refusals to errors.
+async fn read_response<R>(stream: &mut R) -> Result<Response, ClientError>
+where
+    R: AsyncRead + Unpin,
+{
+    match read_frame(stream).await.map_err(frame_error)? {
+        Response::Error { message } => Err(ClientError::Rejected(message)),
+        Response::VersionMismatch {
+            protocol,
+            daemon_version,
+        } => Err(ClientError::VersionMismatch {
+            daemon_version,
+            daemon_protocol: protocol,
+        }),
+        other => Ok(other),
+    }
+}
+
+fn unexpected(response: Response) -> ClientError {
+    ClientError::Rejected(format!(
+        "unexpected response from the service: {response:?}"
+    ))
+}
+
+fn connect_error(e: io::Error) -> ClientError {
+    if is_not_running(&e) {
+        ClientError::NotRunning
+    } else {
+        ClientError::Frame(e.into())
+    }
+}
+
+/// No daemon is listening: no endpoint, a refused connection, or (Windows)
+/// every pipe instance still busy after the transport's bounded retries.
+fn is_not_running(e: &io::Error) -> bool {
+    #[cfg(windows)]
+    if e.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_PIPE_BUSY as i32) {
+        return true;
+    }
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+    )
+}
+
+fn frame_error(e: crate::Error) -> ClientError {
+    match e {
+        crate::Error::Io(ref io) if is_disconnect(io) => ClientError::Disconnected,
+        other => ClientError::Frame(other),
+    }
+}
+
+/// The daemon closed the connection (EOF, or the OS reporting a dead peer).
+fn is_disconnect(e: &io::Error) -> bool {
+    // A pipe being closed (`ERROR_NO_DATA`) or already disconnected
+    // (`ERROR_PIPE_NOT_CONNECTED`) by the daemon.
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED};
+        if matches!(e.raw_os_error(), Some(c) if c == ERROR_NO_DATA as i32 || c == ERROR_PIPE_NOT_CONNECTED as i32)
+        {
+            return true;
+        }
+    }
+    matches!(
+        e.kind(),
+        io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::BrokenPipe
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{read_frame, write_frame, AppStat, Request, Response, PROTOCOL_VERSION};
+    use sluice_core::{AppId, Counter, Rate};
+    use tokio::io::{duplex, AsyncWriteExt};
+
+    fn snapshot() -> Snapshot {
+        Snapshot {
+            unix_ms: 42,
+            apps: vec![AppStat {
+                app: AppId("a.exe".into()),
+                name: "a".into(),
+                pids: vec![],
+                rate: Rate::default(),
+                total: Counter::default(),
+            }],
+        }
+    }
+
+    #[tokio::test]
+    async fn hello_and_subscribe_then_next() {
+        let (client, mut server) = duplex(4096);
+        let srv = tokio::spawn(async move {
+            let hello: Request = read_frame(&mut server).await.unwrap();
+            assert_eq!(
+                hello,
+                Request::Hello {
+                    protocol: PROTOCOL_VERSION
+                }
+            );
+            let reply = Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: "9.9.9".into(),
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+            let sub: Request = read_frame(&mut server).await.unwrap();
+            assert_eq!(sub, Request::Subscribe);
+            let snap = Response::Snapshot {
+                snapshot: snapshot(),
+            };
+            write_frame(&mut server, &snap).await.unwrap();
+            server
+        });
+
+        let mut sub = subscribe_over(client).await.unwrap();
+        assert_eq!(sub.next().await.unwrap(), snapshot());
+        drop(srv.await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn version_mismatch_maps() {
+        let (client, mut server) = duplex(4096);
+        tokio::spawn(async move {
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let reply = Response::VersionMismatch {
+                protocol: 7,
+                daemon_version: "7.0.0".into(),
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+        });
+
+        let err = subscribe_over(client).await.err().unwrap();
+        match &err {
+            ClientError::VersionMismatch {
+                daemon_version,
+                daemon_protocol,
+            } => {
+                assert_eq!(daemon_version, "7.0.0");
+                assert_eq!(*daemon_protocol, 7);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "Sluice service is version 7.0.0, this client is version {}; update both",
+                client_version()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn server_eof_is_disconnected() {
+        // Closed before replying to Hello.
+        let (client, server) = duplex(4096);
+        drop(server);
+        let err = subscribe_over(client).await.err().unwrap();
+        assert!(matches!(err, ClientError::Disconnected), "{err:?}");
+
+        // Closed after subscribing.
+        let (client, mut server) = duplex(4096);
+        tokio::spawn(async move {
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let reply = Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: "1.0.0".into(),
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+            let _: Request = read_frame(&mut server).await.unwrap();
+            server.shutdown().await.unwrap();
+        });
+        let mut sub = subscribe_over(client).await.unwrap();
+        let err = sub.next().await.unwrap_err();
+        assert!(matches!(err, ClientError::Disconnected), "{err:?}");
+    }
+
+    /// Writing to a pipe the daemon closed fails with these, not EOF.
+    #[cfg(windows)]
+    #[test]
+    fn closed_pipe_errors_are_disconnected() {
+        for code in [232, 233] {
+            let err = frame_error(crate::Error::Io(io::Error::from_raw_os_error(code)));
+            assert!(matches!(err, ClientError::Disconnected), "{code}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn owner_check_verdicts() {
+        assert!(trust_verdict(Ok(true)).is_ok());
+        assert!(matches!(
+            trust_verdict(Ok(false)),
+            Err(ClientError::Untrusted)
+        ));
+        // Fail closed on errors that are not a closed pipe.
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert!(matches!(
+            trust_verdict(Err(denied)),
+            Err(ClientError::Untrusted)
+        ));
+        let closed = [
+            io::Error::from(io::ErrorKind::BrokenPipe),
+            io::Error::from(io::ErrorKind::ConnectionReset),
+        ];
+        for err in closed {
+            let verdict = trust_verdict(Err(err));
+            assert!(
+                matches!(verdict, Err(ClientError::Disconnected)),
+                "{verdict:?}"
+            );
+        }
+    }
+
+    /// The pipe's own codes for a closed pipe count as a lost connection.
+    #[cfg(windows)]
+    #[test]
+    fn owner_check_on_a_closed_pipe_is_disconnected() {
+        for code in [109, 232, 233] {
+            let verdict = trust_verdict(Err(io::Error::from_raw_os_error(code)));
+            assert!(
+                matches!(verdict, Err(ClientError::Disconnected)),
+                "{code}: {verdict:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn rejected_maps() {
+        let (client, mut server) = duplex(4096);
+        tokio::spawn(async move {
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let reply = Response::Error {
+                message: "too many clients".into(),
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+        });
+
+        let err = subscribe_over(client).await.err().unwrap();
+        assert!(
+            matches!(&err, ClientError::Rejected(m) if m == "too many clients"),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn error_after_subscribe_is_rejected() {
+        let (client, mut server) = duplex(4096);
+        tokio::spawn(async move {
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let reply = Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: "1.0.0".into(),
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let err = Response::Error {
+                message: "bad".into(),
+            };
+            write_frame(&mut server, &err).await.unwrap();
+        });
+        let mut sub = subscribe_over(client).await.unwrap();
+        let err = sub.next().await.unwrap_err();
+        assert!(
+            matches!(&err, ClientError::Rejected(m) if m == "bad"),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn connect_to_missing_endpoint_is_not_running() {
+        let unique = format!(
+            "sluice-test-missing-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        #[cfg(windows)]
+        let endpoint = format!(r"\\.\pipe\{unique}");
+        #[cfg(unix)]
+        let endpoint = std::env::temp_dir()
+            .join(unique)
+            .to_string_lossy()
+            .into_owned();
+
+        let err = subscribe_at(&endpoint).await.err().unwrap();
+        assert!(matches!(err, ClientError::NotRunning), "{err:?}");
+    }
+
+    /// A pipe that an ordinary user made (a squatter, while `sluiced` is
+    /// down) is refused before anything is sent or read. An elevated run
+    /// (CI) skips the assertion: there the test's own pipe belongs to
+    /// Administrators and is trusted by design.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn pipe_owned_by_a_user_is_untrusted() {
+        use tokio::net::windows::named_pipe::ServerOptions;
+
+        let endpoint = format!(
+            r"\\.\pipe\sluice-test-squatter-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let _squatter = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&endpoint)
+            .unwrap();
+        if crate::transport::is_elevated().unwrap() {
+            eprintln!("skipped: an elevated test's pipe belongs to Administrators");
+            return;
+        }
+
+        let err = tokio::time::timeout(std::time::Duration::from_secs(5), subscribe_at(&endpoint))
+            .await
+            .expect("the client waited on the squatter instead of refusing it")
+            .err()
+            .unwrap();
+        assert!(matches!(err, ClientError::Untrusted), "{err:?}");
+        assert_eq!(
+            err.to_string(),
+            "Another program is using Sluice's connection; restart sluiced as administrator"
+        );
+    }
+}
