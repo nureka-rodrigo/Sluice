@@ -3,12 +3,14 @@
 //!
 //! This crate never touches OS APIs.
 
+pub mod net;
 pub mod rate;
 pub mod traits;
 pub mod types;
 
+pub use net::{canonical, is_local_network, FlowDelta, FlowKey, TableRow, TableState};
 pub use rate::{Counter, RateEngine};
-pub use traits::{AppResolver, Capture, Limiter, LimiterCaps};
+pub use traits::{AppResolver, Capture, ConnectionSource, Limiter, LimiterCaps};
 pub use types::{AppId, AppInfo, ByteDelta, Direction, LimitRule, Pid, Protocol, Rate};
 
 /// Errors shared by every backend.

@@ -1,3 +1,7 @@
+use std::collections::HashSet;
+use std::net::IpAddr;
+
+use crate::net::{FlowDelta, TableRow};
 use crate::types::{AppId, AppInfo, ByteDelta, LimitRule, Pid};
 use crate::Result;
 
@@ -29,4 +33,17 @@ pub trait Limiter: Send {
 pub trait AppResolver: Send {
     /// Never fails: a PID that cannot be resolved maps to [`AppInfo::unknown`].
     fn resolve(&mut self, pid: Pid) -> AppInfo;
+}
+
+/// Per-flow detail behind the Connections screen: flow byte deltas, the OS
+/// connection tables, and host names learned from DNS.
+pub trait ConnectionSource: Send {
+    /// Flow byte deltas since the last call; returns the number of flows the table could not hold.
+    fn drain_flows(&mut self, out: &mut Vec<FlowDelta>) -> Result<u32>;
+    /// Current TCP and UDP owner tables.
+    fn table(&mut self, out: &mut Vec<TableRow>) -> Result<()>;
+    /// Name an app looked up for `ip` (by `pid` first, then any app), if known.
+    fn host_name(&self, pid: Pid, ip: IpAddr) -> Option<String>;
+    /// Age out names; `live` are IPs with a live flow, whose names are kept. Default: nothing.
+    fn expire_names(&mut self, _live: &HashSet<IpAddr>) {}
 }
