@@ -8,6 +8,7 @@ import { AppsIcon, ErrorIcon, FavoriteIcon } from "./icons";
 import type { AppStat, DaemonStatus, Snapshot } from "./types";
 
 const SUPPORT_URL = "https://buymeacoffee.com/nureka.rodrigo";
+const PNG_DATA_URL = "data:image/png;base64,";
 const SPARK_W = 80;
 const SPARK_H = 20;
 
@@ -41,8 +42,9 @@ export default function App() {
     for (const a of apps) {
       if (requested.has(a.app)) continue;
       requested.add(a.app);
-      invoke<string>("app_icon", { path: a.app })
-        .then((url) => url, () => null)
+      invoke<unknown>("app_icon", { path: a.app })
+        // Only a PNG data URL may become an <img src>; anything else shows the generic icon.
+        .then((url) => (typeof url === "string" && url.startsWith(PNG_DATA_URL) ? url : null), () => null)
         .then((url) => setIcons((m) => new Map(m).set(a.app, url)));
     }
   }
@@ -57,8 +59,14 @@ export default function App() {
 
     let disposed = false;
     const pending: Promise<UnlistenFn>[] = [
-      listen<DaemonStatus>("daemon-status", (e) => applyStatus(e.payload)),
-      listen<Snapshot>("snapshot", (e) => accept(e.payload)),
+      listen<DaemonStatus>("daemon-status", (e) => {
+        if (disposed) return;
+        applyStatus(e.payload);
+      }),
+      listen<Snapshot>("snapshot", (e) => {
+        if (disposed) return;
+        accept(e.payload);
+      }),
     ];
     // Only use the polled status if no event has set one yet.
     invoke<DaemonStatus>("daemon_status").then(
@@ -97,7 +105,7 @@ export default function App() {
             demo data
           </span>
         </Show>
-        <div class="app-bar__totals" aria-label="Total speed">
+        <div class="app-bar__totals" role="group" aria-label="Total speed">
           <span class="down" title="Download">↓ {formatRate(total().down)}</span>
           <span class="up" title="Upload">↑ {formatRate(total().up)}</span>
         </div>
