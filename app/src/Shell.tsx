@@ -21,7 +21,7 @@ interface Props {
   onQuery: (query: string) => void;
   /** False in a plain browser, where the numbers are made up. */
   inTauri: boolean;
-  /** Daemon self-stats for the trust card; absent while not connected. */
+  /** Daemon self-stats for the trust card's last line; null while not connected. */
   daemon: DaemonStats | null;
   onSupport: (e: MouseEvent) => void;
   children: JSX.Element;
@@ -52,21 +52,21 @@ export default function Shell(props: Props) {
 
         <div class="drawer__spacer" />
 
-        <Show when={props.daemon}>
-          {(d) => (
-            <div class="trust">
-              <div class="trust__title">
-                <ShieldIcon size={16} />
-                Local only
-              </div>
-              <p class="trust__text">No telemetry, no account.</p>
+        <div class="trust">
+          <div class="trust__title">
+            <ShieldIcon size={16} />
+            Local only
+          </div>
+          <p class="trust__text">No telemetry, no account.</p>
+          <Show when={props.daemon}>
+            {(d) => (
               <div class="trust__stats">
                 <span>sluiced</span>
-                <span>{formatBytes(d().mem_bytes)} Â· {formatPct(d().cpu_pct)} CPU</span>
+                <span>{formatBytes(d().mem_bytes)} · {formatPct(d().cpu_pct)} CPU</span>
               </div>
-            </div>
-          )}
-        </Show>
+            )}
+          </Show>
+        </div>
 
         <a
           class="nav-item"
