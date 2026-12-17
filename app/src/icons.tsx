@@ -34,15 +34,8 @@ export const LogoIcon = icon(() => (
   </>
 ));
 
-/** The Live screen: a dashboard of tiles. */
-export const LiveIcon = icon(() => (
-  <>
-    <rect x="3" y="3" width="7" height="9" rx="1" />
-    <rect x="14" y="3" width="7" height="5" rx="1" />
-    <rect x="14" y="12" width="7" height="9" rx="1" />
-    <rect x="3" y="16" width="7" height="5" rx="1" />
-  </>
-));
+/** The Live screen: a pulse line, for traffic as it happens. */
+export const LiveIcon = icon(() => <path d="M2 12h4l3-8 6 16 3-8h4" />);
 
 /** The Apps screen, and a generic app when an executable has no icon of its own. */
 export const AppsIcon = icon(() => (

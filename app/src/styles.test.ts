@@ -168,7 +168,7 @@ test("drawer_collapsed_is_rail", () => {
     decls(styles, ".drawer--collapsed").some((r) => r.get("width") === "80px"),
     "a collapsed drawer is an 80px rail",
   );
-  for (const sel of [".drawer--collapsed .drawer__label", ".drawer--collapsed .brand__name"]) {
+  for (const sel of [".drawer--collapsed .drawer__label", ".drawer--collapsed .brand"]) {
     assert.ok(
       decls(styles, sel).some((r) => r.get("display") === "none"),
       `${sel} is hidden`,
@@ -203,5 +203,45 @@ test("drawer_width_animates_unless_motion_is_reduced", () => {
   assert.ok(
     decls(styles, ".drawer").some((r) => /width\s+var\(--md-sys-motion-duration-short4\)\s+var\(--md-sys-motion-easing-standard\)/.test(r.get("transition") ?? "")),
     ".drawer width transitions over 200ms with standard easing",
+  );
+});
+
+test("chart_lines_are_solid", () => {
+  const chart = read("./ActivityChart.tsx");
+  assert.ok(!/dash\s*:/.test(chart), "no chart series is dashed");
+  for (const sel of [".legend__down", ".legend__up"]) {
+    const r = decls(styles, sel);
+    assert.ok(r.length > 0, `${sel} exists`);
+    assert.ok(r.every((d) => !/dashed/.test(d.get("border-top") ?? "")), `${sel} is a solid swatch`);
+    assert.ok(r.some((d) => d.get("height") === "2px"), `${sel} is a 2px line swatch`);
+  }
+});
+
+test("top_apps_keeps_its_height", () => {
+  const live = read("./views/Live.tsx");
+  assert.ok(/top-apps__pad/.test(live), "Top apps pads to a fixed number of rows");
+  assert.ok(
+    decls(styles, ".top-apps__overlay").some((r) => r.get("position") === "absolute"),
+    "the empty message overlays the padded rows",
+  );
+});
+
+test("number_columns_have_fixed_widths", () => {
+  for (const [table, view] of [[".top-apps", "./views/Live.tsx"], [".apps", "./views/Apps.tsx"]] as const) {
+    assert.ok(
+      decls(styles, table).some((r) => r.get("table-layout") === "fixed"),
+      `${table} uses a fixed table layout`,
+    );
+    assert.ok(/<col class="col-num"/.test(read(view)), `${view} declares its number columns`);
+  }
+  const col = decls(styles, "col.col-num");
+  assert.ok(col.some((r) => r.get("font-family") === "var(--md-ref-typeface-mono)"), "col-num measures in the mono font");
+  assert.ok(col.some((r) => /9ch/.test(r.get("width") ?? "")), "col-num fits a 9-character rate such as 99.9 Mbps");
+});
+
+test("apps_numbers_align_right", () => {
+  assert.ok(
+    decls(styles, ".apps td.num").some((r) => r.get("text-align") === "right"),
+    ".apps td.num beats `.apps td { text-align: left }`",
   );
 });

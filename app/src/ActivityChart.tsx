@@ -87,7 +87,7 @@ export default function ActivityChart(props: { series: Series }) {
         series: [
           {},
           { label: "Download", stroke: down, width: 2, fill: withAlpha(down, 0.2), points: { show: false } },
-          { label: "Upload", stroke: up, width: 2, dash: [6, 4], points: { show: false } },
+          { label: "Upload", stroke: up, width: 2, points: { show: false } },
         ],
       },
       data(),
