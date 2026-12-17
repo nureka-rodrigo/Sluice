@@ -284,6 +284,43 @@ The GUI follows Google's Material Design 3 (Material You) guidelines: <https://m
 - **Density:** dense but calm. Tables use M3 compact density; numbers are monospace and right-aligned.
 - **Accessibility:** WCAG 2.1 AA contrast, full keyboard navigation, readable at 125–150% scaling.
 
+### 8.4 Traffic analytics (target for the finished app)
+
+*(User decision, 2026-12-17.)* The finished app offers **at least** what GlassWire's Traffic Monitor tab does. It is the bar to meet, not a design to copy: Sluice keeps its own look (§8.3) and its own rules (§5). It is a target, not the next build; each part lands with the phase that brings its data.
+
+What it covers:
+
+- **A large traffic graph.**
+  - Download and upload over time.
+  - A range picker, from 5 minutes up to the longest range History keeps.
+  - A time scrubber under it: a strip showing the whole range, with handles to pick the window.
+  - Totals for the selected window: download, upload and both together.
+- **Filters.**
+  - Narrow the graph and every list to one or more apps, hosts or traffic types.
+  - Clear them in one step.
+- **Usage lists for the selected window, side by side:**
+  - **Apps:** bytes per app.
+  - **Hosts:** bytes per remote host (name when known, else the IP), with the app that talked to it.
+  - **Traffic type:** bytes per protocol or service (HTTPS, DNS, mDNS, SSDP and so on), from protocol and port.
+  - Every row has a bar scaled to the largest row and shows its share of download and upload.
+- **WAN and LAN split:** bytes to the internet and bytes to the local network, shown separately.
+- **Countries (optional):** a map or list of traffic by country. It needs the opt-in, offline GeoIP database (rule 3) and stays off without it.
+
+What it needs underneath:
+
+| Part | Needs | Phase |
+|---|---|---|
+| Graph and range picker | Stored per-minute totals | History (3) |
+| Time scrubber | Stored totals for the whole range | History (3) |
+| Apps list for a window | Per-app rollups (already planned, §10) | History (3) |
+| Hosts list | Remote address per packet from ETW (already parsed, not yet kept), host names from Windows DNS events or reverse DNS, and per-host rollups | Connections (2), then History (3) |
+| Traffic type list | Protocol and port per flow, mapped to a service name | Connections (2), then History (3) |
+| WAN/LAN split | Classify the remote address (private, link-local, multicast and loopback ranges count as LAN) | Connections (2) |
+| Filters | The same rollups, keyed by app, host and type | History (3) |
+| Countries | Opt-in GeoIP | After History |
+
+Storage note: per-host and per-type rollups multiply rows, so §10's schema needs rollups keyed by app, host and type, and the retention settings must cover them. The daemon's footprint budget (§4) still holds.
+
 ## 9. Installation and administrator permission
 
 Principle: **ask for elevation once, in the setup wizard, explain why, and never at every launch.** The installer sets up the privileged service; the GUI always runs as a normal user.
@@ -327,9 +364,10 @@ Estimates assume part-time work.
 | Phase | Deliverable | Exit criteria | Status |
 |---|---|---|---|
 | 0. Spike | ETW capture on Windows | Per-process numbers match OS counters | Folded into phase 1 |
-| 1. Live monitor | `sluiced` with ETW capture, IPC, `sluice top` | Per-app rates within 10% of Task Manager; daemon within the footprint budget | In progress (PR 1) |
-| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Live table next (PR 2) |
+| 1. Live monitor | `sluiced` with ETW capture, IPC, `sluice top` | Per-app rates within 10% of Task Manager; daemon within the footprint budget | Done |
+| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Live table and dashboard shell done; Connections next |
 | 3. History | SQLite rollups, History screen, export | Data survives restart; retention works | |
+| Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; placement relative to the MVP to be decided |
 | 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | |
 | 5. Alerts | New-app prompts, spike alerts | Alerts fire reliably | |
 | 6. Installer and release | Setup wizard with one admin prompt, portable first-run setup, release pipeline, signing, checksums, docs | A tagged release has every installer; clean install, repair and uninstall work; the GUI never needs elevation after setup | |
