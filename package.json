@@ -1,0 +1,14 @@
+{
+  "name": "sluice",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "packageManager": "pnpm@10.32.1",
+  "scripts": {
+    "prepare": "husky",
+    "app:dev": "pnpm --filter sluice-app tauri dev",
+    "app:build": "pnpm --filter sluice-app build"
+  },
+  "devDependencies": {
+    "husky": "^9.1.0"
+  }
+}

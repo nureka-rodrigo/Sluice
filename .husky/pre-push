@@ -1,0 +1,4 @@
+# Same gates as CI, so a push does not come back red.
+cargo clippy --workspace --all-targets -- -D warnings || exit 1
+cargo test --workspace --quiet || exit 1
+pnpm --filter sluice-app build || exit 1
