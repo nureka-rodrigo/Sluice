@@ -471,6 +471,12 @@ After PR 1 is squash-merged, run `git rebase --onto origin/main feat/live-per-ap
 - Produces:
   - `pub fn is_allowed_path(path: &str) -> bool`: an absolute drive path (`X:\`) ending in `.exe` (case-insensitive). Everything else is refused, including `system`, `unknown`, UNC paths and relative paths.
   - `pub fn encode_png_data_url(width: u32, height: u32, bgra: &[u8]) -> Result<String, String>`: BGRA → RGBA. If every alpha byte is 0, set alpha to 255. PNG-encode it and return `data:image/png;base64,...`.
+  - `pub const SUPPORT_URL: &str = "https://buymeacoffee.com/nureka.rodrigo";`
+  - `#[tauri::command] pub fn open_support_page() -> Result<(), String>`:
+    - Opens `SUPPORT_URL` in the default browser via `ShellExecuteW` with `"open"`.
+    - The webview never passes a URL, so it cannot open arbitrary links.
+    - It lives in `icons.rs` because it shares the `Win32_UI_Shell` FFI; a small `shell.rs` is fine instead.
+    - The user asked for this link on 2026-12-17.
   - `#[tauri::command] pub fn app_icon(path: String, cache: State<IconCache>) -> Result<String, String>`: checks `is_allowed_path`, then the cache (`Mutex<HashMap<String, Option<String>>>`), then extracts the icon (Windows: `SHGetFileInfoW` with `SHGFI_ICON | SHGFI_LARGEICON`, `GetIconInfo`, `GetDIBits` at 32 bpp top-down). It frees the icon and bitmaps on every path and caches failures as `None`.
 
 - [ ] **Step 1: Write failing tests**
@@ -518,6 +524,9 @@ After PR 1 is squash-merged, run `git rebase --onto origin/main feat/live-per-ap
   - A row with `up_bps + down_bps === 0` gets the class `idle` (`opacity: .45`).
   - Icons: call `invoke("app_icon", { path: a.app })` once per app id, cached in a signal map. If it fails, show a generic inline SVG icon.
   - Unlisten everything in `onCleanup`.
+  - Header: a small "Support Sluice" link (a heart or coffee glyph plus text, muted until hovered).
+    - In Tauri, clicking it calls `invoke("open_support_page")`.
+    - In a plain browser it is a normal `<a href={SUPPORT_URL} target="_blank" rel="noopener">`.
 - [ ] **Step 4:** Run `pnpm --filter sluice-app test` and `pnpm --filter sluice-app build`. Expected: PASS.
   - Manual: run `pnpm --filter sluice-app tauri dev` with no daemon; the banner shows.
   - The user's hand-off: with `sluiced` running as admin, rows, icons and sparklines are live.
