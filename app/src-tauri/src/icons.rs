@@ -206,8 +206,20 @@ fn open_url(_url: &str) -> Result<(), String> {
     Err("opening links is only supported on Windows".into())
 }
 
+/// Serialises shell icon extraction. `SHGetFileInfoW` and the GDI calls
+/// after it fail intermittently when two threads extract at once (seen with
+/// parallel tests next to the worker), so every caller takes this lock.
+#[cfg(windows)]
+static EXTRACT: Mutex<()> = Mutex::new(());
+
 #[cfg(windows)]
 fn icon_for(path: &str) -> Option<String> {
+    let _one_at_a_time = EXTRACT.lock().unwrap_or_else(|e| e.into_inner());
+    extract(path)
+}
+
+#[cfg(windows)]
+fn extract(path: &str) -> Option<String> {
     use win::{Bitmap, Dc, Icon};
     use windows_sys::Win32::Graphics::Gdi::{
         GetDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
