@@ -8,8 +8,8 @@
  * --sluice-down (blue) and --sluice-up (orange) are extra roles for traffic
  * direction. They are a colour-blind-safe pair and reach at least 4.5:1 on
  * surface and surface-container in both schemes:
- *   dark:  down #7DB5FF 8.11:1, up #FFB46B 9.80:1 on surface #1B1B1F
- *   light: down #1B5FB0 6.18:1, up #9A4A00 6.10:1 on surface #FEFBFF
+ *   dark:  down #7DB5FF 8.76:1, up #FFB46B 10.59:1 on surface #131316
+ *   light: down #1B5FB0 6.03:1, up #9A4A00 5.95:1 on surface #FBF8FD
  */
 
 /* Fonts are self-hosted (latin subset); never load them from a CDN. */
@@ -47,7 +47,7 @@
   --md-sys-color-on-error: #690005;
   --md-sys-color-error-container: #93000a;
   --md-sys-color-on-error-container: #ffb4ab;
-  --md-sys-color-surface: #1b1b1f;
+  --md-sys-color-surface: #131316;
   --md-sys-color-on-surface: #e4e2e6;
   --md-sys-color-on-surface-variant: #c5c6d0;
   --md-sys-color-surface-container-lowest: #0d0e11;
@@ -139,7 +139,7 @@
     --md-sys-color-on-error: #ffffff;
     --md-sys-color-error-container: #ffdad6;
     --md-sys-color-on-error-container: #410002;
-    --md-sys-color-surface: #fefbff;
+    --md-sys-color-surface: #fbf8fd;
     --md-sys-color-on-surface: #1b1b1f;
     --md-sys-color-on-surface-variant: #45464f;
     --md-sys-color-surface-container-lowest: #ffffff;
