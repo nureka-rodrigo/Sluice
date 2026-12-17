@@ -27,6 +27,7 @@ Turn the bare live table into the first version of the real Sluice app: the dash
 - **Daemon:** each snapshot gains:
   - `peak_today`: the highest total download rate and the highest total upload rate since local midnight, each with the `unix_ms` it happened.
   - `daemon`: sluiced's own memory (working set, bytes) and CPU (percent of the whole machine over the last tick).
+  - `session_total`: bytes down and up across all apps since sluiced started. The "Since sluiced started" card cannot be summed from `apps`, because idle apps leave the snapshot after 10 s.
 
   `PROTOCOL_VERSION` goes to 2, so a mismatched app and daemon show the existing version banner.
 - **Docs:** restore the two PR #10 commits that missed the merge: the icon decision, and the refined mockup image.
