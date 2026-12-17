@@ -3,18 +3,26 @@
 
 use std::io;
 
-/// One client connection, on either side.
+/// The daemon's end of one client connection.
 #[cfg(windows)]
 pub type Connection = interprocess::os::windows::named_pipe::tokio::DuplexPipeStream<
     interprocess::os::windows::named_pipe::pipe_mode::Bytes,
 >;
 
-/// One client connection, on either side.
+/// A client's end of its connection to the daemon.
+#[cfg(windows)]
+pub type ClientConnection = tokio::net::windows::named_pipe::NamedPipeClient;
+
+/// The daemon's end of one client connection.
 #[cfg(unix)]
 pub type Connection = tokio::net::UnixStream;
 
+/// A client's end of its connection to the daemon.
+#[cfg(unix)]
+pub type ClientConnection = tokio::net::UnixStream;
+
 /// Connect to the daemon's default endpoint.
-pub async fn connect() -> io::Result<Connection> {
+pub async fn connect() -> io::Result<ClientConnection> {
     connect_at(default_endpoint()).await
 }
 
@@ -38,6 +46,9 @@ pub use unix::{connect_at, Listener};
 mod windows {
     use std::ffi::OsStr;
     use std::io;
+    use std::os::windows::io::{FromRawHandle, IntoRawHandle, OwnedHandle};
+    use std::ptr;
+    use std::time::Duration;
 
     use interprocess::os::windows::named_pipe::pipe_mode::Bytes;
     use interprocess::os::windows::named_pipe::tokio::PipeListener;
@@ -45,12 +56,25 @@ mod windows {
     use interprocess::os::windows::security_descriptor::SecurityDescriptor;
     use interprocess::os::windows::ToWtf16;
 
-    use super::Connection;
+    use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_WRITE_DATA, OPEN_EXISTING,
+        SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+    };
+
+    use super::{ClientConnection, Connection};
 
     /// Protected DACL: deny network logons; full access for SYSTEM and
-    /// Administrators; read/write for authenticated users (the unelevated
-    /// GUI and CLI). Nobody else can open the pipe.
-    const PIPE_SDDL: &str = "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)";
+    /// Administrators (so the elevated daemon can create its instances);
+    /// for authenticated users (the unelevated GUI and CLI) only
+    /// `FILE_GENERIC_READ | FILE_WRITE_DATA` (0x12008B).
+    ///
+    /// Not `GRGW`: `GENERIC_WRITE` maps to `FILE_GENERIC_WRITE`, which
+    /// includes `FILE_APPEND_DATA`, and on a pipe that bit is
+    /// `FILE_CREATE_PIPE_INSTANCE`. With it any user could add rogue server
+    /// instances of the pipe, serve forged data to other users' clients and
+    /// starve the daemon of instances.
+    const PIPE_SDDL: &str = "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008B;;;AU)";
 
     /// The daemon's side of the pipe.
     pub struct Listener {
@@ -86,10 +110,62 @@ mod windows {
         }
     }
 
+    /// While every instance is busy, retry this often...
+    const BUSY_RETRY: Duration = Duration::from_millis(20);
+    /// ...this many times, before giving up.
+    const BUSY_ATTEMPTS: u32 = 50;
+
     /// Connect to the pipe at `endpoint`.
-    pub async fn connect_at(endpoint: &str) -> io::Result<Connection> {
+    ///
+    /// Fails with [`io::ErrorKind::NotFound`] if no daemon is listening.
+    pub async fn connect_at(endpoint: &str) -> io::Result<ClientConnection> {
         let path = OsStr::new(endpoint).to_wtf_16().map_err(invalid_input)?;
-        Connection::connect_by_path(&*path).await
+        let mut attempt = 1;
+        let handle = loop {
+            match open_pipe(path.as_slice_with_nul()) {
+                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
+                    if attempt == BUSY_ATTEMPTS {
+                        return Err(e);
+                    }
+                    attempt += 1;
+                    tokio::time::sleep(BUSY_RETRY).await;
+                }
+                other => break other?,
+            }
+        };
+        // SAFETY: `handle` is a pipe client handle opened with
+        // `FILE_FLAG_OVERLAPPED`, as tokio requires, and tokio takes sole
+        // ownership of it (closing it even if registration fails).
+        unsafe { ClientConnection::from_raw_handle(handle.into_raw_handle()) }
+    }
+
+    /// Thin wrapper over `CreateFileW` for a pipe client.
+    ///
+    /// Asks only for the rights the DACL grants users: read, and write data
+    /// (not `GENERIC_WRITE`, which the DACL denies). Connects at
+    /// identification level, so a rogue server cannot impersonate the
+    /// client. Errors come from `GetLastError`, so a missing pipe is
+    /// [`io::ErrorKind::NotFound`].
+    fn open_pipe(path: &[u16]) -> io::Result<OwnedHandle> {
+        debug_assert_eq!(path.last(), Some(&0), "path must be NUL-terminated");
+        // SAFETY: `path` is a NUL-terminated UTF-16 string that outlives the
+        // call; the security attributes and template handle may be null.
+        let handle = unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                FILE_GENERIC_READ | FILE_WRITE_DATA,
+                0,
+                ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                ptr::null_mut(),
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `handle` is valid and nothing else owns it.
+        Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
     }
 
     fn invalid_input(e: impl std::error::Error + Send + Sync + 'static) -> io::Error {
@@ -104,7 +180,7 @@ mod unix {
 
     use tokio::net::UnixListener;
 
-    use super::Connection;
+    use super::{ClientConnection, Connection};
 
     /// The daemon's side of the socket.
     pub struct Listener {
@@ -144,7 +220,7 @@ mod unix {
     }
 
     /// Connect to the socket at `endpoint`.
-    pub async fn connect_at(endpoint: &str) -> io::Result<Connection> {
-        Connection::connect(endpoint).await
+    pub async fn connect_at(endpoint: &str) -> io::Result<ClientConnection> {
+        ClientConnection::connect(endpoint).await
     }
 }
