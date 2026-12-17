@@ -19,8 +19,9 @@ function storage(): Storage | undefined {
 }
 
 function show(t: Theme) {
-  setTheme(t);
+  // Set the attribute first: effects that follow the signal (the chart) read computed colours.
   applyTheme(t);
+  setTheme(t);
 }
 
 /**

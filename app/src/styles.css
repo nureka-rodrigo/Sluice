@@ -370,12 +370,242 @@ body {
   white-space: normal;
 }
 
-.live-placeholder {
+/* Live screen. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+}
+
+.live-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 16px;
+}
+
+.stat {
   display: flex;
-  gap: 20px;
-  padding: 16px 24px;
-  font-family: var(--md-ref-typeface-mono);
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: var(--md-sys-shape-corner-large);
+}
+.stat__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-sys-typescale-title-small-font);
+  font-size: var(--md-sys-typescale-title-small-size);
+  line-height: var(--md-sys-typescale-title-small-line-height);
+  font-weight: var(--md-sys-typescale-title-small-weight);
+}
+.stat__value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.stat__num {
+  font-size: 36px;
+  line-height: 44px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
+}
+.stat__unit { color: var(--md-sys-color-on-surface-variant); }
+.stat__note {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tonal icon chip on a stat card. */
+.chip-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-primary);
+}
+.chip-icon--down { color: var(--sluice-down); }
+.chip-icon--up { color: var(--sluice-up); }
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 20px 24px;
+  border-radius: var(--md-sys-shape-corner-large);
+}
+.chart-card { min-height: 240px; }
+.panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.panel__title {
+  flex: 1;
+  margin: 0;
+  font-family: var(--md-sys-typescale-title-large-font);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.panel__empty {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.legend__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend__down {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--sluice-down);
+}
+.legend__up {
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed var(--sluice-up);
+}
+
+/* The activity chart fills its parent; uPlot is laid over it so the canvas
+   never sets the parent's size. */
+.chart {
+  position: relative;
+  flex: 1;
+  min-height: 200px;
+  min-width: 0;
+}
+.chart__plot {
+  position: absolute;
+  inset: 0;
+}
+
+.icon-btn--small {
+  width: 40px;
+  height: 40px;
+}
+
+/* M3 text button. */
+.text-btn {
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  cursor: pointer;
+  font-family: var(--md-sys-typescale-label-large-font);
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  transition: background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+.text-btn:hover {
+  background: color-mix(in srgb, var(--md-sys-color-primary) var(--md-sys-state-hover-state-layer-opacity), transparent);
+}
+.text-btn:active {
+  background: color-mix(in srgb, var(--md-sys-color-primary) var(--md-sys-state-pressed-state-layer-opacity), transparent);
+}
+
+.top-apps {
+  width: 100%;
+  border-collapse: collapse;
+}
+.top-apps th {
+  padding: 8px 0 8px 12px;
+  text-align: left;
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-sys-typescale-label-medium-font);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+  font-weight: var(--md-sys-typescale-label-medium-weight);
+  letter-spacing: var(--md-sys-typescale-label-medium-tracking);
+}
+.top-apps th:first-child,
+.top-apps td:first-child { padding-left: 0; }
+.top-apps td {
+  padding: 8px 0 8px 12px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.top-apps .num { text-align: right; }
+.top-apps th.num { font-family: var(--md-sys-typescale-label-medium-font); }
+.top-apps td:first-child { width: 100%; max-width: 0; }
+.top-apps__app {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.top-apps__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 600;
+}
+.avatar img { display: block; }
+
+/* The expanded chart: a modal dialog. It has no padding of its own, so a
+   click on the dialog element itself is a click on the backdrop. */
+.chart-dialog {
+  width: 90vw;
+  height: 85vh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-extra-large);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+}
+.chart-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.chart-dialog::backdrop {
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
+}
+.chart-dialog__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 24px 28px 28px;
 }
 
 /* Below 900px the drawer shrinks to an icon rail. The nav items keep their

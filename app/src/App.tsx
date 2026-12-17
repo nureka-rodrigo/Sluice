@@ -114,7 +114,16 @@ export default function App() {
         </Match>
       </Switch>
 
-      <Show when={view() === "apps"} fallback={<Live snap={state().snap} />}>
+      <Show when={view() === "apps"} fallback={
+          <Live
+            snap={state().snap}
+            series={state().series}
+            query={query()}
+            connected={connected()}
+            icons={icons()}
+            onSeeAll={() => setView("apps")}
+          />
+        }>
         <Apps
           apps={visibleApps()}
           query={query()}

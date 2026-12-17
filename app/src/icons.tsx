@@ -90,3 +90,30 @@ export const WarningIcon = icon(() => (
     <path d="M12 10v5M12 18h.01" />
   </>
 ));
+
+/** An arrow down: download. */
+export const DownIcon = icon(() => <path d="M12 4v14M6 12l6 6 6-6" />);
+
+/** An arrow up: upload. */
+export const UpIcon = icon(() => <path d="M12 20V6M6 12l6-6 6 6" />);
+
+/** A screen: the apps online. */
+export const AppsOnlineIcon = icon(() => (
+  <>
+    <rect x="3" y="4" width="18" height="13" rx="2" />
+    <path d="M8 21h8M12 17v4" />
+  </>
+));
+
+/** A stack of disks: data moved. */
+export const DataIcon = icon(() => (
+  <>
+    <ellipse cx="12" cy="5" rx="8" ry="3" />
+    <path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+  </>
+));
+
+/** Corners pointing outward: open the chart large. */
+export const ExpandIcon = icon(() => <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />);
+
+export const CloseIcon = icon(() => <path d="M6 6l12 12M18 6L6 18" />);

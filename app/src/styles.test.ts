@@ -152,3 +152,13 @@ test("light_block_sets_color_scheme", () => {
   assert.equal(lightBlock().get("color-scheme"), "light");
   assert.equal(decls(theme, ":root")[0].get("color-scheme"), "dark");
 });
+
+test("chart_dialog_is_large", () => {
+  const dialog = decls(styles, ".chart-dialog");
+  assert.ok(dialog.some((r) => r.get("width") === "90vw"), ".chart-dialog is 90vw wide");
+  assert.ok(dialog.some((r) => r.get("height") === "85vh"), ".chart-dialog is 85vh tall");
+  assert.ok(
+    decls(styles, ".chart-dialog::backdrop").some((r) => r.has("background")),
+    ".chart-dialog::backdrop has a scrim background",
+  );
+});
