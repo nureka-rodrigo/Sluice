@@ -106,6 +106,8 @@ pub trait ConnectionSource: Send {
     fn table(&mut self, out: &mut Vec<TableRow>) -> Result<()>;
     /// Name an app looked up for `ip` (by `pid` first, then any app), if known.
     fn host_name(&self, pid: Pid, ip: IpAddr) -> Option<String>;
+    /// Age out names; `live` are IPs with a live flow, whose names are kept. Default: nothing.
+    fn expire_names(&mut self, _live: &HashSet<IpAddr>) {}
 }
 ```
 
@@ -149,7 +151,8 @@ pub trait ConnectionSource: Send {
 - [ ] **Step 3: Implement.**
   - `FlowTable` is a `Mutex` over a `HashMap` created `with_capacity(FLOW_CAPACITY)`. A new key is inserted only while `len < FLOW_CAPACITY`, so it never reallocates; drain keeps the capacity.
   - Hook it into `Shared::on_event` beside the existing accumulator. The per-app accumulator is unchanged. Keys use `canonical` addresses.
-  - `EtwCapture` implements `ConnectionSource::drain_flows`. The `table` and `host_name` methods are filled by Tasks 4 and 5.
+  - Add `EtwCapture::connection_source(&self) -> EtwConnections`. `EtwConnections` holds a clone of the `Arc<Shared>` and implements `ConnectionSource`, so the daemon owns the capture and the connection source separately. Once the `EtwCapture` is dropped, the ETW session stops and the handle sees no new data.
+  - This task implements `drain_flows`. `table` returns `Ok(())` and `host_name` returns `None` until Tasks 4 and 5 fill them in.
 - [ ] **Step 4:** Run the gate. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(capture-win): per-flow byte counts with remote ports`.
 
@@ -203,7 +206,7 @@ pub trait ConnectionSource: Send {
 - [ ] **Step 3: Implement.**
   - Add the `Microsoft-Windows-DNS-Client` provider (GUID `1C95126E-7EEA-49A9-A3FE-A378B03DDB4D`) to the same `UserTrace`. Handle the query-completed event (id **3008**; read `QueryName`, `QueryStatus`, `QueryResults` with the schema parser) only when `QueryStatus == 0`. The PID comes from the event header.
   - The cache is behind a `Mutex` in `Shared`. Allocation is fine here: DNS events are rare.
-  - `EtwCapture::host_name` reads it. `EtwCapture` gets `fn expire_names(&self, live: &HashSet<IpAddr>)` for the daemon to call each tick.
+  - `EtwConnections::host_name` reads it, and `EtwConnections::expire_names` ages it.
   - If the provider can't be enabled, log once and carry on without names.
 - [ ] **Step 4:** Run the gate. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(capture-win): host names from Windows DNS events`.
@@ -248,9 +251,9 @@ pub const CLOSED_KEEP: Duration = Duration::from_secs(10);
 - [ ] **Step 3: Implement.**
   - Rows sort busiest first (down + up), tie-broken by `first_seen` (older first).
   - Wire it into `main.rs`:
-    - `platform()` also returns a `Box<dyn ConnectionSource>`. On Windows it shares the `EtwCapture`: make `EtwCapture` cloneable through `Arc` or have it implement both traits.
+    - `platform()` also returns a `Box<dyn ConnectionSource>`. On Windows that is `capture.connection_source()` (Task 3); on Linux it is `EmptyConnections`.
     - Each tick: `drain_flows`, `table`, then `tracker.tick`. Set `snapshot.connections = counts`, and publish the frame on a new `watch::Sender<ConnectionsFrame>`.
-    - On Windows, call `expire_names(tracker.live_ips())` each tick.
+    - Call `source.expire_names(&tracker.live_ips())` each tick.
     - If the table read fails, log once per minute and use an empty table.
   - Measure:
     - log the time the tick takes (debug) and check it is well under 1 ms idle;
@@ -303,7 +306,7 @@ pub const CLOSED_KEEP: Duration = Duration::from_secs(10);
 
 **Files:**
 - Create: `app/src/connections.ts` (pure), `app/src/connections.test.ts`, `app/src/views/Connections.tsx`
-- Modify: `app/src/types.ts`, `app/src/store.ts` (`View` gains `"connections"`), `app/src/Shell.tsx` (nav item, title "Connections"), `app/src/icons.tsx` (`ConnectionsIcon`: two nodes joined by a link, same 24px / 2px round-stroke style), `app/src/App.tsx` (start the stream on entering the view, stop on leaving; request icons for unseen apps from frames), `app/src/demo.ts` (demo frames), `app/src/styles.css`, `app/src/styles.test.ts`
+- Modify: `app/src/types.ts` (add `Connection`, `ConnectionsFrame`, `ConnState`, `ConnectionCounts`, and `Snapshot.connections`, mirroring the Rust JSON), `app/src/store.ts` (`View` gains `"connections"`), `app/src/Shell.tsx` (nav item, title "Connections"), `app/src/icons.tsx` (`ConnectionsIcon`: two nodes joined by a link, same 24px / 2px round-stroke style), `app/src/App.tsx` (start the stream on entering the view, stop on leaving; request icons for unseen apps from frames), `app/src/demo.ts` (demo frames), `app/src/styles.css`, `app/src/styles.test.ts`
 
 **Interfaces — Produces** (`connections.ts`):
 ```ts
