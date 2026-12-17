@@ -1,0 +1,5 @@
+# Fast checks on every commit. Full lint and tests run on push and in CI.
+cargo fmt --all -- --check || {
+  echo "Formatting differs. Run: cargo fmt --all" >&2
+  exit 1
+}

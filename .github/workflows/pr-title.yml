@@ -1,0 +1,36 @@
+name: PR title
+
+# PRs are squash-merged, so the PR title becomes the commit on main that
+# release-please reads. It must be a Conventional Commit.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional:
+    name: Conventional Commit title
+    runs-on: ubuntu-latest
+    steps:
+      # No checkout: this job only reads the PR title from the event, so a
+      # read-only token (as on fork PRs) is enough.
+      - uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            build
+            chore
+            ci
+            docs
+            feat
+            fix
+            perf
+            refactor
+            revert
+            style
+            test
+          requireScope: false
+          subjectPattern: ^.{1,100}$

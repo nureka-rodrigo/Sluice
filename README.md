@@ -1,5 +1,9 @@
 # Sluice
 
+[![CI](https://github.com/nureka-rodrigo/Sluice/actions/workflows/ci.yml/badge.svg)](https://github.com/nureka-rodrigo/Sluice/actions/workflows/ci.yml)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
+[![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196.svg)](https://www.conventionalcommits.org)
+
 **See which app is using your connection, and cap it.** A light, local, open-source per-app network monitor and bandwidth limiter for Windows, built in Rust.
 
 > Status: early development (pre-alpha). Nothing to download yet.
@@ -42,11 +46,12 @@ Get-FileHash .\sluice_<version>_x64-setup.exe -Algorithm SHA256
 Requirements: Windows 10/11, [rustup](https://rustup.rs) (stable, MSVC), Visual Studio Build Tools with the "Desktop development with C++" workload, Node.js 22+ and pnpm 10.
 
 ```powershell
-git clone https://github.com/nureka-rodrigo/sluice
-cd sluice
-cargo build                 # daemon, CLI, libraries
+git clone https://github.com/nureka-rodrigo/Sluice
+cd Sluice
+pnpm install    # front-end packages and git hooks
+cargo build     # daemon, CLI, libraries
 cargo test
-cd app; pnpm install; pnpm tauri dev   # GUI
+pnpm app:dev    # GUI
 ```
 
 ## Layout
@@ -63,6 +68,10 @@ crates/sluice-cli           sluice, scriptable CLI with JSON output
 app/                        Tauri 2 + SolidJS desktop app
 docs/                       plan and design docs
 ```
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## Licence
 

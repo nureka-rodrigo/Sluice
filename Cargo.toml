@@ -25,11 +25,11 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0" # x-release-please-version
 edition = "2021"
 rust-version = "1.80"
 license = "GPL-3.0-only"
-repository = "https://github.com/nureka-rodrigo/sluice"
+repository = "https://github.com/nureka-rodrigo/Sluice"
 authors = ["Sluice contributors"]
 publish = false
 

@@ -1,0 +1,140 @@
+name: Release
+
+# release-please keeps a "chore: release X.Y.Z" PR open, built from the
+# Conventional Commits on main. Merging that PR tags vX.Y.Z and creates the
+# GitHub Release; the jobs below then build and attach the installers.
+#
+# Needs a GitHub App (see docs/MAINTAINING.md): PRs and tags made with the
+# default GITHUB_TOKEN do not trigger other workflows, so required checks
+# would never run on the release PR.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release PR / tag
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+      version: ${{ steps.rp.outputs.version }}
+    steps:
+      - name: Get GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: release-please
+        id: rp
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      # The release PR bumps the workspace version in Cargo.toml; refresh
+      # Cargo.lock on that branch so `--locked` builds in CI pass.
+      - name: Check out release PR branch
+        if: steps.rp.outputs.pr
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.rp.outputs.pr
+      - name: Sync Cargo.lock
+        if: steps.rp.outputs.pr
+        run: |
+          cargo metadata --format-version 1 > /dev/null
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock already in sync."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: sync Cargo.lock" -- Cargo.lock
+          git push
+
+  build-windows:
+    name: Build Windows installers
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      VERSION: ${{ needs.release-please.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build and upload app installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          tauriScript: pnpm tauri
+          tagName: ${{ needs.release-please.outputs.tag_name }}
+
+      - name: Build daemon and CLI
+        run: cargo build --release --locked -p sluice-daemon -p sluice-cli
+
+      - name: Package daemon and CLI
+        shell: pwsh
+        run: |
+          $zip = "sluice_${env:VERSION}_x64-cli.zip"
+          Compress-Archive -Path target/release/sluiced.exe, target/release/sluice.exe, LICENSE, README.md -DestinationPath $zip
+          gh release upload $env:TAG $zip --clobber
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+            sluice_*_x64-cli.zip
+
+  checksums:
+    name: SHA256SUMS
+    needs: [release-please, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Hash every release asset
+        run: |
+          mkdir assets && cd assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --skip-existing
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
