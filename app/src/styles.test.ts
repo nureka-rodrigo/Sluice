@@ -1,0 +1,120 @@
+// Contract tests for the stylesheet: rules a reviewer would otherwise
+// have to check by eye (WCAG contrast, M3 type tokens).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const styles = read("./styles.css");
+const theme = read("./theme.css");
+
+/** Declarations of every rule whose selector list contains `selector`. */
+function decls(css: string, selector: string): Map<string, string>[] {
+  const out: Map<string, string>[] = [];
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = m[1].split(",").map((s) => s.trim().replace(/\s+/g, " "));
+    if (!selectors.includes(selector)) continue;
+    const map = new Map<string, string>();
+    for (const d of m[2].split(";")) {
+      const i = d.indexOf(":");
+      if (i > 0) map.set(d.slice(0, i).trim(), d.slice(i + 1).trim());
+    }
+    out.push(map);
+  }
+  return out;
+}
+
+/** The colour tokens of one scheme: dark is the default, light overrides. */
+function scheme(light: boolean): Map<string, string> {
+  const split = theme.indexOf("@media (prefers-color-scheme: light)");
+  assert.ok(split > 0, "theme.css has a light scheme");
+  const tokens = new Map<string, string>();
+  const parts = light ? [theme.slice(0, split), theme.slice(split)] : [theme.slice(0, split)];
+  for (const part of parts) {
+    for (const m of part.matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) tokens.set(m[1], m[2]);
+  }
+  return tokens;
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** `top` at `alpha` over `base`, as color-mix does for the hover layer. */
+function mix(top: string, alpha: number, base: string): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16);
+  return (
+    "#" +
+    [1, 3, 5]
+      .map((i) => Math.round(ch(top, i) * alpha + ch(base, i) * (1 - alpha)).toString(16).padStart(2, "0"))
+      .join("")
+  );
+}
+
+test("idle rows dim by colour, not opacity", () => {
+  for (const rule of decls(styles, ".apps tr.idle")) {
+    assert.ok(!rule.has("opacity"), "the whole idle row must not fade");
+  }
+  const cells = decls(styles, ".apps tr.idle td");
+  assert.ok(
+    cells.some((r) => r.get("color") === "var(--md-sys-color-on-surface-variant)"),
+    "idle cells use on-surface-variant",
+  );
+  // Only the graphics may fade.
+  for (const sel of [".apps tr.idle .app-icon", ".apps tr.idle .spark"]) {
+    assert.ok(
+      decls(styles, sel).some((r) => r.has("opacity")),
+      `${sel} fades`,
+    );
+  }
+  for (const m of styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (m[1].includes(".idle") && /opacity/.test(m[2])) {
+      assert.match(m[1].trim(), /\.(app-icon|spark)\s*$/m, `only icons and sparklines fade: ${m[1].trim()}`);
+    }
+  }
+});
+
+test("idle text meets WCAG AA in both schemes, hovered or not", () => {
+  for (const light of [false, true]) {
+    const t = scheme(light);
+    const fg = t.get("--md-sys-color-on-surface-variant")!;
+    const card = t.get("--md-sys-color-surface-container")!;
+    const hovered = mix(t.get("--md-sys-color-on-surface")!, 0.08, card);
+    for (const bg of [card, hovered]) {
+      const ratio = contrast(fg, bg);
+      assert.ok(ratio >= 4.5, `${light ? "light" : "dark"}: ${fg} on ${bg} is ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
+
+test("chip uses the M3 label-large type tokens", () => {
+  const want: Record<string, string> = {
+    size: "14px",
+    "line-height": "20px",
+    weight: "500",
+    tracking: "0.1px",
+  };
+  const root = decls(theme, ":root")[0];
+  for (const [k, v] of Object.entries(want)) {
+    assert.equal(root.get(`--md-sys-typescale-label-large-${k}`), v, `label-large-${k}`);
+  }
+  const chip = decls(styles, ".chip")[0];
+  for (const [prop, token] of [
+    ["font-family", "font"],
+    ["font-size", "size"],
+    ["line-height", "line-height"],
+    ["font-weight", "weight"],
+    ["letter-spacing", "tracking"],
+  ]) {
+    assert.equal(chip.get(prop), `var(--md-sys-typescale-label-large-${token})`, `.chip ${prop}`);
+  }
+});
