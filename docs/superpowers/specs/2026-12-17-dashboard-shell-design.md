@@ -83,7 +83,7 @@ For the daemon data, the alternative of computing the peak in the GUI was reject
 ## User revisions (2026-12-17, during build)
 
 - The "Local only" trust card is removed. The snapshot still carries the daemon's own stats, which the GUI does not show for now.
-- The drawer is collapsible. Collapsed, it is an icon rail showing the logo mark without the "Sluice" text, and the state is remembered.
+- The drawer is collapsible. Collapsed, it is an icon rail (menu button and nav icons), and the state is remembered. The logo hides when collapsed, because it would otherwise move (user, 2026-12-17; this replaces the earlier "logo mark without the text").
 - The chart's y-axis adapts to the traffic: the top is a nice value just above the busiest point, with 4–6 gridlines and one unit per axis.
 - The theme toggle sits at the far right of the top bar.
 - **Pause traffic is dropped** from the target UI and is not planned.

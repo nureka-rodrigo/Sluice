@@ -60,6 +60,8 @@ export default function Live(props: Props) {
   const session = () => props.snap.session_total;
   const data = () => split(formatBytes(session().down + session().up));
   const top = createMemo(() => topApps(filterApps(props.snap.apps, props.query), TOP_N));
+  // Blank rows that keep the Top apps card TOP_N rows tall.
+  const blanks = createMemo(() => Array.from({ length: TOP_N - top().length }));
 
   const emptyText = () => {
     const q = props.query.trim();
@@ -139,8 +141,13 @@ export default function Live(props: Props) {
             <h2 class="panel__title">Top apps</h2>
             <button type="button" class="text-btn" onClick={props.onSeeAll}>See all apps</button>
           </div>
-          <Show when={top().length > 0} fallback={<p class="panel__empty">{emptyText()}</p>}>
+          <div class="top-apps-wrap">
             <table class="top-apps">
+              <colgroup>
+                <col />
+                <col class="col-num" />
+                <col class="col-num" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>App</th>
@@ -167,9 +174,21 @@ export default function Live(props: Props) {
                     </tr>
                   )}
                 </For>
+                <For each={blanks()}>
+                  {() => (
+                    <tr class="top-apps__pad" aria-hidden="true">
+                      <td><span class="top-apps__spacer" /></td>
+                      <td class="num" />
+                      <td class="num" />
+                    </tr>
+                  )}
+                </For>
               </tbody>
             </table>
-          </Show>
+            <Show when={top().length === 0}>
+              <p class="panel__empty top-apps__overlay">{emptyText()}</p>
+            </Show>
+          </div>
         </div>
       </section>
 
