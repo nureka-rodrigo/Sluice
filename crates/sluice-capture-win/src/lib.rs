@@ -96,8 +96,8 @@ impl EtwCapture {
         let dns_client = || {
             let shared = Arc::clone(&shared);
             Provider::by_guid(DNS_CLIENT)
-                .add_callback(move |record: &EventRecord, locator: &SchemaLocator| {
-                    shared.on_dns_event(record, locator);
+                .add_callback(move |record: &EventRecord, _locator: &SchemaLocator| {
+                    shared.on_dns_event(record);
                 })
                 .build()
         };
@@ -242,16 +242,22 @@ impl Shared {
         }
     }
 
-    /// DNS-Client callback. Runs on ferrisetw's processing thread; a panic
-    /// here would exit the process, so the parser calls are guarded (see
-    /// [`read_dns_query`]). Allocates, which is fine: query completions are rare and
-    /// this is not the Kernel-Network path. An event that does not have the
-    /// expected fields adds no name.
-    fn on_dns_event(&self, record: &EventRecord, locator: &SchemaLocator) {
+    /// DNS-Client callback. Runs on ferrisetw's processing thread, where a
+    /// panic exits the process (and the release build aborts on panic, so a
+    /// `catch_unwind` guard would do nothing there). It therefore reads the
+    /// event with [`decode_query_completed`], which is bounds-checked and
+    /// cannot panic, not with ferrisetw's string parser (that hits
+    /// `unimplemented!()` on a counted string). Allocates, which is fine:
+    /// query completions are rare and this is not the Kernel-Network path.
+    /// An event that does not have the expected layout adds no name.
+    fn on_dns_event(&self, record: &EventRecord) {
         if record.event_id() != DNS_QUERY_COMPLETED {
             return;
         }
-        let Some((name, status, results)) = read_dns_query(record, locator) else {
+        let decoded = (record.version() == dns::QUERY_COMPLETED_VERSION)
+            .then(|| dns::decode_query_completed(user_data(record)))
+            .flatten();
+        let Some((name, status, results)) = decoded else {
             if !self.dns_parse_warned.swap(true, Ordering::Relaxed) {
                 tracing::warn!(
                     "DNS-Client query event has an unexpected layout; host names may be missing"
@@ -312,34 +318,6 @@ fn parse_with_schema(record: &EventRecord, locator: &SchemaLocator) -> Option<Tr
         dport: u16::from_be(parser.try_parse::<u16>("dport").ok()?),
         sport: u16::from_be(parser.try_parse::<u16>("sport").ok()?),
     })
-}
-
-/// `QueryName`, `QueryStatus` and `QueryResults` of a DNS-Client query-completed event.
-///
-/// ferrisetw turns a panic in a provider callback into `process::exit(1)`,
-/// which would kill `sluiced`, so the schema parser runs under
-/// `catch_unwind`: a panic reads like an event with no names (warned once).
-fn read_dns_query(record: &EventRecord, locator: &SchemaLocator) -> Option<(String, u32, String)> {
-    static PANIC_WARNED: AtomicBool = AtomicBool::new(false);
-    let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let schema = locator.event_schema(record).ok()?;
-        let parser = Parser::create(record, &schema);
-        Some((
-            parser.try_parse("QueryName").ok()?,
-            parser.try_parse("QueryStatus").ok()?,
-            // A query with no answers can have an empty or missing result string.
-            parser.try_parse("QueryResults").unwrap_or_default(),
-        ))
-    }));
-    match parsed {
-        Ok(fields) => fields,
-        Err(_) => {
-            if !PANIC_WARNED.swap(true, Ordering::Relaxed) {
-                tracing::warn!("DNS-Client event parser panicked; host names may be missing");
-            }
-            None
-        }
-    }
 }
 
 /// How the fields of one (event id, version) are read.

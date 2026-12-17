@@ -265,9 +265,10 @@ impl ConnectionTracker {
                     up_bps: per_sec(row.up),
                 };
             } else if row.closed_at.is_none() {
-                // It closed when the grace ran out, or now if it never had
-                // traffic.
-                row.closed_at = Some(row.last_traffic.map_or(now, |t| (t + limit).min(now)));
+                // The row is kept CLOSED_KEEP from when it is first shown
+                // closed, not from when it nominally closed: an idle
+                // connection can have closed long before the table showed it.
+                row.closed_at = Some(now);
                 row.state = ConnState::Closed;
                 row.rate = Rate::default();
             }
@@ -636,6 +637,9 @@ mod tests {
         assert_eq!(counts.total, 0, "closed rows are not counted");
         assert_eq!(frame.rows[0].state, ConnState::Closed);
 
+        let (_, frame) = c.tick(40, &[], &[]);
+        assert_eq!(frame.rows.len(), 1, "kept 9 s after it showed closed");
+
         let (_, frame) = c.tick(41, &[], &[]);
         assert!(frame.rows.is_empty(), "gone at 41 s");
     }
@@ -659,8 +663,33 @@ mod tests {
         assert_eq!(counts.total, 0);
         assert_eq!(frame.rows[0].state, ConnState::Closed);
 
+        let (_, frame) = c.tick(15, &[], &[]);
+        assert_eq!(frame.rows.len(), 1);
         let (_, frame) = c.tick(16, &[], &[]);
         assert!(frame.rows.is_empty());
+    }
+
+    #[test]
+    fn idle_tcp_row_that_vanishes_shows_closed_for_ten_seconds() {
+        let mut c = Clock::new();
+        let k = key(10, Protocol::Tcp, 50_000, "8.8.8.8", 443);
+        let row = tcp_row(10, 50_000, "8.8.8.8", 443);
+        c.tick(0, &[flow(k, 10, 10)], &[row]);
+        // A keep-alive connection: open in the table, silent for 100 s.
+        let (counts, _) = c.tick(100, &[], &[row]);
+        assert_eq!(counts.total, 1);
+
+        // Its table row disappears long after the last packet.
+        let (counts, frame) = c.tick(101, &[], &[]);
+        assert_eq!(counts.total, 0);
+        assert_eq!(frame.rows[0].state, ConnState::Closed, "shown closed");
+
+        let (_, frame) = c.tick(110, &[], &[]);
+        assert_eq!(frame.rows.len(), 1, "still there 9 s after it closed");
+        assert_eq!(frame.rows[0].state, ConnState::Closed);
+
+        let (_, frame) = c.tick(111, &[], &[]);
+        assert!(frame.rows.is_empty(), "gone 10 s after it closed");
     }
 
     #[test]
