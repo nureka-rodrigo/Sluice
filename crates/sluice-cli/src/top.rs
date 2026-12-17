@@ -24,22 +24,31 @@ const BLUE: &str = "\x1b[38;5;75m";
 const ORANGE: &str = "\x1b[38;5;214m";
 const RESET: &str = "\x1b[0m";
 
-const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+const BYTE_UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+const BIT_UNITS: [&str; 5] = ["bps", "Kbps", "Mbps", "Gbps", "Tbps"];
 
-/// Human-readable byte count, base 1000. Same rule as `app/src/format.ts`.
-pub fn format_bytes(bytes: u64) -> String {
-    let mut value = bytes as f64;
+/// Scale `value` by 1000 into the largest fitting unit. 0 decimals for the
+/// smallest unit or a value of at least 100, otherwise 1. Same rule as
+/// `app/src/format.ts`.
+fn scale(mut value: f64, units: &[&str; 5]) -> String {
     let mut unit = 0;
-    while value >= 1000.0 && unit < UNITS.len() - 1 {
+    while value >= 1000.0 && unit < units.len() - 1 {
         value /= 1000.0;
         unit += 1;
     }
     let digits = if unit == 0 || value >= 100.0 { 0 } else { 1 };
-    format!("{value:.digits$} {}", UNITS[unit])
+    format!("{value:.digits$} {}", units[unit])
 }
 
-fn format_rate(bytes_per_sec: u64) -> String {
-    format!("{}/s", format_bytes(bytes_per_sec))
+/// Human-readable byte count, base 1000.
+pub fn format_bytes(bytes: u64) -> String {
+    scale(bytes as f64, &BYTE_UNITS)
+}
+
+/// Human-readable rate in bits per second, base 1000. The bits are computed
+/// in `f64`, so `u64::MAX` cannot overflow.
+pub fn format_rate(bytes_per_sec: u64) -> String {
+    scale(bytes_per_sec as f64 * 8.0, &BIT_UNITS)
 }
 
 /// Draw `snapshot` as a table at most `width` characters wide.
@@ -265,16 +274,28 @@ mod tests {
     }
 
     #[test]
+    fn format_rate_bits() {
+        assert_eq!(format_rate(0), "0 bps");
+        assert_eq!(format_rate(124), "992 bps");
+        assert_eq!(format_rate(125), "1.0 Kbps");
+        assert_eq!(format_rate(12_400), "99.2 Kbps");
+        assert_eq!(format_rate(12_500), "100 Kbps");
+        assert_eq!(format_rate(1_550_000), "12.4 Mbps");
+        assert_eq!(format_rate(125_000_000), "1.0 Gbps");
+        assert_eq!(format_rate(u64::MAX), "147573953 Tbps");
+    }
+
+    #[test]
     fn render_golden() {
         let snap = snapshot(vec![
             app("firefox", 12_400_000, 300_000, 900_000_000, 50_000_000),
             app("Discord", 5_000, 1_200, 4_000_000, 1_000_000),
         ]);
         let expected = "\
-2 apps  \u{2193} 12.4 MB/s  \u{2191} 301 KB/s
+2 apps  \u{2193} 99.2 Mbps  \u{2191} 2.4 Mbps
 App                               Down          Up     Total
-firefox                      12.4 MB/s    300 KB/s    950 MB
-Discord                       5.0 KB/s    1.2 KB/s    5.0 MB
+firefox                      99.2 Mbps    2.4 Mbps    950 MB
+Discord                      40.0 Kbps    9.6 Kbps    5.0 MB
 ";
         assert_eq!(render(&snap, 60, false), expected);
         for line in expected.lines().skip(1) {
