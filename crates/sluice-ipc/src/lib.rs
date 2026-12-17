@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use sluice_core::{AppId, Counter, LimitRule, Pid, Rate};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+pub mod client;
 pub mod transport;
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -34,6 +35,10 @@ pub enum Request {
     /// One snapshot of current rates.
     Snapshot,
     /// Stream a snapshot every second until the connection closes.
+    ///
+    /// Subscribe-only: after this request the connection is one-way, daemon
+    /// to client. The daemon treats any further bytes from the client as a
+    /// protocol violation and drops the connection.
     Subscribe,
     SetLimit {
         rule: LimitRule,
