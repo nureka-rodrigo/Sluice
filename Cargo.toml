@@ -43,7 +43,7 @@ sluice-capture-linux = { path = "crates/sluice-capture-linux" }
 # External (minimum versions; cargo picks the newest compatible release)
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
