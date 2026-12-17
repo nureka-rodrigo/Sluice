@@ -715,6 +715,26 @@ col.col-num {
   padding: 18px 20px;
   border-radius: var(--md-sys-shape-corner-large);
 }
+/* The Active connections card is a button that looks like its sibling cards. */
+.stat--action {
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.stat--action:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) var(--md-sys-state-hover-state-layer-opacity), var(--md-sys-color-surface-container));
+}
+.stat--action:active {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) var(--md-sys-state-pressed-state-layer-opacity), var(--md-sys-color-surface-container));
+}
+/* .card clips its overflow, so the ring sits inside the edge. */
+.stat--action:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
 .stat__head {
   display: flex;
   align-items: center;

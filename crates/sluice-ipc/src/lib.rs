@@ -219,7 +219,8 @@ pub struct ConnectionsFrame {
     pub unix_ms: u64,
     /// At most [`MAX_CONNECTION_ROWS`] rows.
     pub rows: Vec<Connection>,
-    /// Rows cut by the [`MAX_CONNECTION_ROWS`] cap.
+    /// Rows left out of this frame: those cut by the [`MAX_CONNECTION_ROWS`]
+    /// cap, and those the daemon drops to keep the frame within `MAX_FRAME`.
     pub omitted: u32,
     /// Packets of flows the full flow table could not hold this tick (a
     /// count of packets, not of distinct flows).

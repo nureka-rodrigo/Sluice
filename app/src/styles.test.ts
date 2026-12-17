@@ -371,3 +371,20 @@ test("connections_empty_row_keeps_the_column_count", () => {
   assert.equal(width(empty), 8, "the empty row covers eight columns");
   assert.equal(width(group), 8, "a group row covers eight columns");
 });
+
+test("active_connections_card", () => {
+  const live = read("./views/Live.tsx");
+  assert.ok(!/Apps online/.test(live), "the Apps online card is gone");
+  assert.ok(/Active connections/.test(live), "the dashboard has an Active connections card");
+  assert.ok(/<button\b[^>]*class="stat card stat--action"/.test(live), "the card is a real button");
+  assert.ok(/onClick=\{props\.onOpenConnections\}/.test(live), "activating the card opens Connections");
+  assert.ok(/aria-label=/.test(live.slice(live.indexOf("stat--action"))), "the button has an accessible name explaining the count");
+  const card = decls(styles, ".stat--action");
+  assert.ok(card.length > 0, ".stat--action exists");
+  assert.ok(card.some((r) => r.get("cursor") === "pointer"), "the card shows it is clickable");
+  const ring = decls(styles, ".stat--action:focus-visible");
+  assert.ok(ring.some((r) => r.has("outline")), "the card shows a focus ring");
+  // .card clips its overflow, so an outset ring would be cut off.
+  assert.ok(ring.some((r) => /^-/.test(r.get("outline-offset") ?? "")), "the focus ring sits inside the card");
+  assert.ok(decls(styles, ".stat--action:hover").some((r) => r.has("background")), "the card has a hover layer");
+});

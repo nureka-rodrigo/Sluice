@@ -192,7 +192,7 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
 **App shell**
 - **Navigation drawer** (M3 standard drawer, always visible on desktop widths; collapses to a navigation rail on narrow windows):
   - Sluice logo and name.
-  - Destinations: **Live** (the dashboard) and **Apps**. **Connections**, **History** and **Settings** are added as their phases land.
+  - Destinations: **Live** (the dashboard), **Apps** and **Connections**. **History** and **Settings** are added as their phases land.
   - **Support Sluice** at the bottom.
   - The drawer can be collapsed by hand to a rail (the menu button and the icons; the logo hides so it never jumps) and opened again. The state is remembered *(user decision, 2026-12-17)*.
   - There is no trust card. The drawer does not show the daemon's footprint. The daemon still reports its own memory and CPU in the snapshot (`daemon` field), but the GUI does not show them for now.
@@ -208,10 +208,10 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
 1. **Four stat cards**, each with a tonal icon:
    - **Download** rate, with "Peak today".
    - **Upload** rate, with "Peak today".
-   - **Active connections**, with "N apps · N countries". Countries need the opt-in, offline GeoIP database (rule 3); without it the card shows apps only.
+   - **Active connections** (live), with "across N apps": open TCP connections plus UDP flows with traffic in the last 30 s, listeners not counted. Clicking it, or Enter or Space on it, opens Connections. "N countries" still needs the opt-in, offline GeoIP database (rule 3); without it the card shows apps only.
    - **Limited apps**, with "N upload-capped · N blocked".
 2. **Network activity chart:**
-   - Download as a filled area and upload as a dashed line, on a shared axis.
+   - Download as a filled area and upload as a line, on a shared axis. Both lines are solid and the same weight; colour tells them apart.
    - A legend, and the last 10 minutes in Live mode. Other ranges come from history.
    - Drawn with `uPlot`.
    - The y-axis adapts to the traffic: the top is a nice value just above the busiest point, with 4–6 gridlines and one unit for the whole axis.
@@ -241,7 +241,7 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
 | Part | Needs |
 |---|---|
 | Shell, drawer, top bar, Live dashboard stat cards (rates), activity chart (Live), top apps (rates) | Phase 2 (GUI v1) on today's data, plus peak-today and daemon self-stats in the snapshot |
-| Active connections card, Connections screen | Connections view (phase 2) |
+| Active connections card, Connections screen | Connections view (phase 2, done) |
 | Ranges 1 h / 24 h / 7 d, Used this month, History screen | History (phase 3) |
 | Upload cap chip, Block switch, Limited apps card | Limiting and block (phase 4) |
 | Recent alerts, bell | Alerts (phase 5) |
@@ -253,7 +253,7 @@ Until a part's data exists, it is hidden, not shown empty or faked.
 
 1. **Overview (Live dashboard):** as in §8.0: stat cards, activity chart, top apps, alerts, monthly usage.
 2. **Apps:** table of apps with icon, download and upload rate, total, 60-second sparkline, connection count; expandable process list; inline limit control (slider plus preset chips) and a block toggle.
-3. **Connections:** live list with remote host/IP, port, protocol, owning app and state; reverse DNS; optional, opt-in GeoIP.
+3. **Connections:** live list with remote host/IP, port, protocol, owning app and state; host names come from Windows DNS events, with no reverse DNS lookups *(user decision, 2026-12-17)*; optional, opt-in GeoIP.
 4. **History:** per-app and per-day charts, range picker, export to CSV/JSON.
 5. **Alerts (later):** first-time connection prompts, spike alerts.
 6. **Settings:** autostart, data retention, theme, language, service status with Repair and Uninstall.
@@ -313,7 +313,7 @@ What it needs underneath:
 | Graph and range picker | Stored per-minute totals | History (3) |
 | Time scrubber | Stored totals for the whole range | History (3) |
 | Apps list for a window | Per-app rollups (already planned, §10) | History (3) |
-| Hosts list | Remote address per packet from ETW (already parsed, not yet kept), host names from Windows DNS events or reverse DNS, and per-host rollups | Connections (2), then History (3) |
+| Hosts list | Remote address per packet from ETW (already parsed, not yet kept), host names from Windows DNS events (no reverse DNS), and per-host rollups | Connections (2), then History (3) |
 | Traffic type list | Protocol and port per flow, mapped to a service name | Connections (2), then History (3) |
 | WAN/LAN split | Classify the remote address (private, link-local, multicast and loopback ranges count as LAN) | Connections (2) |
 | Filters | The same rollups, keyed by app, host and type | History (3) |
@@ -365,7 +365,7 @@ Estimates assume part-time work.
 |---|---|---|---|
 | 0. Spike | ETW capture on Windows | Per-process numbers match OS counters | Folded into phase 1 |
 | 1. Live monitor | `sluiced` with ETW capture, IPC, `sluice top` | Per-app rates within 10% of Task Manager; daemon within the footprint budget | Done |
-| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Live table and dashboard shell done; Connections next |
+| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Done. Apps live table, dashboard shell and Connections (host names from Windows DNS events, no reverse DNS; IPC protocol 3). Still to come in this area: countries (opt-in GeoIP) and the per-host and traffic-type rollups (with History) |
 | 3. History | SQLite rollups, History screen, export | Data survives restart; retention works | |
 | Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; placement relative to the MVP to be decided |
 | 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | |

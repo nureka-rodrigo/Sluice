@@ -3,12 +3,15 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import ActivityChart from "../ActivityChart";
 import { filterApps } from "../filter";
 import { formatBytes, formatRate } from "../format";
-import { AppsOnlineIcon, CloseIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
-import { avatarLetter, peakLine, topApps } from "../live";
+import { CloseIcon, ConnectionsIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
+import { avatarLetter, connectionsCard, peakLine, topApps } from "../live";
 import type { Series } from "../store";
 import type { AppStat, Snapshot } from "../types";
 
 const TOP_N = 5;
+
+const CONNECTIONS_HINT =
+  "Open TCP connections and UDP flows with traffic in the last 30 seconds. Listening sockets are not counted.";
 
 interface Props {
   snap: Snapshot;
@@ -18,6 +21,7 @@ interface Props {
   /** App id -> PNG data URL, or null when the executable has no usable icon. */
   icons: Map<string, string | null>;
   onSeeAll: () => void;
+  onOpenConnections: () => void;
 }
 
 /** "48.2 Mbps" -> the number and its unit, set apart. */
@@ -26,9 +30,9 @@ function split(text: string): [string, string] {
   return [text.slice(0, i), text.slice(i + 1)];
 }
 
-function Stat(props: { icon: JSX.Element; tone: string; label: string; value: string; unit?: string; note: string }) {
+function StatBody(props: { icon: JSX.Element; tone: string; label: string; value: string; unit?: string; note: string }) {
   return (
-    <div class="stat card">
+    <>
       <div class="stat__head">
         <span class={`chip-icon chip-icon--${props.tone}`}>{props.icon}</span>
         {props.label}
@@ -40,6 +44,14 @@ function Stat(props: { icon: JSX.Element; tone: string; label: string; value: st
         </Show>
       </div>
       <div class="stat__note">{props.note}</div>
+    </>
+  );
+}
+
+function Stat(props: { icon: JSX.Element; tone: string; label: string; value: string; unit?: string; note: string }) {
+  return (
+    <div class="stat card">
+      <StatBody {...props} />
     </div>
   );
 }
@@ -57,6 +69,7 @@ export default function Live(props: Props) {
   const total = (pick: (a: AppStat) => number) => props.snap.apps.reduce((n, a) => n + pick(a), 0);
   const down = () => split(formatRate(total((a) => a.rate.down_bps)));
   const up = () => split(formatRate(total((a) => a.rate.up_bps)));
+  const conn = () => connectionsCard(props.snap.connections, props.connected);
   const session = () => props.snap.session_total;
   const data = () => split(formatBytes(session().down + session().up));
   const top = createMemo(() => topApps(filterApps(props.snap.apps, props.query), TOP_N));
@@ -100,13 +113,21 @@ export default function Live(props: Props) {
           unit={up()[1]}
           note={peakLine(props.snap.peak_today.up)}
         />
-        <Stat
-          icon={<AppsOnlineIcon size={24} />}
-          tone="primary"
-          label="Apps online"
-          value={String(props.snap.apps.length)}
-          note="active in the last 10 s"
-        />
+        <button
+          type="button"
+          class="stat card stat--action"
+          title={CONNECTIONS_HINT}
+          aria-label={`Active connections: ${conn().value === "—" ? "none" : conn().value}, ${conn().note}. ${CONNECTIONS_HINT} Opens the Connections screen.`}
+          onClick={props.onOpenConnections}
+        >
+          <StatBody
+            icon={<ConnectionsIcon size={24} />}
+            tone="primary"
+            label="Active connections"
+            value={conn().value}
+            note={conn().note}
+          />
+        </button>
         <Stat
           icon={<DataIcon size={24} />}
           tone="primary"

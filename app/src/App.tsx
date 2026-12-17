@@ -123,6 +123,7 @@ export default function App() {
             connected={connected()}
             icons={icons()}
             onSeeAll={() => setView("apps")}
+            onOpenConnections={() => setView("connections")}
           />
         }
       >
