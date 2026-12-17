@@ -30,7 +30,7 @@ Gamers and home power users. Typical jobs:
 - A connections view: remote IP, port, protocol and owning app.
 - History with rollups (per app, per day, per week), stored locally.
 - Per-app **upload** caps and a per-app block toggle.
-- A polished, dark-first GUI that feels native-fast.
+- A rich, polished Material Design 3 GUI (light and dark, following Windows) that feels native-fast, as in the dashboard mockup (§8.0).
 - Windows 10/11 x64.
 
 ### Non-goals (v1)
@@ -183,9 +183,72 @@ The GUI and CLI must not depend on capture or limit crates; they talk to the dae
 
 ## 8. GUI
 
+### 8.0 Target UI (user mockup, 2026-12-17)
+
+The finished v1 app should look and feel like the user's mockup: a rich Material Design 3 dashboard, not a bare table. Reference image: [`docs/design/2026-12-17-dashboard-mockup.png`](../../design/2026-12-17-dashboard-mockup.png) (light theme; the dark theme uses the same layout).
+
+![Sluice dashboard mockup](../../design/2026-12-17-dashboard-mockup.png)
+
+**App shell**
+- **Navigation drawer** (M3 standard drawer, always visible on desktop widths; collapses to a navigation rail on narrow windows):
+  - Sluice logo and name.
+  - A prominent **Pause traffic** button: a kill switch that blocks every app's traffic until it is pressed again. The pause lives in the daemon, so it survives closing or restarting the app. While paused, the drawer and the top bar show a clear "Paused" state with a Resume button. *(User decision, 2026-12-17.)* This needs the block mechanism from phase 4.
+  - Destinations: **Live** (the dashboard), **Apps**, **Connections**, **History**.
+  - At the bottom, a trust card: "Local only", "No telemetry or account", and the daemon's own footprint (`sluiced 24 MB · 0.4% CPU`). The daemon reports its own memory and CPU in the snapshot.
+  - **Settings**.
+- **Top app bar:**
+  - The page title.
+  - A search field: "Search apps, hosts or IPs". It filters the current screen.
+  - Range segmented buttons: **Live · 1 h · 24 h · 7 d**. Only Live works until history (phase 3).
+  - A notifications bell that opens the alerts.
+  - The "Support Sluice" link (§8.1) stays in the bar or the drawer footer.
+
+**Live dashboard**
+1. **Four stat cards**, each with a tonal icon:
+   - **Download** rate, with "Peak today".
+   - **Upload** rate, with "Peak today".
+   - **Active connections**, with "N apps · N countries". Countries need the opt-in, offline GeoIP database (rule 3); without it the card shows apps only.
+   - **Limited apps**, with "N upload-capped · N blocked".
+2. **Network activity chart:**
+   - Download as a filled area and upload as a dashed line, on a shared axis.
+   - A legend, and the last 10 minutes in Live mode. Other ranges come from history.
+   - Drawn with `uPlot`.
+3. **Top apps card:**
+   - Each row shows the app icon (letter avatar fallback), name, and ↓/↑ rates.
+   - An **upload cap chip** ("No cap" / "↑ 2 Mbps") that opens the limit control.
+   - A **Block** switch.
+4. **Recent alerts card** with inline actions and "Clear all":
+   - Upload hog: "OneDrive is uploading at 18 Mbps — could add lag to your game", with **Ignore** and **Cap upload**.
+   - New app online: "New app went online: sync-helper.exe — connecting to 185.199.108.4", with **Allow** and **Block**.
+   - Data spike: "2.1 GB downloaded in 10 minutes — mostly Steam", with **Details**.
+5. **Used this month card:**
+   - The total (for example "412 GB since Dec 1").
+   - A download/upload split bar with a legend.
+   - The line "History is stored on this PC only."
+   - The month start follows the data-quota reset day once quotas exist (v1.x).
+
+**Units** *(user decision, 2026-12-17)*:
+- Rates default to **bits per second** (Mbps, Kbps), matching ISP plans and the mockup.
+- Volumes are shown in **bytes** (MB, GB).
+- A Settings option can switch rates to bytes per second later.
+- The first live table (PR #9) and `sluice top` show bytes per second. They switch to bits with the dashboard shell.
+
+**What each part needs.** The mockup is the target for the finished v1, not one release:
+
+| Part | Needs |
+|---|---|
+| Shell, drawer, top bar, Live dashboard stat cards (rates), activity chart (Live), top apps (rates) | Phase 2 (GUI v1) on today's data, plus peak-today and daemon self-stats in the snapshot |
+| Active connections card, Connections screen | Connections view (phase 2) |
+| Ranges 1 h / 24 h / 7 d, Used this month, History screen | History (phase 3) |
+| Upload cap chip, Block switch, Limited apps card, Pause traffic | Limiting and block (phase 4) |
+| Recent alerts, bell | Alerts (phase 5) |
+| Countries | Opt-in GeoIP |
+
+Until a part's data exists, it is hidden, not shown empty or faked.
+
 ### 8.1 Screens
 
-1. **Overview:** live total up/down chart, top talkers, today's usage.
+1. **Overview (Live dashboard):** as in §8.0: stat cards, activity chart, top apps, alerts, monthly usage.
 2. **Apps:** table of apps with icon, download and upload rate, total, 60-second sparkline, connection count; expandable process list; inline limit control (slider plus preset chips) and a block toggle.
 3. **Connections:** live list with remote host/IP, port, protocol, owning app and state; reverse DNS; optional, opt-in GeoIP.
 4. **History:** per-app and per-day charts, range picker, export to CSV/JSON.
@@ -205,7 +268,7 @@ The header always carries a small, muted "Support Sluice" link that opens the do
 
 The GUI follows Google's Material Design 3 (Material You) guidelines: <https://m3.material.io>.
 
-- **Theme:** dark-first, with a light theme; follows the OS theme by default. Colours come from an M3 tonal palette generated from one seed colour, used through M3 colour roles (`primary`, `on-primary`, `surface`, `surface-container-*`, `on-surface-variant`, `outline-variant`, `error`, …) exposed as CSS custom properties (`--md-sys-color-*`). No hard-coded colours in components.
+- **Theme:** light and dark schemes with the same layout. The default follows the Windows theme *(user decision, 2026-12-17)*; Settings can force either. Colours come from an M3 tonal palette generated from one seed colour, used through M3 colour roles (`primary`, `on-primary`, `surface`, `surface-container-*`, `on-surface-variant`, `outline-variant`, `error`, …) exposed as CSS custom properties (`--md-sys-color-*`). No hard-coded colours in components.
 - **Traffic colours:** download and upload keep fixed, colour-blind-safe hues (blue and orange) in every theme, tuned for contrast on M3 surfaces; they are extra roles (`--sluice-down`, `--sluice-up`), not the brand colour.
 - **Type:** the M3 type scale (`display`, `headline`, `title`, `body`, `label`) as `--md-sys-typescale-*` tokens. Roboto Flex for text and Roboto Mono (tabular figures) for rates and byte counts, **self-hosted** in the app bundle; no Google Fonts CDN.
 - **Shape, elevation, state:** M3 corner shape scale, tonal elevation (surface tint) rather than heavy shadows, and M3 state layers for hover, focus and pressed. Visible focus rings for keyboard use.
@@ -259,7 +322,7 @@ Estimates assume part-time work.
 |---|---|---|---|
 | 0. Spike | ETW capture on Windows | Per-process numbers match OS counters | Folded into phase 1 |
 | 1. Live monitor | `sluiced` with ETW capture, IPC, `sluice top` | Per-app rates within 10% of Task Manager; daemon within the footprint budget | In progress (PR 1) |
-| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then Overview and Connections | Smooth live updates; unprivileged UI talks to the daemon | Live table next (PR 2) |
+| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Live table next (PR 2) |
 | 3. History | SQLite rollups, History screen, export | Data survives restart; retention works | |
 | 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | |
 | 5. Alerts | New-app prompts, spike alerts | Alerts fire reliably | |
