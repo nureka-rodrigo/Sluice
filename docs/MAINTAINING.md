@@ -31,10 +31,14 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 
 ## Releasing
 
+Until the MVP ships, the Release workflow runs only by hand, so no release PR sits open to be merged by mistake.
+
 1. Merge PRs with Conventional Commit titles into `main`.
-2. release-please keeps a PR named `chore: release X.Y.Z` up to date. It bumps `version.txt`, `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`, syncs `Cargo.lock`, and writes `CHANGELOG.md`.
+2. Run **Actions > Release > Run workflow**. release-please opens or updates a PR named `chore: release X.Y.Z`. It bumps `version.txt`, `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`, syncs `Cargo.lock`, and writes `CHANGELOG.md`.
 3. When ready, review and squash-merge that PR.
-4. The Release workflow tags `vX.Y.Z`, creates the GitHub Release, builds the NSIS and MSI installers plus a CLI/daemon zip, attaches build provenance attestations and `SHA256SUMS.txt`.
+4. Run **Release** again. It tags `vX.Y.Z`, creates the GitHub Release, builds the NSIS and MSI installers plus a CLI/daemon zip, attaches build provenance attestations and `SHA256SUMS.txt`.
+
+The first release is `v0.1.0` (`initial-version` in `release-please-config.json`). Tags have no component prefix, so the `release tags` ruleset (`v*`) protects them. After the MVP, add `push: branches: [main]` back to the workflow's `on:` to release on every merge again.
 
 Version rules before 1.0: `feat` → minor, `fix`/`perf` → patch, breaking → minor. Force a version by adding `Release-As: 1.0.0` in a commit body.
 
