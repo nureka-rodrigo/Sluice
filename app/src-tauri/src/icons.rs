@@ -5,17 +5,56 @@
 //! but an absolute drive path to an `.exe` ever reaches the shell.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex, OnceLock};
 
 use base64::Engine as _;
 use tauri::State;
+use tokio::sync::oneshot;
 
 pub const SUPPORT_URL: &str = "https://buymeacoffee.com/nureka.rodrigo";
 
-/// Icons by executable path. `None` records a failed lookup so it is not
-/// retried on every row render.
+/// One extraction request for the icon worker: the path, and where to send
+/// the result.
+type Job = (String, oneshot::Sender<Option<String>>);
+
+/// Icons by executable path, and the worker thread that extracts them.
 #[derive(Default)]
-pub struct IconCache(Mutex<HashMap<String, Option<String>>>);
+pub struct IconCache {
+    /// `None` records a failed lookup so it is not retried on every row
+    /// render.
+    map: Mutex<HashMap<String, Option<String>>>,
+    /// The icon worker, started on the first cache miss.
+    worker: OnceLock<mpsc::Sender<Job>>,
+}
+
+impl IconCache {
+    /// The worker's queue, starting the worker if this is the first use.
+    fn worker(&self) -> Result<&mpsc::Sender<Job>, String> {
+        if let Some(tx) = self.worker.get() {
+            return Ok(tx);
+        }
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("sluice-icons".into())
+            .spawn(move || icon_worker(rx))
+            .map_err(|e| format!("could not start the icon worker: {e}"))?;
+        // If another caller won the race, its worker is kept; ours exits
+        // when `tx` drops here and its channel closes.
+        Ok(self.worker.get_or_init(|| tx))
+    }
+}
+
+/// The icon worker: one thread, initialised for COM once (the shell icon
+/// calls want a single-threaded apartment), serving jobs until every sender
+/// is gone. Extraction happens here, never on the Tauri main thread.
+fn icon_worker(rx: mpsc::Receiver<Job>) {
+    #[cfg(windows)]
+    win::init_com_sta();
+    for (path, reply) in rx {
+        // The receiver may have gone (the command was dropped); fine.
+        let _ = reply.send(icon_for(&path));
+    }
+}
 
 /// An absolute drive path (`X:\...`) ending in `.exe`. Refuses UNC paths,
 /// device and namespace paths (`\\?\`, `\\.\`), relative paths, `..`
@@ -77,25 +116,46 @@ pub fn encode_png_data_url(width: u32, height: u32, bgra: &[u8]) -> Result<Strin
     ))
 }
 
-/// Check, consult the cache, extract once. Failures are cached as `None`.
-fn lookup(cache: &IconCache, path: &str) -> Result<String, String> {
+/// Check, consult the cache, extract once on the worker. Failures are
+/// cached as `None`. The cache lock is never held across the extraction,
+/// so two first lookups of one path may both extract; the first result
+/// stored wins.
+async fn lookup(cache: &IconCache, path: &str) -> Result<String, String> {
     if !is_allowed_path(path) {
         return Err("path not allowed".into());
     }
-    let mut map = cache.0.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(hit) = map.get(path) {
-        return hit.clone().ok_or_else(|| "no icon".to_string());
-    }
-    // Held across the extraction: it is quick, and it stops two rows for
-    // the same app from extracting twice.
-    let icon = icon_for(path);
-    map.insert(path.to_string(), icon.clone());
+    let hit = cache
+        .map
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(path)
+        .cloned();
+    let icon = match hit {
+        Some(icon) => icon,
+        None => {
+            let (tx, rx) = oneshot::channel();
+            cache
+                .worker()?
+                .send((path.to_string(), tx))
+                .map_err(|_| "icon worker stopped".to_string())?;
+            let icon = rx.await.map_err(|_| "icon worker stopped".to_string())?;
+            cache
+                .map
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .entry(path.to_string())
+                .or_insert(icon)
+                .clone()
+        }
+    };
     icon.ok_or_else(|| "no icon".to_string())
 }
 
+/// Async, so Tauri runs it on its async runtime and not the main thread;
+/// the extraction itself happens on the icon worker.
 #[tauri::command]
-pub fn app_icon(path: String, cache: State<'_, IconCache>) -> Result<String, String> {
-    lookup(&cache, &path)
+pub async fn app_icon(path: String, cache: State<'_, IconCache>) -> Result<String, String> {
+    lookup(&cache, &path).await
 }
 
 /// Opens the support page in the default browser. The URL is fixed here so
@@ -203,14 +263,28 @@ fn icon_for(path: &str) -> Option<String> {
     encode_png_data_url(width as u32, height as u32, &pixels).ok()
 }
 
-/// RAII wrappers over the GDI and icon handles, so every path frees them.
+/// RAII wrappers over the GDI and icon handles, so every path frees them,
+/// and the COM set-up for the icon worker.
 #[cfg(windows)]
 mod win {
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleDC, DeleteDC, DeleteObject, GetObjectW, BITMAP, HBITMAP, HDC,
     };
+    use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
     use windows_sys::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
     use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
+
+    /// Joins the calling thread to a single-threaded COM apartment, for
+    /// the shell calls in `Icon::of_file`. Called once, by the icon worker,
+    /// which keeps the apartment until it exits. A failure (for example
+    /// COM already set up differently) is ignored: SHGetFileInfoW still
+    /// works for plain executables.
+    pub fn init_com_sta() {
+        // SAFETY: the reserved pointer must be null; the flag is a valid
+        // COINIT value. The thread never calls CoUninitialize, which is
+        // fine for a thread that lives until the process exits.
+        let _ = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
+    }
 
     pub struct Icon(HICON);
 
@@ -353,6 +427,8 @@ mod tests {
             r"C:\x\..\y.exe",
             "C:\\x\\y\0.exe",
             "1:\\a.exe",
+            "C:/x/y.exe",
+            r"C:\x/y.exe",
         ] {
             assert!(!is_allowed_path(bad), "{bad:?} must be refused");
         }
@@ -380,12 +456,14 @@ mod tests {
         assert!(encode_png_data_url(2, 2, &[0; 4]).is_err());
     }
 
-    #[test]
-    fn refused_path_is_not_cached() {
-        // A refused path must not touch the cache or the filesystem.
+    #[tokio::test]
+    async fn refused_path_is_not_cached() {
+        // A refused path must not touch the cache, the worker or the
+        // filesystem.
         let cache = IconCache::default();
-        assert!(lookup(&cache, r"\\server\a.exe").is_err());
-        assert!(cache.0.lock().unwrap().is_empty());
+        assert!(lookup(&cache, r"\\server\a.exe").await.is_err());
+        assert!(cache.map.lock().unwrap().is_empty());
+        assert!(cache.worker.get().is_none(), "worker must not start");
     }
 
     #[cfg(windows)]
@@ -397,11 +475,32 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    fn missing_exe_caches_none() {
+    #[tokio::test]
+    async fn missing_exe_caches_none() {
         let cache = IconCache::default();
         let p = r"C:\definitely\not\here\nope.exe";
-        assert!(lookup(&cache, p).is_err());
-        assert_eq!(cache.0.lock().unwrap().get(p), Some(&None));
+        assert!(lookup(&cache, p).await.is_err());
+        assert_eq!(cache.map.lock().unwrap().get(p), Some(&None));
+    }
+
+    /// The worker thread round-trip: two lookups in flight at once, for
+    /// different paths, both complete, and the hit is cached.
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn concurrent_lookups_both_complete() {
+        let cache = IconCache::default();
+        let exe = std::env::current_exe().unwrap();
+        let exe = exe.to_str().unwrap();
+        let missing = r"C:\definitely\not\here\nope.exe";
+        let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::join!(lookup(&cache, exe), lookup(&cache, missing))
+        })
+        .await
+        .expect("both lookups complete");
+        assert!(a.unwrap().starts_with("data:image/png;base64,"));
+        assert!(b.is_err());
+        let map = cache.map.lock().unwrap();
+        assert!(matches!(map.get(exe), Some(Some(_))));
+        assert_eq!(map.get(missing), Some(&None));
     }
 }
