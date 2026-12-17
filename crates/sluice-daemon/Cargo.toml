@@ -1,0 +1,31 @@
+[package]
+name = "sluice-daemon"
+description = "sluiced: the privileged background service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sluiced"
+path = "src/main.rs"
+
+[dependencies]
+sluice-core.workspace = true
+sluice-ipc.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+sluice-capture-win.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+sluice-capture-linux.workspace = true
+
+[lints]
+workspace = true

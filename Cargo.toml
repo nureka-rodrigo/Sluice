@@ -1,0 +1,65 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/sluice-core",
+  "crates/sluice-store",
+  "crates/sluice-ipc",
+  "crates/sluice-capture-win",
+  "crates/sluice-capture-linux",
+  "crates/sluice-limit-win",
+  "crates/sluice-limit-linux",
+  "crates/sluice-daemon",
+  "crates/sluice-cli",
+  "app/src-tauri",
+]
+default-members = [
+  "crates/sluice-core",
+  "crates/sluice-store",
+  "crates/sluice-ipc",
+  "crates/sluice-capture-win",
+  "crates/sluice-capture-linux",
+  "crates/sluice-limit-win",
+  "crates/sluice-limit-linux",
+  "crates/sluice-daemon",
+  "crates/sluice-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "GPL-3.0-only"
+repository = "https://github.com/nureka-rodrigo/sluice"
+authors = ["Sluice contributors"]
+publish = false
+
+[workspace.dependencies]
+# Internal
+sluice-core = { path = "crates/sluice-core" }
+sluice-ipc = { path = "crates/sluice-ipc" }
+sluice-capture-win = { path = "crates/sluice-capture-win" }
+sluice-capture-linux = { path = "crates/sluice-capture-linux" }
+
+# External (minimum versions; cargo picks the newest compatible release)
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net", "io-util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
