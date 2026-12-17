@@ -1,0 +1,25 @@
+//! Core of Sluice: shared types, the traits that isolate each OS backend,
+//! and the rate engine that turns byte deltas into per-second rates.
+//!
+//! This crate never touches OS APIs.
+
+pub mod rate;
+pub mod traits;
+pub mod types;
+
+pub use rate::{Counter, RateEngine};
+pub use traits::{Capture, Limiter, LimiterCaps};
+pub use types::{AppId, ByteDelta, Direction, LimitRule, Pid, Protocol, Rate};
+
+/// Errors shared by every backend.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The backend does not support this operation on this OS or build.
+    #[error("not supported: {0}")]
+    Unsupported(&'static str),
+    /// The OS backend failed.
+    #[error("backend error: {0}")]
+    Backend(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
