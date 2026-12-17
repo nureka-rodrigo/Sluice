@@ -7,6 +7,9 @@
 
 #![cfg(windows)]
 
+pub mod accumulator;
+pub mod events;
+
 use sluice_core::{ByteDelta, Capture, Error, Result};
 
 /// ETW-based per-process byte counter. Not implemented yet (phase 0 spike).
