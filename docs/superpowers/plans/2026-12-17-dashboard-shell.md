@@ -29,7 +29,7 @@
 - Rates are shown in bits per second, base 1000, with units `bps`, `Kbps`, `Mbps`, `Gbps`, `Tbps`. Volumes stay in bytes (`B`, `KB`, `MB`, `GB`, `TB`).
 - The number rule is shared by Rust and TS: 0 decimals when the unit is the smallest one or the value is ≥ 100, otherwise 1 decimal.
 - Colours come only from M3 tokens (`--md-sys-color-*`) and the traffic roles `--sluice-down` (blue) and `--sluice-up` (orange). Text roles reach ≥ 4.5:1 on surfaces in both schemes, and `app/src/styles.test.ts` must keep passing.
-- The M3 seed colour is `#0B57D0`. The theme follows Windows through `prefers-color-scheme`. Dark stays the default block and light overrides it, as today.
+- The M3 seed colour is `#0B57D0`. The theme follows Windows (`prefers-color-scheme`) until the user presses the theme toggle (Task 7), which saves the choice. Dark tokens sit on `:root`, and light tokens on `:root[data-theme="light"]`.
 - Icons come only from `app/src/icons.tsx`: 24 px grid, 2 px round strokes, `currentColor`. Add any new glyph there in the same style. Fonts stay self-hosted.
 - Every interactive element keeps a visible focus ring. Motion respects `prefers-reduced-motion`.
 - The GUI keeps at most 600 chart samples, 10 minutes at 1 per second. The daemon's self-stats cost one `GetProcessMemoryInfo` and one `GetProcessTimes` call per tick.
@@ -242,14 +242,65 @@
   - at 640 px the rail shows with no horizontal scroll.
 - [ ] **Step 5:** Commit `feat(app): dashboard shell with drawer, search and Apps screen`.
 
-### Task 7: Live screen
+### Task 7: Dark/light theme toggle *(user request, 2026-12-17)*
+
+**Files:**
+- Create: `app/src/theme.ts`, `app/src/theme.test.ts`
+- Modify: `app/src/theme.css`, `app/src/styles.test.ts`, `app/src/index.tsx`, `app/src/Shell.tsx`, `app/src/icons.tsx` (add `SunIcon` and `MoonIcon`, in the same style), `app/src/styles.css`
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // theme.ts — pure helpers plus two thin DOM/storage functions
+  export type Theme = "light" | "dark";
+  export const THEME_KEY = "sluice.theme";
+  export function parseSaved(v: string | null): Theme | null;       // only "light" | "dark", anything else → null
+  export function resolveTheme(saved: Theme | null, systemDark: boolean): Theme; // saved wins, else system
+  export function toggleTheme(t: Theme): Theme;
+  export function applyTheme(t: Theme): void;                        // sets document.documentElement.dataset.theme = t
+  export const [theme, setTheme]: Signal<Theme>                      // in a separate `themeStore.ts` if Solid imports would break the node tests
+  ```
+- Rules:
+  - At startup, in `index.tsx` before `render`, the theme is resolved from `localStorage[THEME_KEY]` and `matchMedia("(prefers-color-scheme: dark)")`, then applied.
+  - While nothing is saved, a `change` listener on that media query re-resolves and applies the theme, so it keeps following Windows.
+  - Pressing the toggle applies the opposite theme and saves it under `THEME_KEY`; from then on, system changes are ignored.
+  - There is no "follow Windows" control yet; that comes with Settings.
+- CSS: `theme.css` loses its `@media (prefers-color-scheme: light)` block.
+  - `:root` keeps the dark tokens, plus `color-scheme: dark`.
+  - `:root[data-theme="light"]` holds the light tokens, plus `color-scheme: light`.
+  - Each scheme is written once.
+- Button: an icon button in the top bar after the search field, 48×48, with a focus ring.
+  - In dark mode it shows `SunIcon` with `aria-label="Switch to light theme"`.
+  - In light mode it shows `MoonIcon` with `aria-label="Switch to dark theme"`.
+- Task 8's `ActivityChart` reads colours from the computed style and must rebuild when the `theme` signal changes. It does not rebuild on the media query.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `theme.test.ts`:
+    - `parseSaved("light") === "light"`, `parseSaved("dark") === "dark"`, `parseSaved("blue") === null`, `parseSaved(null) === null`;
+    - `resolveTheme(null, true) === "dark"`, `resolveTheme(null, false) === "light"`, `resolveTheme("light", true) === "light"`, `resolveTheme("dark", false) === "dark"`;
+    - `toggleTheme("dark") === "light"`.
+  - `styles.test.ts`:
+    - update `scheme(light)` to read the `:root[data-theme="light"]` block, so every existing contrast test now runs against it;
+    - add `theme_css_has_no_media_scheme`: `theme.css` does not contain `prefers-color-scheme`;
+    - add `light_block_sets_color_scheme`: that block has `color-scheme: light`.
+- [ ] **Step 2:** Run `pnpm --dir app test`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Move the light tokens unchanged into the new selector.
+- [ ] **Step 4:** Run the gate, then check in the browser:
+  - the toggle flips the scheme;
+  - a reload keeps the choice;
+  - with `localStorage` cleared, the theme follows the OS (emulate it with Edge's `--force-dark-mode` against the default).
+
+  Take `task7-light.png` and `task7-dark.png` at 1440×900 into the scratchpad.
+- [ ] **Step 5:** Commit `feat(app): dark/light theme toggle`.
+
+### Task 8: Live screen
 
 **Files:**
 - Create: `app/src/views/Live.tsx`, `app/src/ActivityChart.tsx`, `app/src/live.ts`, `app/src/live.test.ts`
-- Modify: `app/src/App.tsx`, `app/src/styles.css`, `app/src/icons.tsx` (add `DownIcon`, `UpIcon`, `AppsOnlineIcon` and `DataIcon`, in the same style)
+- Modify: `app/src/App.tsx`, `app/src/styles.css`, `app/src/styles.test.ts`, `app/src/icons.tsx` (add `DownIcon`, `UpIcon`, `AppsOnlineIcon`, `DataIcon`, `ExpandIcon` and `CloseIcon`, in the same style)
 
 **Interfaces:**
-- Consumes: `State`, `Series`, `View` (Task 6); `formatRate`, `formatClock`, `formatBytes` (Task 4); `filterApps` (Task 6).
+- Consumes: `State`, `Series`, `View` (Task 6); `formatRate`, `formatClock`, `formatBytes` (Task 4); `filterApps` (Task 6); `theme` signal (Task 7).
 - Produces:
   ```ts
   // live.ts
@@ -257,17 +308,25 @@
   export function topApps(apps: AppStat[], n: number): AppStat[]; // first n (the snapshot is already busiest-first)
   export function avatarLetter(name: string): string;  // first letter or digit, upper-cased; "?" when there is none
   ```
+  **Expand** *(user request, 2026-12-17)*: the Network activity card's header ends with an icon button, `ExpandIcon`, with `aria-label="Expand chart"` and `aria-haspopup="dialog"`.
+  - Pressing it opens a modal `<dialog class="chart-dialog">` via `showModal()`. The dialog has an `<h2>` "Network activity", the legend, a close button (`CloseIcon`, `aria-label="Close"`) and a second `ActivityChart` on the same `Series` that fills the dialog.
+  - The dialog is about 90vw × 85vh, on `surface-container-high`, with corner extra-large (28px) and a scrim from `::backdrop`.
+  - It closes on Esc, the close button, or a click on the backdrop. Focus returns to the expand button.
+  - Its chart is created on open and destroyed on close.
+  - It keeps updating live.
+
   `ActivityChart` takes `props.series: Series` and draws uPlot with two series:
   - **Download:** stroke `--sluice-down`, with a fill of the same colour at 20% alpha.
   - **Upload:** stroke `--sluice-up`, dashed `[6, 4]`, no fill.
 
-  It reads the colours with `getComputedStyle` and rebuilds when `prefers-color-scheme` changes. It resizes with a `ResizeObserver`. The y-axis values use `formatRate`. It has no cursor legend, but has `role="img"` and an `aria-label` that states the latest down and up rates. It destroys the plot on cleanup.
+  It reads the colours with `getComputedStyle` and rebuilds when the `theme` signal (Task 7) changes. It resizes with a `ResizeObserver`. The y-axis values use `formatRate`. It has no cursor legend, but has `role="img"` and an `aria-label` that states the latest down and up rates. It destroys the plot on cleanup.
 
 - [ ] **Step 1: Write the failing tests** in `live.test.ts`:
   - `peakLine({bps:0,unix_ms:0}) === "No traffic yet today"`;
   - `peakLine({bps:26_500_000, unix_ms: new Date(2026,11,17,18,40).getTime()}) === "Peak today 212 Mbps · 18:40"`;
   - `topApps(seven, 5).length === 5`, and its order is kept;
   - `avatarLetter("steam") === "S"`, `avatarLetter("7-Zip") === "7"`, `avatarLetter("") === "?"`, `avatarLetter("·") === "?"`.
+  - CSS contract in `styles.test.ts`: `chart_dialog_is_large`: `.chart-dialog` has `width: 90vw` and `height: 85vh`, and `.chart-dialog::backdrop` has a `background`.
 - [ ] **Step 2:** Run `pnpm --dir app test`. Expected: FAIL.
 - [ ] **Step 3: Implement** the Live view from the design:
   - **Stat cards:** a row in an `auto-fit, minmax(210px, 1fr)` grid. Each card has a tonal icon chip, a label, a big number with its unit, and a footnote.
@@ -281,10 +340,11 @@
   - **Empty states:** connected with no apps reads "No app has used the network in the last 10 seconds." A search with no match reads `No apps match “<query>”`.
 - [ ] **Step 4:** Run the gate. Then:
   - Check in the browser that the demo data renders the cards, the chart grows over time, and both schemes look right.
+  - Check that Expand opens the large chart, it keeps updating, and Esc returns focus to the button. Add `task7-expanded.png` to the screenshots.
   - Take light and dark screenshots at 1440×900 and at 800×900 into the scratchpad, and attach their paths to the report.
 - [ ] **Step 5:** Commit `feat(app): Live dashboard with stat cards, activity chart and top apps`.
 
-### Task 8: Docs
+### Task 9: Docs
 
 **Files:**
 - Modify: `docs/superpowers/specs/2026-12-16-sluice-v1-design.md`, `README.md` (only where it describes the GUI or units)
@@ -293,5 +353,7 @@
   - §8.0 Units: replace "The first live table (PR #9) and `sluice top` show bytes per second. They switch to bits with the dashboard shell." with "The GUI and `sluice top` show bits per second (since the dashboard shell)."
   - §8.3 Theme: name the seed `#0B57D0`, the design's blue.
   - §8.0 drawer: note that the trust card shows sluiced's working set and CPU.
+  - §8.0 top app bar: add the theme toggle (sun/moon). It follows Windows until pressed, then remembers the choice; Settings will later offer "Follow Windows".
+  - §8.3 Theme: the scheme is chosen by `data-theme` on the root, set from the saved choice or the OS.
 - [ ] **Step 2:** Run `pnpm --dir app test` (a guard against nothing breaking) and check that the Markdown renders.
 - [ ] **Step 3:** Commit `docs: record bits, blue seed and trust card stats`.

@@ -14,12 +14,13 @@ Turn the bare live table into the first version of the real Sluice app: the dash
   - A navigation drawer with the logo, the **Live** and **Apps** destinations, the "Local only" trust card showing the daemon's own RAM and CPU, and the Support Sluice link at the bottom.
   - Below 900 px of window width, the drawer collapses to an icon rail.
   - A top app bar with the page title and a search field ("Search apps") that filters apps by name on both screens.
+  - A **theme toggle** (sun/moon) in the top bar *(user request, 2026-12-17)*: it follows Windows until pressed, then remembers the choice in local storage. "Follow Windows" returns with Settings.
 - **Live screen:**
   - **Stat cards:**
     - **Download** and **Upload**: the current rate, plus "Peak today N Mbps · HH:MM".
     - **Apps online**: the number of apps in the snapshot.
     - **Since sluiced started**: the session total of download plus upload, in bytes, with a ↓/↑ split.
-  - **Network activity chart:** the last 10 minutes of total download, shown as a filled area, and upload, shown as a dashed line, on a shared Mbps axis, with a legend. Drawn with uPlot (already a dependency). The history lives in the GUI and starts empty when the window opens.
+  - **Network activity chart:** the last 10 minutes of total download, shown as a filled area, and upload, shown as a dashed line, on a shared Mbps axis, with a legend. Drawn with uPlot (already a dependency). The history lives in the GUI and starts empty when the window opens. *Expand* (user request, 2026-12-17): a button on the card opens the same live chart in a large dialog, about 90% of the window, closed by Esc, its close button or a click outside.
   - **Top apps card:** the 5 busiest apps, with icon or letter avatar, name, and ↓ and ↑ Mbps. It has a "See all apps" link that opens Apps.
 - **Apps screen:** today's table (icon, name, ↓/↑ rates, total, 60 s sparkline), filtered by the search.
 - **Units:** rates in bits per second (bps, Kbps, Mbps, Gbps; base 1000) in the GUI and in `sluice top`. Volumes stay in bytes.
