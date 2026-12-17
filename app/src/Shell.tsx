@@ -62,7 +62,7 @@ export default function Shell(props: Props) {
             {(d) => (
               <div class="trust__stats">
                 <span>sluiced</span>
-                <span>{formatBytes(d().mem_bytes)} · {formatPct(d().cpu_pct)} CPU</span>
+                <span>{formatBytes(d().mem_bytes)} Â· {formatPct(d().cpu_pct)} CPU</span>
               </div>
             )}
           </Show>
