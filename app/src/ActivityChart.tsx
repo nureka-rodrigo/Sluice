@@ -2,12 +2,11 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { formatRate } from "./format";
-import { formatClockSeconds, niceCeil, withAlpha } from "./live";
+import { axisRate, formatClockSeconds, withAlpha, yScale } from "./live";
 import type { Series } from "./store";
 import { theme } from "./themeStore";
 
 const MIN_SPAN_S = 60;
-const MIN_TOP_BPS = 80_000;
 
 /** Total download and upload over time. Fills its parent, which must have a size of its own. */
 export default function ActivityChart(props: { series: Series }) {
@@ -26,12 +25,16 @@ export default function ActivityChart(props: { series: Series }) {
     const text = token("--md-sys-color-on-surface-variant");
     const grid = token("--md-sys-color-outline-variant");
     const font = `11px ${token("--md-ref-typeface-mono")}`;
+    // The y scale for the current peak; set when uPlot asks for the range, read for the splits.
+    let scale = yScale(0);
 
     const axis = { stroke: text, font, grid: { stroke: grid, width: 1 }, ticks: { show: false } };
     plot = new uPlot(
       {
         width: Math.max(host.clientWidth, 1),
         height: Math.max(host.clientHeight, 1),
+        // Room above and to the right so the top label and the last time label are not clipped.
+        padding: [10, 36, 0, 0],
         legend: { show: false },
         cursor: { show: false },
         select: { show: false, left: 0, top: 0, width: 0, height: 0 },
@@ -45,21 +48,29 @@ export default function ActivityChart(props: { series: Series }) {
               return [hi - Math.max(MIN_SPAN_S, hi - lo), hi];
             },
           },
-          y: { range: (_u, _min, max) => [0, niceCeil(Math.max(max ?? 0, MIN_TOP_BPS))] },
+          y: {
+            range: (_u, _min, max) => {
+              scale = yScale(max ?? 0);
+              return [0, scale.top];
+            },
+          },
         },
         axes: [
           {
             ...axis,
             grid: { show: false },
-            size: 30,
+            size: 40,
+            gap: 12,
             space: 90,
             values: (_u, splits) => splits.map(formatClockSeconds),
           },
           {
             ...axis,
             gap: 8,
-            // Rates are in bits per second here; formatRate takes bytes.
-            values: (_u, splits) => splits.map((v) => formatRate(v / 8)),
+            // 4 to 6 gridlines from 0 to the top, whatever the size of the chart.
+            splits: () => Array.from({ length: Math.round(scale.top / scale.step) + 1 }, (_, i) => i * scale.step),
+            // The series are in bits per second.
+            values: (_u, splits) => splits.map((v) => axisRate(v, scale.top)),
             size: (self, values) => {
               const widest = (values ?? []).reduce((a, v) => (v.length > a.length ? v : a), "");
               self.ctx.font = font;

@@ -162,3 +162,36 @@ test("chart_dialog_is_large", () => {
     ".chart-dialog::backdrop has a scrim background",
   );
 });
+
+test("drawer_collapsed_is_rail", () => {
+  assert.ok(
+    decls(styles, ".drawer--collapsed").some((r) => r.get("width") === "80px"),
+    "a collapsed drawer is an 80px rail",
+  );
+  for (const sel of [".drawer--collapsed .drawer__label", ".drawer--collapsed .brand__name"]) {
+    assert.ok(
+      decls(styles, sel).some((r) => r.get("display") === "none"),
+      `${sel} is hidden`,
+    );
+  }
+});
+
+test("no_trust_card", () => {
+  const shell = readFileSync(new URL("./Shell.tsx", import.meta.url), "utf8");
+  assert.ok(!/trust/i.test(styles), "styles.css has no trust card");
+  assert.ok(!/trust/i.test(shell), "Shell.tsx has no trust card");
+});
+
+test("stats_grid_two_by_two", () => {
+  assert.ok(
+    decls(styles, ".stats").some((r) => r.get("grid-template-columns")?.includes("minmax(min(240px, 100%), 1fr)")),
+    ".stats cards are at least 240px wide, so 800px gives 2 by 2",
+  );
+});
+
+test("drawer_width_animates_unless_motion_is_reduced", () => {
+  assert.ok(
+    decls(styles, ".drawer").some((r) => /width\s+var\(--md-sys-motion-duration-short4\)\s+var\(--md-sys-motion-easing-standard\)/.test(r.get("transition") ?? "")),
+    ".drawer width transitions over 200ms with standard easing",
+  );
+});

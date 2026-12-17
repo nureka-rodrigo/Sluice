@@ -98,7 +98,6 @@ export default function App() {
       query={query()}
       onQuery={setQuery}
       inTauri={inTauri}
-      daemon={connected() ? state().snap.daemon : null}
       onSupport={openSupport}
     >
       <Switch>

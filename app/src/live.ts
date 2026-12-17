@@ -28,14 +28,44 @@ export function withAlpha(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-/** The smallest "nice" number (1, 2, 2.5, 5 or 10 times a power of ten) that is at least `v`, so the axis tops out on a grid line. */
-export function niceCeil(v: number): number {
-  if (!(v > 0)) return 1;
-  const pow = 10 ** Math.floor(Math.log10(v));
-  for (const m of [1, 2, 2.5, 5, 10]) {
-    if (m * pow >= v) return m * pow;
+const NICE = [1, 2, 2.5, 5];
+
+/**
+ * The chart's y axis for a peak in bits per second: the smallest nice step
+ * (1, 2, 2.5 or 5 times a power of ten) that puts the peak plus 5% headroom
+ * within 5 steps, and the top, a whole number of steps up. Without traffic it
+ * is 8 Kbps, so an idle chart still has a scale.
+ */
+export function yScale(maxBitsPerSec: number): { top: number; step: number } {
+  if (!(maxBitsPerSec > 0)) return { top: 8000, step: 2000 };
+  const target = maxBitsPerSec * 1.05;
+  const first = Math.max(0, Math.floor(Math.log10(target)) - 1);
+  for (let e = first; ; e++) {
+    for (const m of NICE) {
+      const step = m * 10 ** e;
+      const n = Math.ceil(target / step);
+      if (n <= 5) return { top: n * step, step };
+    }
   }
-  return 10 * pow;
+}
+
+const RATE_UNITS = ["bps", "Kbps", "Mbps", "Gbps", "Tbps"];
+
+/**
+ * A y-axis tick, given in bits per second, in the unit that suits its own
+ * size ("250 Kbps", "1.25 Mbps"). Zero has no size of its own, so it takes
+ * the unit of the axis top, `unitOf` ("0 Mbps").
+ */
+export function axisRate(bitsPerSec: number, unitOf: number): string {
+  const rank = (v: number) => {
+    let k = 0;
+    while (k < RATE_UNITS.length - 1 && v >= 1000 ** (k + 1)) k++;
+    return k;
+  };
+  const k = bitsPerSec > 0 ? rank(bitsPerSec) : rank(unitOf);
+  // Two decimals at most, and none that are zero.
+  const num = Number((bitsPerSec / 1000 ** k).toFixed(2));
+  return `${num} ${RATE_UNITS[k]}`;
 }
 
 /** Local `HH:MM:SS` for a time in unix seconds, for the chart's time axis. */

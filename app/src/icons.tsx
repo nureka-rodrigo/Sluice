@@ -61,14 +61,6 @@ export const SearchIcon = icon(() => (
   </>
 ));
 
-/** A shield with a check: the "Local only" trust card. */
-export const ShieldIcon = icon(() => (
-  <>
-    <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />
-    <path d="M9 12l2 2 4-4" />
-  </>
-));
-
 export const HeartIcon = icon(() => (
   <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />
 ));
@@ -117,3 +109,6 @@ export const DataIcon = icon(() => (
 export const ExpandIcon = icon(() => <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />);
 
 export const CloseIcon = icon(() => <path d="M6 6l12 12M18 6L6 18" />);
+
+/** Three lines: collapse or expand the sidebar. */
+export const MenuIcon = icon(() => <path d="M4 6h16M4 12h16M4 18h16" />);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avatarLetter, formatClockSeconds, niceCeil, peakLine, topApps, withAlpha } from "./live.ts";
+import { avatarLetter, axisRate, formatClockSeconds, peakLine, topApps, withAlpha, yScale } from "./live.ts";
 import type { AppStat } from "./types";
 
 const app = (name: string): AppStat => ({
@@ -43,13 +43,46 @@ test("withAlpha turns a hex colour into rgba", () => {
   assert.equal(withAlpha("red", 0.2), "red");
 });
 
-test("niceCeil rounds up to a 1, 2, 2.5, 5 or 10 step", () => {
-  assert.equal(niceCeil(46_000_000), 50_000_000);
-  assert.equal(niceCeil(50_000_000), 50_000_000);
-  assert.equal(niceCeil(51), 100);
-  assert.equal(niceCeil(1_200_000), 2_000_000);
-  assert.equal(niceCeil(2_100), 2_500);
-  assert.equal(niceCeil(0), 1);
+/** True when `step` is m x 10^n with m in 1, 2, 2.5 or 5. */
+function isNiceStep(step: number): boolean {
+  const pow = 10 ** Math.floor(Math.log10(step));
+  const m = Math.round((step / pow) * 1000) / 1000;
+  return [1, 2, 2.5, 5].includes(m);
+}
+
+function assertScale(max: number) {
+  const { top, step } = yScale(max);
+  assert.ok(top >= max, `top ${top} covers ${max}`);
+  const steps = top / step;
+  assert.ok(Number.isInteger(steps) && steps >= 3 && steps <= 5, `${steps} steps for ${max}`);
+  assert.ok(isNiceStep(step), `step ${step} is nice for ${max}`);
+}
+
+test("yScale picks a nice step with 3 to 5 steps just above the peak", () => {
+  assert.deepEqual(yScale(61_400_000), { top: 80_000_000, step: 20_000_000 });
+  assert.deepEqual(yScale(1_000_000), { top: 1_250_000, step: 250_000 });
+  assert.deepEqual(yScale(45_000), { top: 50_000, step: 10_000 });
+  assert.deepEqual(yScale(2.1e9), { top: 2.5e9, step: 5e8 });
+});
+
+test("yScale falls back to 8 Kbps when there is no traffic", () => {
+  assert.deepEqual(yScale(0), { top: 8000, step: 2000 });
+  assert.deepEqual(yScale(-5), { top: 8000, step: 2000 });
+  assert.deepEqual(yScale(NaN), { top: 8000, step: 2000 });
+});
+
+test("yScale holds its invariants across the range", () => {
+  for (const max of [3_000, 999_999, 7.3e8]) assertScale(max);
+  for (let i = 0; i < 200; i++) assertScale(10 ** (2 + Math.random() * 9));
+});
+
+test("axisRate labels a tick in bits per second, without a trailing .0", () => {
+  assert.equal(axisRate(60_000_000, 80_000_000), "60 Mbps");
+  assert.equal(axisRate(0, 80_000_000), "0 Mbps");
+  assert.equal(axisRate(250_000, 1_250_000), "250 Kbps");
+  assert.equal(axisRate(1_250_000, 1_250_000), "1.25 Mbps");
+  assert.equal(axisRate(2_500_000, 12_500_000), "2.5 Mbps");
+  assert.equal(axisRate(2e9, 2.5e9), "2 Gbps");
 });
 
 test("formatClockSeconds is local HH:MM:SS", () => {

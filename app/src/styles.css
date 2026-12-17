@@ -45,18 +45,27 @@ body {
   flex-direction: column;
   gap: 6px;
   padding: 20px 14px;
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--md-sys-color-surface);
+  transition: width var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
 }
 
+/* The menu button, then the mark and name. */
 .drawer__brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 12px 18px;
+  gap: 8px;
+  padding: 0 0 14px 4px;
 }
-.drawer__logo { flex: none; color: var(--md-sys-color-primary); }
-.drawer__name {
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.brand__logo { flex: none; color: var(--md-sys-color-primary); }
+.brand__name {
   color: var(--md-sys-color-primary);
   font-family: var(--md-sys-typescale-title-large-font);
   font-size: var(--md-sys-typescale-title-large-size);
@@ -82,6 +91,7 @@ body {
   color: var(--md-sys-color-on-surface-variant);
   text-align: left;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   font-family: var(--md-sys-typescale-label-large-font);
   font-size: var(--md-sys-typescale-label-large-size);
@@ -106,45 +116,24 @@ body {
   color: var(--md-sys-color-on-secondary-container);
 }
 
-/* Trust card: what stays on this PC, and what the service costs. */
-.trust {
-  margin: 8px 4px;
-  padding: 14px 16px;
-  border-radius: var(--md-sys-shape-corner-large);
-  background: var(--md-sys-color-surface-container);
-  display: flex;
+/* Collapsed by the user: an 80px rail with the mark and the icons. Below
+   900px the media query at the end makes the same rail, whatever was chosen. */
+.drawer--collapsed {
+  width: 80px;
+  padding: 20px 12px;
+}
+.drawer--collapsed .drawer__label,
+.drawer--collapsed .brand__name {
+  display: none;
+}
+.drawer--collapsed .drawer__brand {
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
+  padding: 0 0 14px;
 }
-.trust__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--md-sys-color-on-surface);
-  font-family: var(--md-sys-typescale-title-small-font);
-  font-size: var(--md-sys-typescale-title-small-size);
-  line-height: var(--md-sys-typescale-title-small-line-height);
-  font-weight: var(--md-sys-typescale-title-small-weight);
-  letter-spacing: var(--md-sys-typescale-title-small-tracking);
-}
-.trust__title svg { color: var(--md-sys-color-primary); }
-.trust__text {
-  margin: 0;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--md-sys-typescale-label-medium-size);
-  line-height: var(--md-sys-typescale-label-medium-line-height);
-}
-.trust__stats {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
-  color: var(--md-sys-color-on-surface-variant);
-  font-family: var(--md-ref-typeface-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--md-sys-typescale-label-small-size);
-  line-height: var(--md-sys-typescale-label-small-line-height);
+.drawer--collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
 }
 
 .main {
@@ -162,6 +151,14 @@ body {
   gap: 12px 16px;
   min-height: 64px;
   padding: 16px 24px 0;
+}
+
+/* The demo chip and the theme button stay at the far right, even when the bar wraps. */
+.top-bar__end {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
 }
 
 .top-bar__title {
@@ -373,7 +370,7 @@ body {
 /* Live screen. */
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -608,14 +605,17 @@ body {
   padding: 24px 28px 28px;
 }
 
-/* Below 900px the drawer shrinks to an icon rail. The nav items keep their
-   aria-labels, so every destination still has a name. */
+/* Below 900px the drawer is always the icon rail, and the menu button is
+   hidden. The nav items keep their aria-labels, so every destination still
+   has a name. */
 @media (max-width: 899px) {
   .drawer {
     width: 80px;
     padding: 20px 12px;
   }
-  .drawer__label {
+  .drawer__label,
+  .brand__name,
+  .drawer__toggle {
     display: none;
   }
   .drawer__brand {
@@ -625,9 +625,6 @@ body {
   .nav-item {
     justify-content: center;
     padding: 0;
-  }
-  .trust {
-    display: none;
   }
   .top-bar,
   .content {
