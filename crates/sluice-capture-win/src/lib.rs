@@ -9,6 +9,7 @@
 
 pub mod accumulator;
 pub mod events;
+pub mod process;
 
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::Arc;

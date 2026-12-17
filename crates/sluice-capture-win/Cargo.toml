@@ -14,7 +14,12 @@ ferrisetw.workspace = true
 sluice-core.workspace = true
 tracing.workspace = true
 # Etw: the raw `EVENT_RECORD` layout read by `user_data` in lib.rs.
-windows-sys = { workspace = true, features = ["Win32_System_Diagnostics_Etw"] }
+# Foundation + Threading: process lookup in process.rs.
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Etw",
+    "Win32_System_Threading",
+] }
 
 [lints]
 workspace = true

@@ -1,4 +1,4 @@
-use crate::types::{AppId, ByteDelta, LimitRule};
+use crate::types::{AppId, AppInfo, ByteDelta, LimitRule, Pid};
 use crate::Result;
 
 /// A source of per-process byte counts (ETW on Windows, eBPF on Linux).
@@ -23,4 +23,10 @@ pub trait Limiter: Send {
     fn apply(&mut self, rule: &LimitRule) -> Result<()>;
     /// Remove any rule for `app`. Removing a missing rule is not an error.
     fn remove(&mut self, app: &AppId) -> Result<()>;
+}
+
+/// Maps a PID to the app it belongs to.
+pub trait AppResolver: Send {
+    /// Never fails: a PID that cannot be resolved maps to [`AppInfo::unknown`].
+    fn resolve(&mut self, pid: Pid) -> AppInfo;
 }
