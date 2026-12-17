@@ -2947,6 +2947,8 @@ dependencies = [
  "serde_json",
  "sluice-core",
  "sluice-ipc",
+ "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
