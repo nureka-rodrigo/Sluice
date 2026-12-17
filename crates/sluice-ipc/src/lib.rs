@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use sluice_core::{AppId, Counter, LimitRule, Pid, Rate};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+pub mod transport;
+
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// Largest frame body accepted, to stop a bad client from forcing a huge

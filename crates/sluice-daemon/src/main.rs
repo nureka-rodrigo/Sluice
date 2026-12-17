@@ -1,23 +1,28 @@
 //! `sluiced`: the privileged background service. Owns capture, the rate
 //! engine, the limiter and the history store; serves clients over IPC.
 //!
-//! Current state: runs the 1 Hz rate loop over the platform capture backend.
-//! Service registration and the IPC server come next.
+//! Current state: captures per-process traffic, groups it into apps once a
+//! second, and serves the snapshots over the IPC endpoint. Service
+//! registration, limits and history come later.
 
-#[allow(dead_code)] // wired into the 1 Hz loop in Task 6
 mod apps;
-#[allow(dead_code)] // wired in Task 6
 mod server;
 
-use std::cmp::Reverse;
-use std::time::{Duration, Instant};
+use std::collections::HashMap;
+use std::process::ExitCode;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
-use sluice_core::{Capture, Pid, RateEngine};
+use anyhow::{Context, Result};
+use sluice_core::{AppInfo, AppResolver, Capture, Pid};
+use sluice_ipc::transport::Listener;
+use sluice_ipc::Snapshot;
+use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
-#[tokio::main]
-async fn main() -> Result<()> {
+use crate::apps::AppTable;
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -29,10 +34,31 @@ async fn main() -> Result<()> {
         "sluiced starting"
     );
 
-    let mut capture = platform_capture()?;
+    match serve().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("sluiced: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn serve() -> Result<()> {
+    // Bind first: the endpoint admits one daemon, so a second instance stops
+    // here instead of restarting the first one's capture session.
+    let listener = Listener::bind().context("could not open the IPC endpoint")?;
+    let (mut capture, mut resolver) = platform()?;
+
+    let (snapshots, rx) = watch::channel(Snapshot {
+        unix_ms: unix_ms(),
+        apps: Vec::new(),
+    });
+    let server = tokio::spawn(server::run(listener, rx));
+
     let mut capture_ok = true;
-    let mut engine: RateEngine<Pid> = RateEngine::new();
+    let mut table = AppTable::default();
     let mut deltas = Vec::new();
+    let mut resolved: HashMap<Pid, AppInfo> = HashMap::new();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     let mut last = Instant::now();
 
@@ -49,16 +75,17 @@ async fn main() -> Result<()> {
                         capture_ok = false;
                     }
                 }
-                for d in &deltas {
-                    engine.record(d.pid, d.direction, d.bytes);
-                }
                 let now = Instant::now();
-                let mut rates = engine.tick(now.duration_since(last));
-                last = now;
-                rates.sort_by_key(|(_, r)| Reverse(r.up_bps.saturating_add(r.down_bps)));
-                for (pid, r) in rates.iter().take(5) {
-                    tracing::debug!(pid, up = r.up_bps, down = r.down_bps, "rate");
+                resolved.clear();
+                for d in &deltas {
+                    let info = resolved
+                        .entry(d.pid)
+                        .or_insert_with(|| resolver.resolve(d.pid));
+                    table.record(info, d.pid, d.direction, d.bytes, now);
                 }
+                let snapshot = table.tick(now.duration_since(last), now, unix_ms());
+                last = now;
+                snapshots.send_replace(snapshot);
             }
             _ = &mut shutdown => {
                 tracing::info!("shutting down");
@@ -66,20 +93,38 @@ async fn main() -> Result<()> {
             }
         }
     }
+
+    server.abort();
+    // Dropping the capture stops the ETW session.
+    drop(capture);
     Ok(())
 }
 
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+type Platform = (Box<dyn Capture>, Box<dyn AppResolver>);
+
 #[cfg(windows)]
-fn platform_capture() -> Result<Box<dyn Capture>> {
-    Ok(Box::new(sluice_capture_win::EtwCapture::new()?))
+fn platform() -> Result<Platform> {
+    Ok((
+        Box::new(sluice_capture_win::EtwCapture::new()?),
+        Box::new(sluice_capture_win::process::WinAppResolver::default()),
+    ))
 }
 
 #[cfg(target_os = "linux")]
-fn platform_capture() -> Result<Box<dyn Capture>> {
-    Ok(Box::new(sluice_capture_linux::EbpfCapture::new()?))
+fn platform() -> Result<Platform> {
+    Ok((
+        Box::new(sluice_capture_linux::EbpfCapture::new()?),
+        Box::new(sluice_capture_linux::process::ProcAppResolver::default()),
+    ))
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn platform_capture() -> Result<Box<dyn Capture>> {
+fn platform() -> Result<Platform> {
     anyhow::bail!("unsupported operating system")
 }
