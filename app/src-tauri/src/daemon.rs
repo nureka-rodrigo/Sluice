@@ -1,6 +1,7 @@
 //! Subscription to `sluiced`: forwards snapshots and the connection state
 //! to the webview as events.
 
+use std::future::Future;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -10,6 +11,23 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 /// How long to wait before reconnecting after any error.
 const RETRY_DELAY: Duration = Duration::from_secs(2);
+
+/// How long `subscribe` or one `next` may take before the service counts
+/// as gone. The daemon sends a snapshot every second, so silence this long
+/// means it is hung or the pipe is stuck.
+const LIVENESS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// `fut`, or `Disconnected` if it takes longer than `limit`. The future is
+/// dropped on timeout; callers must not reuse what it borrowed (`next` is
+/// not cancel-safe).
+async fn within<T>(
+    limit: Duration,
+    fut: impl Future<Output = Result<T, ClientError>>,
+) -> Result<T, ClientError> {
+    tokio::time::timeout(limit, fut)
+        .await
+        .unwrap_or(Err(ClientError::Disconnected))
+}
 
 /// What the webview shows about the service.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -67,17 +85,18 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
-/// One connection: returns the error that ended it. `next` is not
-/// cancel-safe, so it is awaited directly and the whole subscription is
-/// dropped on error.
+/// One connection: returns the error that ended it. Each call is bounded by
+/// `LIVENESS_TIMEOUT`, so a silent service reads as disconnected. `next` is
+/// not cancel-safe, so on any error (a timeout included) the whole
+/// subscription is dropped and never reused.
 async fn run_once(app: &AppHandle) -> ClientError {
-    let mut sub = match subscribe().await {
+    let mut sub = match within(LIVENESS_TIMEOUT, subscribe()).await {
         Ok(sub) => sub,
         Err(e) => return e,
     };
     set_status(app, DaemonStatus::Connected);
     loop {
-        match sub.next().await {
+        match within(LIVENESS_TIMEOUT, sub.next()).await {
             Ok(snapshot) => {
                 let _ = app.emit("snapshot", snapshot);
             }
@@ -120,6 +139,31 @@ mod tests {
         for e in &others {
             assert_eq!(status_for(e), DaemonStatus::NotRunning, "{e:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn silent_call_times_out_as_disconnected() {
+        let never = std::future::pending::<Result<(), ClientError>>();
+        let err = within(Duration::from_millis(20), never).await.unwrap_err();
+        assert!(matches!(err, ClientError::Disconnected), "{err:?}");
+        assert_eq!(status_for(&err), DaemonStatus::NotRunning);
+    }
+
+    #[tokio::test]
+    async fn prompt_call_passes_through() {
+        let ok = within(Duration::from_secs(5), async { Ok::<_, ClientError>(7) }).await;
+        assert_eq!(ok.unwrap(), 7);
+        let err = within(Duration::from_secs(5), async {
+            Err::<(), _>(ClientError::NotRunning)
+        })
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ClientError::NotRunning), "{err:?}");
+    }
+
+    #[test]
+    fn liveness_timeout_is_five_seconds() {
+        assert_eq!(LIVENESS_TIMEOUT, Duration::from_secs(5));
     }
 
     #[test]
