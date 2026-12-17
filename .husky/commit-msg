@@ -1,0 +1,23 @@
+# Enforce Conventional Commits: release-please derives versions from them.
+# Format: type(optional-scope)!: summary
+msg_file="$1"
+first_line=$(head -n 1 "$msg_file")
+
+case "$first_line" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+
+pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9][a-z0-9-]*\))?!?: .+'
+if ! printf '%s' "$first_line" | grep -Eq "$pattern"; then
+  echo "Commit message must follow Conventional Commits, e.g.:" >&2
+  echo "  feat(daemon): stream snapshots over IPC" >&2
+  echo "  fix(store): roll up minutes at UTC midnight" >&2
+  echo "Allowed types: build chore ci docs feat fix perf refactor revert style test" >&2
+  echo "Got: $first_line" >&2
+  exit 1
+fi
+
+if [ "${#first_line}" -gt 100 ]; then
+  echo "Commit subject is longer than 100 characters." >&2
+  exit 1
+fi

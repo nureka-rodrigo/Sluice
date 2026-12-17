@@ -1,25 +1,84 @@
-# Contributing
+# Contributing to Sluice
 
-Thanks for helping. Sluice is GPLv3; by contributing you agree your work is released under it.
+Thanks for helping. Sluice is licensed under GPL-3.0; by contributing you agree your work is released under the same licence. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Ground rules
 
 - **No telemetry, no network calls home.** Sluice is local-only.
-- **The daemon is privileged.** Validate every IPC message, never trust a client, keep it least-privilege.
+- **The daemon is privileged.** Validate every IPC message, never trust a client, keep least privilege.
 - **Never add latency to uncapped traffic.** Games must not pass through Sluice.
 - **Stay light.** The daemon budget is under 30 MB RAM and under 1% CPU when idle.
+- **Security issues go through private reporting**, never public issues. See [SECURITY.md](SECURITY.md).
 
-## Before opening a pull request
+## Getting set up (Windows 10/11)
 
-```powershell
-cargo fmt --all
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cd app; pnpm build
-```
+1. Install [rustup](https://rustup.rs) (stable, MSVC) and Visual Studio Build Tools with the **Desktop development with C++** workload.
+2. Install Node.js 22+ and pnpm 10 (`corepack enable` picks the version from `package.json`).
+3. Clone and install:
 
-Add a line under `[Unreleased]` in `CHANGELOG.md` for user-visible changes.
+   ```powershell
+   git clone https://github.com/nureka-rodrigo/Sluice
+   cd Sluice
+   pnpm install          # front-end packages + git hooks (husky)
+   cargo build
+   cargo test
+   pnpm app:dev          # run the GUI
+   ```
+
+Linux backends are stubs for now; Linux contributors can work on `sluice-core`, `sluice-store`, `sluice-ipc` and the CLI.
+
+## Workflow
+
+`main` is protected: nobody pushes to it directly, maintainers included.
+
+1. Open or pick an issue. For bigger changes, agree on the approach in the issue first.
+2. Fork, or create a branch in this repo named `type/short-description`, e.g. `feat/etw-capture`, `fix/ipc-frame-limit`, `docs/readme-install`.
+3. Commit using [Conventional Commits](#commit-messages). The `commit-msg` hook checks the format.
+4. Push and open a pull request against `main`. Fill in the template.
+5. CI must pass (`CI OK` and `Conventional Commit title`). A maintainer reviews.
+6. The PR is **squash-merged**. Its title becomes the commit on `main`, so it must be a Conventional Commit too.
+
+Keep PRs focused: one logical change each. Rebase on `main` when it moves; do not merge `main` into your branch.
 
 ## Commit messages
 
-[Conventional Commits](https://www.conventionalcommits.org/): `feat(core): ...`, `fix(daemon): ...`, `docs: ...`.
+```
+type(optional-scope)!: short summary in the imperative
+
+Optional body: what and why, wrapped at 72 characters.
+
+Optional footer: Closes #123, BREAKING CHANGE: ...
+```
+
+| Type | Use for | Version effect |
+|---|---|---|
+| `feat` | a user-visible feature | minor |
+| `fix` | a bug fix | patch |
+| `perf` | a performance improvement | patch |
+| `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `style` | everything else | none |
+| `!` after the type, or a `BREAKING CHANGE:` footer | an incompatible change | major (minor before 1.0) |
+
+Scopes are crate or area names: `core`, `store`, `ipc`, `capture`, `limit`, `daemon`, `cli`, `app`, `installer`, `deps`.
+
+## Git hooks
+
+`pnpm install` installs [husky](https://typicode.github.io/husky/) hooks:
+
+| Hook | Runs |
+|---|---|
+| `commit-msg` | Conventional Commit check |
+| `pre-commit` | `cargo fmt --all -- --check` |
+| `pre-push` | `cargo clippy -D warnings`, `cargo test`, front-end build |
+
+CI runs the same checks, so skipping hooks only moves the failure to CI.
+
+## Code style
+
+- Rust: `rustfmt` defaults (see `rustfmt.toml`), `clippy` clean with `-D warnings`. No `unwrap()` in the daemon outside tests.
+- TypeScript: `strict` mode; keep UI logic thin, the daemon owns the data.
+- Tests: new behaviour comes with tests. Unit tests live next to the code (`#[cfg(test)]`).
+- OS-specific code stays in the backend crates behind `cfg(target_os)`; `sluice-core` never calls OS APIs.
+
+## Releases
+
+Versions follow [Semantic Versioning](https://semver.org/) and are automated with release-please. You never edit version numbers or `CHANGELOG.md` by hand. Details for maintainers: [docs/MAINTAINING.md](docs/MAINTAINING.md).
