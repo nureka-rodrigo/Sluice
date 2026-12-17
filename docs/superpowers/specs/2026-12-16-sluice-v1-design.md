@@ -273,7 +273,10 @@ The GUI follows Google's Material Design 3 (Material You) guidelines: <https://m
 - **Type:** the M3 type scale (`display`, `headline`, `title`, `body`, `label`) as `--md-sys-typescale-*` tokens. Roboto Flex for text and Roboto Mono (tabular figures) for rates and byte counts, **self-hosted** in the app bundle; no Google Fonts CDN.
 - **Shape, elevation, state:** M3 corner shape scale, tonal elevation (surface tint) rather than heavy shadows, and M3 state layers for hover, focus and pressed. Visible focus rings for keyboard use.
 - **Components:** built in SolidJS following M3 specs: top app bar, navigation rail (one destination per screen), data table, filled/tonal/text buttons, chips (limit presets), slider (limit), switch (block toggle), banner (service status), snackbar, dialogs, menus, tooltips. No component library: Material Web is web-components based and would add weight and a dependency to fetch; the M3 token set and component specs are enough for a small app.
-- **Icons:** Material Symbols (Apache-2.0, compatible with GPL-3.0) as inline SVG, only the glyphs used; app icons are the executables' own icons.
+- **Icons** *(user decision, 2026-12-17)*:
+  - UI icons are the mockup's own outline set, drawn inline as SVG: a 24 px grid, 2 px round strokes, `currentColor`, no fill. They replace Material Symbols.
+  - The Sluice logo is the mockup's mark: two signal arcs over a dot on a mast. It is used in the drawer and as the app and tray icon.
+  - Apps show the executables' own icons.
 - **Motion:** M3 easing and duration tokens, applied to transitions and charts only; respects `prefers-reduced-motion`.
 - **Density:** dense but calm. Tables use M3 compact density; numbers are monospace and right-aligned.
 - **Accessibility:** WCAG 2.1 AA contrast, full keyboard navigation, readable at 125–150% scaling.
