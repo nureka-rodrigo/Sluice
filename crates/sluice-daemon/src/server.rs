@@ -10,8 +10,8 @@ use std::time::Duration;
 use anyhow::{bail, Context};
 use sluice_ipc::transport::Listener;
 use sluice_ipc::{
-    encode, read_frame_limited, Error as IpcError, Request, Response, Snapshot, MAX_REQUEST_FRAME,
-    PROTOCOL_VERSION,
+    encode, read_frame_limited, ConnectionsFrame, Error as IpcError, Request, Response, Snapshot,
+    MAX_REQUEST_FRAME, PROTOCOL_VERSION,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{watch, Semaphore};
@@ -58,6 +58,7 @@ const NOT_SUPPORTED: &str = "not supported yet";
 pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
     mut stream: S,
     snapshots: watch::Receiver<Snapshot>,
+    connections: watch::Receiver<ConnectionsFrame>,
 ) -> anyhow::Result<()> {
     let first = match timeout(HELLO_TIMEOUT, read_request(&mut stream)).await {
         Err(_) => bail!("no Hello within {}s", HELLO_TIMEOUT.as_secs()),
@@ -100,10 +101,16 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
                 let snapshot = snapshots.borrow().clone();
                 send(&mut stream, &Response::Snapshot { snapshot }).await?;
             }
-            Request::Subscribe => return stream_snapshots(stream, snapshots).await,
-            Request::SubscribeConnections
-            | Request::SetLimit { .. }
-            | Request::RemoveLimit { .. } => {
+            Request::Subscribe => {
+                return stream_updates(stream, snapshots, |snapshot| {
+                    Ok(encode(&Response::Snapshot { snapshot })?)
+                })
+                .await;
+            }
+            Request::SubscribeConnections => {
+                return stream_updates(stream, connections, fit_connections).await;
+            }
+            Request::SetLimit { .. } | Request::RemoveLimit { .. } => {
                 send(
                     &mut stream,
                     &Response::Error {
@@ -138,7 +145,11 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 /// At most [`MAX_CLIENTS`] are served at once; one more is sent
 /// `Error { "too many clients" }` and disconnected, in a task of its own so
 /// the accept loop never waits on it.
-pub async fn run(listener: Listener, snapshots: watch::Receiver<Snapshot>) {
+pub async fn run(
+    listener: Listener,
+    snapshots: watch::Receiver<Snapshot>,
+    connections: watch::Receiver<ConnectionsFrame>,
+) {
     let slots = Arc::new(Semaphore::new(MAX_CLIENTS));
     let rejecting = Arc::new(Semaphore::new(MAX_REJECTING));
     loop {
@@ -162,8 +173,9 @@ pub async fn run(listener: Listener, snapshots: watch::Receiver<Snapshot>) {
             continue;
         };
         let snapshots = snapshots.clone();
+        let connections = connections.clone();
         tokio::spawn(async move {
-            if let Err(e) = serve_client(stream, snapshots).await {
+            if let Err(e) = serve_client(stream, snapshots, connections).await {
                 tracing::debug!(error = format!("{e:#}"), "IPC client dropped");
             }
             drop(slot);
@@ -208,23 +220,61 @@ fn request_name(request: &Request) -> &'static str {
     }
 }
 
-/// Push the current snapshot, then one per update, until the client leaves.
+/// Most halvings of an oversize connections frame before giving up. Each
+/// halves the rows, so this cuts all of [`sluice_ipc::MAX_CONNECTION_ROWS`].
+const MAX_FIT_ATTEMPTS: usize = 16;
+
+/// Encode `frame` as a `Connections` reply that fits [`sluice_ipc::MAX_FRAME`].
+///
+/// The tracker only estimates the frame's size. If the encoding is too big,
+/// rows are dropped from the end (the quietest, as rows are sorted busiest
+/// first) and counted in `omitted`, halving until it fits, so a frame never
+/// fails to send. `encode` is the judge of the size.
+fn fit_connections(mut frame: ConnectionsFrame) -> anyhow::Result<Vec<u8>> {
+    for _ in 0..MAX_FIT_ATTEMPTS {
+        match encode(&Response::Connections {
+            frame: frame.clone(),
+        }) {
+            Err(IpcError::TooLarge(_)) if !frame.rows.is_empty() => {
+                let keep = frame.rows.len() / 2;
+                let cut = u32::try_from(frame.rows.len() - keep).unwrap_or(u32::MAX);
+                frame.rows.truncate(keep);
+                frame.omitted = frame.omitted.saturating_add(cut);
+            }
+            other => return Ok(other?),
+        }
+    }
+    bail!("connections frame does not fit even when halved {MAX_FIT_ATTEMPTS} times")
+}
+
+/// Push the current value, then one per update, until the client leaves.
+/// `to_frame` turns a value into the bytes of its reply (one whole frame).
 ///
 /// A subscriber has nothing more to say, so any byte it sends is a protocol
 /// violation. Reading raw bytes (not whole frames) keeps the `select!` safe:
 /// dropping a half-read frame would lose data, dropping a `read` loses none.
-async fn stream_snapshots<S: AsyncRead + AsyncWrite + Unpin>(
+///
+/// Each subscriber has its own receiver and writes in its own task, so a
+/// slow one stalls nobody: its write times out and it is dropped. The value
+/// is encoded here, per subscriber, so nothing is encoded while nobody is
+/// subscribed.
+async fn stream_updates<S, T>(
     mut stream: S,
-    mut snapshots: watch::Receiver<Snapshot>,
-) -> anyhow::Result<()> {
+    mut updates: watch::Receiver<T>,
+    to_frame: impl Fn(T) -> anyhow::Result<Vec<u8>>,
+) -> anyhow::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    T: Clone,
+{
     let mut scratch = [0u8; 64];
     loop {
         // `borrow_and_update` marks this value seen, so `changed()` below
         // fires only for newer ones. Clone so the lock is not held over await.
-        let snapshot = snapshots.borrow_and_update().clone();
-        send(&mut stream, &Response::Snapshot { snapshot }).await?;
+        let value = updates.borrow_and_update().clone();
+        send_frame(&mut stream, &to_frame(value)?).await?;
         tokio::select! {
-            changed = snapshots.changed() => {
+            changed = updates.changed() => {
                 if changed.is_err() {
                     return Ok(()); // daemon is shutting down
                 }
@@ -252,8 +302,12 @@ async fn read_request<R: AsyncRead + Unpin>(reader: &mut R) -> anyhow::Result<Op
 /// Write one response. Never flushes: on a pipe a flush blocks a thread
 /// until the client reads, so clients that never read could pin them all.
 async fn send<W: AsyncWrite + Unpin>(writer: &mut W, response: &Response) -> anyhow::Result<()> {
-    let frame = encode(response)?;
-    timeout(WRITE_TIMEOUT, writer.write_all(&frame))
+    send_frame(writer, &encode(response)?).await
+}
+
+/// Write one already encoded frame, with the same rules as [`send`].
+async fn send_frame<W: AsyncWrite + Unpin>(writer: &mut W, frame: &[u8]) -> anyhow::Result<()> {
+    timeout(WRITE_TIMEOUT, writer.write_all(frame))
         .await
         .context("client is not reading")??;
     Ok(())
@@ -264,7 +318,10 @@ mod tests {
     use super::*;
     use sluice_core::{AppId, Counter, LimitRule, Rate};
     use sluice_ipc::transport::{connect_at, Listener};
-    use sluice_ipc::{read_frame, write_frame, AppStat, Response, MAX_FRAME, PROTOCOL_VERSION};
+    use sluice_ipc::{
+        read_frame, write_frame, AppStat, ConnState, Connection, Response, Scope, Transport,
+        MAX_FRAME, PROTOCOL_VERSION,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
     use tokio::task::JoinHandle;
 
@@ -287,12 +344,57 @@ mod tests {
         }
     }
 
+    fn conn_row(remote_port: u16) -> Connection {
+        Connection {
+            app: AppId(r"C:\Games\Diskord.exe".into()),
+            name: "Diskord".into(),
+            pid: 4242,
+            transport: Transport::Tcp,
+            state: ConnState::Established,
+            local_port: 50_000,
+            remote_ip: Some("203.0.113.9".parse().unwrap()),
+            remote_port: Some(remote_port),
+            host: Some("example.test".into()),
+            scope: Some(Scope::Internet),
+            rate: Rate {
+                up_bps: 1,
+                down_bps: 2,
+            },
+            first_seen_ms: 5,
+            before_start: false,
+        }
+    }
+
+    fn conns(unix_ms: u64) -> ConnectionsFrame {
+        ConnectionsFrame {
+            unix_ms,
+            rows: vec![conn_row(443)],
+            omitted: 0,
+            untracked: 0,
+        }
+    }
+
     /// Start `serve_client` on one half of a duplex stream.
     fn connect(initial: Snapshot) -> (DuplexStream, watch::Sender<Snapshot>, Served) {
+        let (client, snapshots, _connections, served) = connect_both(initial, conns(0));
+        (client, snapshots, served)
+    }
+
+    /// Like [`connect`], with the connection frames under the test's control.
+    fn connect_both(
+        initial: Snapshot,
+        frame: ConnectionsFrame,
+    ) -> (
+        DuplexStream,
+        watch::Sender<Snapshot>,
+        watch::Sender<ConnectionsFrame>,
+        Served,
+    ) {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let (tx, rx) = watch::channel(initial);
-        let served = tokio::spawn(serve_client(server, rx));
-        (client, tx, served)
+        let (frames, frames_rx) = watch::channel(frame);
+        let served = tokio::spawn(serve_client(server, rx, frames_rx));
+        (client, tx, frames, served)
     }
 
     async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(client: &mut S) {
@@ -406,7 +508,8 @@ mod tests {
         // must give up on this client rather than wait forever.
         let (mut client, server) = tokio::io::duplex(64);
         let (tx, rx) = watch::channel(snap(1));
-        let served = tokio::spawn(serve_client(server, rx));
+        let (_frames, frames_rx) = watch::channel(conns(0));
+        let served = tokio::spawn(serve_client(server, rx, frames_rx));
         write_frame(
             &mut client,
             &Request::Hello {
@@ -523,20 +626,171 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subscribe_connections_not_supported_yet() {
-        let (mut client, _tx, _served) = connect(snap(0));
+    async fn subscribe_connections_streams_each_change() {
+        let (mut client, _snapshots, frames, served) = connect_both(snap(1), conns(1));
         handshake(&mut client).await;
 
         write_frame(&mut client, &Request::SubscribeConnections)
             .await
             .unwrap();
-
-        assert_eq!(
-            read_frame::<_, Response>(&mut client).await.unwrap(),
-            Response::Error {
-                message: "not supported yet".into()
+        // The current frame at once, then every change; nothing else.
+        for unix_ms in 1..=3 {
+            if unix_ms > 1 {
+                frames.send(conns(unix_ms)).unwrap();
             }
+            let reply: Response = read_frame(&mut client).await.unwrap();
+            assert_eq!(
+                reply,
+                Response::Connections {
+                    frame: conns(unix_ms)
+                }
+            );
+        }
+
+        drop(client);
+        let result = tokio::time::timeout(Duration::from_secs(5), served)
+            .await
+            .expect("subscribe did not end on client EOF")
+            .unwrap();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn connections_subscriber_that_sends_data_is_dropped() {
+        let (mut client, _snapshots, _frames, served) = connect_both(snap(1), conns(1));
+        handshake(&mut client).await;
+        write_frame(&mut client, &Request::SubscribeConnections)
+            .await
+            .unwrap();
+        let _first: Response = read_frame(&mut client).await.unwrap();
+
+        client.write_all(b"x").await.unwrap();
+
+        let result = tokio::time::timeout(Duration::from_secs(5), served)
+            .await
+            .expect("subscriber that talked was not dropped")
+            .unwrap();
+        assert!(result.is_err(), "{result:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connections_subscriber_that_never_reads_is_dropped() {
+        let (mut client, server) = tokio::io::duplex(64);
+        let (_snapshots, rx) = watch::channel(snap(1));
+        let (frames, frames_rx) = watch::channel(conns(1));
+        let served = tokio::spawn(serve_client(server, rx, frames_rx));
+        write_frame(
+            &mut client,
+            &Request::Hello {
+                protocol: PROTOCOL_VERSION,
+            },
+        )
+        .await
+        .unwrap();
+        let _hello: Response = read_frame(&mut client).await.unwrap();
+        write_frame(&mut client, &Request::SubscribeConnections)
+            .await
+            .unwrap();
+        frames.send(conns(2)).unwrap();
+
+        let result = tokio::time::timeout(Duration::from_secs(60), served)
+            .await
+            .expect("stalled writer was never dropped")
+            .unwrap();
+        assert!(result.is_err(), "expected a write timeout, got {result:?}");
+    }
+
+    #[tokio::test]
+    async fn snapshot_and_connections_subscribers_coexist() {
+        let (snapshots, snapshots_rx) = watch::channel(snap(1));
+        let (frames, frames_rx) = watch::channel(conns(1));
+        let mut watchers = Vec::new();
+        for request in [Request::Subscribe, Request::SubscribeConnections] {
+            let (mut client, server) = tokio::io::duplex(64 * 1024);
+            let served = tokio::spawn(serve_client(
+                server,
+                snapshots_rx.clone(),
+                frames_rx.clone(),
+            ));
+            handshake(&mut client).await;
+            write_frame(&mut client, &request).await.unwrap();
+            watchers.push((client, served));
+        }
+        let snapshot_reply = |n| Response::Snapshot { snapshot: snap(n) };
+        let frame_reply = |n| Response::Connections { frame: conns(n) };
+
+        for n in 1..=3 {
+            if n > 1 {
+                snapshots.send(snap(n)).unwrap();
+                frames.send(conns(n)).unwrap();
+            }
+            // Each subscriber gets its own kind of message and no other.
+            let got: Response = read_frame(&mut watchers[0].0).await.unwrap();
+            assert_eq!(got, snapshot_reply(n));
+            let got: Response = read_frame(&mut watchers[1].0).await.unwrap();
+            assert_eq!(got, frame_reply(n));
+        }
+
+        // A frame that changes alone reaches only the connections client:
+        // the snapshot client's next message is the next snapshot.
+        frames.send(conns(4)).unwrap();
+        let got: Response = read_frame(&mut watchers[1].0).await.unwrap();
+        assert_eq!(got, frame_reply(4));
+        snapshots.send(snap(4)).unwrap();
+        let got: Response = read_frame(&mut watchers[0].0).await.unwrap();
+        assert_eq!(got, snapshot_reply(4));
+    }
+
+    /// The tracker's size estimate can be wrong. Rows whose text escapes to
+    /// six bytes a character make a frame over `MAX_FRAME`; the stream must
+    /// still deliver a valid frame, dropping rows from the end.
+    #[tokio::test]
+    async fn oversize_connections_frame_is_cut_from_the_end() {
+        const ROWS: u16 = 1_000;
+        let mut frame = conns(1);
+        // Control characters JSON-escape to `\u0001`: six bytes each.
+        let nasty = "\u{1}".repeat(1_000);
+        frame.rows = (0..ROWS)
+            .map(|i| Connection {
+                name: nasty.clone(),
+                host: Some(nasty.clone()),
+                ..conn_row(i)
+            })
+            .collect();
+        frame.omitted = 7;
+        assert!(
+            matches!(
+                encode(&Response::Connections {
+                    frame: frame.clone()
+                }),
+                Err(IpcError::TooLarge(_))
+            ),
+            "the fixture must be oversize"
         );
+
+        let (mut client, _snapshots, _frames, _served) = connect_both(snap(1), frame.clone());
+        handshake(&mut client).await;
+        write_frame(&mut client, &Request::SubscribeConnections)
+            .await
+            .unwrap();
+        let reply: Response = read_frame(&mut client).await.unwrap();
+
+        let Response::Connections { frame: got } = reply else {
+            panic!("expected a connections frame, got {reply:?}");
+        };
+        assert!(got.rows.len() < frame.rows.len());
+        assert!(!got.rows.is_empty());
+        assert_eq!(
+            got.rows,
+            frame.rows[..got.rows.len()],
+            "rows are cut from the end"
+        );
+        assert_eq!(
+            got.omitted,
+            7 + u32::try_from(frame.rows.len() - got.rows.len()).unwrap()
+        );
+        assert_eq!(got.unix_ms, frame.unix_ms);
+        assert_eq!(got.untracked, frame.untracked);
     }
 
     #[tokio::test]
@@ -679,7 +933,8 @@ mod tests {
             let endpoint = unique_endpoint();
             let listener = Listener::bind_at(&endpoint).unwrap();
             let (tx, rx) = watch::channel(big_snap(0));
-            let server = tokio::spawn(run(listener, rx));
+            let (_frames, frames_rx) = watch::channel(conns(0));
+            let server = tokio::spawn(run(listener, rx, frames_rx));
             let ticker = tokio::spawn(async move {
                 let mut n = 0;
                 loop {
@@ -744,7 +999,8 @@ mod tests {
         let endpoint = unique_endpoint();
         let listener = Listener::bind_at(&endpoint).unwrap();
         let (_tx, rx) = watch::channel(snap(5));
-        let server = tokio::spawn(run(listener, rx));
+        let (_frames, frames_rx) = watch::channel(conns(0));
+        let server = tokio::spawn(run(listener, rx, frames_rx));
 
         // A completed handshake proves the server holds a slot for the client.
         let mut held = Vec::new();

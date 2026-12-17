@@ -70,15 +70,13 @@ async fn serve() -> Result<()> {
         unix_ms: unix_ms(),
         ..Snapshot::default()
     });
-    let server = tokio::spawn(server::run(listener, rx));
-    // The connection stream is served from this channel once the server
-    // takes its receiver; until then this one keeps the channel open.
-    let (connection_frames, _connections_rx) = watch::channel(ConnectionsFrame {
+    let (connection_frames, connections_rx) = watch::channel(ConnectionsFrame {
         unix_ms: unix_ms(),
         rows: Vec::new(),
         omitted: 0,
         untracked: 0,
     });
+    let server = tokio::spawn(server::run(listener, rx, connections_rx));
 
     let mut capture_ok = true;
     let mut table = AppTable::default();
