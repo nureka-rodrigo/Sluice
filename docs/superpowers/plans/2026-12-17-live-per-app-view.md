@@ -530,7 +530,7 @@ After PR 1 is squash-merged, run `git rebase --onto origin/main feat/live-per-ap
     - Focus: visible `:focus-visible` ring in `primary`. Respect `prefers-reduced-motion`.
     - Icons in `icons.tsx` are the Material Symbols paths actually used (`favorite`, `error`, `apps` as the generic app icon), each as a Solid component with `aria-hidden`.
   - Columns: icon, App, Download, Upload, Total, last 60 s (an inline `<svg><polyline points=…>` 80×20).
-  - A row with `up_bps + down_bps === 0` gets the class `idle` (`opacity: .45`).
+  - A row with `up_bps + down_bps === 0` gets the class `idle`. Idle rows dim by colour, not opacity, so the text keeps WCAG AA contrast: their cells (rates included) use `--md-sys-color-on-surface-variant`, and only the icon and sparkline fade (`opacity: .45`).
   - Sparkline stroke: `primary` (it shows combined speed, so neither traffic colour).
   - Icons: call `invoke("app_icon", { path: a.app })` once per app id, cached in a signal map. If it fails, show a generic inline SVG icon.
   - Unlisten everything in `onCleanup`.
