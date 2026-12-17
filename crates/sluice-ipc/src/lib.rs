@@ -69,7 +69,8 @@ pub struct AppStat {
     pub name: String,
     pub pids: Vec<Pid>,
     pub rate: Rate,
-    pub today: Counter,
+    /// Bytes since `sluiced` started.
+    pub total: Counter,
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -4,6 +4,9 @@
 //! Current state: runs the 1 Hz rate loop over the platform capture backend.
 //! Service registration and the IPC server come next.
 
+#[allow(dead_code)] // wired into the 1 Hz loop in Task 6
+mod apps;
+
 use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 
