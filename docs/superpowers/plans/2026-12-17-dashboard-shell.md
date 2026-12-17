@@ -344,7 +344,71 @@
   - Take light and dark screenshots at 1440×900 and at 800×900 into the scratchpad, and attach their paths to the report.
 - [ ] **Step 5:** Commit `feat(app): Live dashboard with stat cards, activity chart and top apps`.
 
-### Task 9: Docs
+### Task 9: User revisions *(user request, 2026-12-17)*
+
+**Files:**
+- Modify: `app/src/Shell.tsx`, `app/src/App.tsx`, `app/src/styles.css`, `app/src/styles.test.ts`, `app/src/icons.tsx` (add `MenuIcon`, in the same style), `app/src/ActivityChart.tsx`, `app/src/live.ts`, `app/src/live.test.ts`
+- Create: `app/src/drawerStore.ts` (Solid signal plus a `localStorage` read and write; no Solid in anything the node tests import)
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // live.ts
+  export function yScale(maxBitsPerSec: number): { top: number; step: number };
+  export function axisRate(bitsPerSec: number, unitOf: number): string;
+  // drawerStore.ts
+  export const DRAWER_KEY = "sluice.drawer";                 // "collapsed" | "expanded"
+  export const [collapsed, setCollapsed]: Signal<boolean>;   // read once at startup; storage errors → expanded, skip saving
+  ```
+  - `yScale`:
+    - `step` is the smallest nice number (1, 2, 2.5 or 5 × 10ⁿ) for which `ceil(max * 1.05 / step) ≤ 5`.
+    - `top = ceil(max * 1.05 / step) * step`, so the axis has 3–5 steps (4–6 gridlines including 0).
+    - For `max ≤ 0`, it returns `{ top: 8000, step: 2000 }` (8 Kbps).
+  - `axisRate`: formats a tick in bits per second using the unit of `unitOf` (the axis top), so every label shares one unit. It shows no trailing `.0`, keeps a needed decimal (such as `2.5`), and writes 0 as `0` plus the unit (for example `0 Mbps`).
+
+- [ ] **Step 1: Write the failing tests:**
+  - **`yScale`:**
+    - `yScale(61_400_000)` → `{ top: 80_000_000, step: 20_000_000 }`.
+    - `yScale(1_000_000)` → `{ top: 1_250_000, step: 250_000 }`.
+    - `yScale(0)` → `{ top: 8000, step: 2000 }`.
+    - `yScale(45_000)` → `{ top: 50_000, step: 10_000 }`; `yScale(2.1e9)` → `{ top: 2.5e9, step: 5e8 }`.
+    - For each of `[3_000, 999_999, 7.3e8]` and 200 random values from 1e2 to 1e11: `top >= max`, `top / step` is an integer between 3 and 5, and `step` has the form m×10ⁿ with m in {1, 2, 2.5, 5}.
+  - **`axisRate`:**
+    - `axisRate(60_000_000, 80_000_000) === "60 Mbps"`;
+    - `axisRate(0, 80_000_000) === "0 Mbps"`;
+    - `axisRate(250_000, 1_250_000) === "250 Kbps"`;
+    - `axisRate(1_250_000, 1_250_000) === "1.25 Mbps"`.
+  - **CSS contract in `styles.test.ts`:**
+    - `drawer_collapsed_is_rail`: a `.drawer--collapsed` rule sets `width: 80px` and hides `.drawer__label` and `.brand__name`.
+    - `no_trust_card`: neither `styles.css` nor `Shell.tsx` contains `trust`.
+    - `stats_grid_two_by_two`: `.stats` uses `minmax(min(240px, 100%), 1fr)`.
+- [ ] **Step 2:** Run `pnpm --dir app test`. Expected: FAIL.
+- [ ] **Step 3: Implement:**
+  1. **Remove the "Local only" trust card** completely: markup, CSS, and the `daemon` prop. The snapshot keeps its `daemon` field; the GUI does not show it for now.
+  2. **Collapsible drawer:**
+     - An icon button (`MenuIcon`) sits at the top of the drawer, with `aria-label` "Collapse sidebar" or "Expand sidebar" and `aria-expanded`.
+     - Collapsed, the drawer is an 80 px rail. It shows the logo mark alone (no "Sluice" text) and the nav icons, each with `title` and `aria-label`, and the Support link as its icon.
+     - The width changes over 200 ms with M3 standard easing, and not at all under `prefers-reduced-motion`.
+     - The state is saved under `DRAWER_KEY`.
+     - Below 900 px the drawer is always the rail and the button is hidden.
+  3. **Chart y-axis:**
+     - The y range is `[0, yScale(maxVisible).top]`, where `maxVisible` is the largest down or up value in the current series.
+     - Splits run from 0 to `top` in `step` increments, giving 4–6 gridlines at any size, the expanded dialog included.
+     - Labels use `axisRate(v, top)`. Remove `MIN_TOP_BPS` and the old `niceCeil` y logic. Keep `niceCeil` only if something else uses it.
+     - Give the x axis enough `size` and right padding that no label overlaps "0" or runs past the plot edge.
+  4. **Theme toggle:** the top bar becomes title, search, a flexible spacer, the demo chip (when shown), then the theme button at the far right. The button is vertically centred on the 48 px search pill, with the same right padding as the content cards.
+  5. **Stat cards:** `.stats` becomes `repeat(auto-fit, minmax(min(240px, 100%), 1fr))`, giving 4 across at 1440 and 2×2 at 800.
+- [ ] **Step 4:** Run the gate. Take screenshots into the scratchpad:
+  - `task9-wide.png` (1440×900, dark, drawer expanded);
+  - `task9-collapsed.png` (1440×900, drawer collapsed);
+  - `task9-800.png` (800×900);
+  - `task9-expanded.png` (dialog open);
+  - `task9-light.png`.
+
+  Let the demo run at least 15 s first. Check the y-axis top sits just above the peak, and that the toggle lines up at the right.
+- [ ] **Step 5:** Commit `feat(app): collapsible sidebar, adaptive chart axis, aligned theme toggle`.
+
+### Task 10: Docs
 
 **Files:**
 - Modify: `docs/superpowers/specs/2026-12-16-sluice-v1-design.md`, `README.md` (only where it describes the GUI or units)
@@ -352,7 +416,9 @@
 - [ ] **Step 1:** In the v1 spec:
   - §8.0 Units: replace "The first live table (PR #9) and `sluice top` show bytes per second. They switch to bits with the dashboard shell." with "The GUI and `sluice top` show bits per second (since the dashboard shell)."
   - §8.3 Theme: name the seed `#0B57D0`, the design's blue.
-  - §8.0 drawer: note that the trust card shows sluiced's working set and CPU.
+  - §8.0 drawer:
+    - Remove the trust card (user decision): the drawer holds the logo, Live, Apps and Support Sluice, and collapses to a rail (logo mark plus icons) with its state remembered.
+    - Remove Pause traffic from the target UI entirely. It is not planned (user decision, 2026-12-17), and the phase table loses it.
   - §8.0 top app bar: add the theme toggle (sun/moon). It follows Windows until pressed, then remembers the choice; Settings will later offer "Follow Windows".
   - §8.3 Theme: the scheme is chosen by `data-theme` on the root, set from the saved choice or the OS.
 - [ ] **Step 2:** Run `pnpm --dir app test` (a guard against nothing breaking) and check that the Markdown renders.

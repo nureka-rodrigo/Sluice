@@ -11,7 +11,7 @@ Turn the bare live table into the first version of the real Sluice app: the dash
 ## Goals
 
 - **App shell:**
-  - A navigation drawer with the logo, the **Live** and **Apps** destinations, the "Local only" trust card showing the daemon's own RAM and CPU, and the Support Sluice link at the bottom.
+  - A navigation drawer with the logo, the **Live** and **Apps** destinations, the Support Sluice link at the bottom.
   - Below 900 px of window width, the drawer collapses to an icon rail.
   - A top app bar with the page title and a search field ("Search apps") that filters apps by name on both screens.
   - A **theme toggle** (sun/moon) in the top bar *(user request, 2026-12-17)*: it follows Windows until pressed, then remembers the choice in local storage. "Follow Windows" returns with Settings.
@@ -79,3 +79,11 @@ For the daemon data, the alternative of computing the peak in the GUI was reject
   - Disconnected: the existing banner, with the cards and chart cleared.
 - Letter-avatar colours, as long as they come from M3 container roles.
 - How peak and self-stats are tested. They must be unit-tested with injected clocks and dates, not real time.
+
+## User revisions (2026-12-17, during build)
+
+- The "Local only" trust card is removed. The snapshot still carries the daemon's own stats, which the GUI does not show for now.
+- The drawer is collapsible. Collapsed, it is an icon rail showing the logo mark without the "Sluice" text, and the state is remembered.
+- The chart's y-axis adapts to the traffic: the top is a nice value just above the busiest point, with 4–6 gridlines and one unit per axis.
+- The theme toggle sits at the far right of the top bar.
+- **Pause traffic is dropped** from the target UI and is not planned.
