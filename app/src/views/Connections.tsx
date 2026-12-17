@@ -1,0 +1,314 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import {
+  filterConnections,
+  formatAge,
+  groupByApp,
+  keyConnections,
+  shownPort,
+  sortConnections,
+  stateLabel,
+  type AppGroup,
+  type SortKey,
+} from "../connections";
+import { connectionStream } from "../connectionsStream";
+import { demoConnections } from "../demo";
+import { formatRate } from "../format";
+import { CheckIcon } from "../icons";
+import { avatarLetter } from "../live";
+import type { Connection, ConnectionsFrame } from "../types";
+
+interface Props {
+  /** The top-bar search. */
+  query: string;
+  /** The service is running and speaking our protocol; the stream says nothing about that. */
+  connected: boolean;
+  /** False in a plain browser, where the rows are made up. */
+  inTauri: boolean;
+  /** App id -> PNG data URL, or null when the executable has no usable icon. */
+  icons: Map<string, string | null>;
+  /** Called with each new frame's rows, so the app can fetch icons it has not seen. */
+  onRows: (rows: Connection[]) => void;
+}
+
+type Entry =
+  | { id: string; kind: "row"; row: Connection }
+  | { id: string; kind: "group"; group: AppGroup };
+
+const COLUMNS: { key: SortKey; label: string; num?: boolean; first: "asc" | "desc" }[] = [
+  { key: "app", label: "App", first: "asc" },
+  { key: "host", label: "Remote host", first: "asc" },
+  { key: "port", label: "Port", first: "asc" },
+  { key: "proto", label: "Proto", first: "asc" },
+  { key: "state", label: "State", first: "asc" },
+  { key: "down", label: "↓ Down", num: true, first: "desc" },
+  { key: "up", label: "↑ Up", num: true, first: "desc" },
+  { key: "open", label: "Open", num: true, first: "desc" },
+];
+
+/** Rates of a connection that carries none (listening or closed) show a dash. */
+const quiet = (c: Connection) => c.state === "closed" || c.state === "listening";
+
+function Chip(props: { label: string; on: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" class="filter-chip" aria-pressed={props.on} onClick={props.onToggle}>
+      <Show when={props.on}>
+        <CheckIcon size={18} />
+      </Show>
+      {props.label}
+    </button>
+  );
+}
+
+export default function Connections(props: Props) {
+  const [frame, setFrame] = createSignal<ConnectionsFrame | null>(null);
+  const [sortKey, setSortKey] = createSignal<SortKey>("down");
+  const [sortDir, setSortDir] = createSignal<"asc" | "desc">("desc");
+  const [tcp, setTcp] = createSignal(true);
+  const [udp, setUdp] = createSignal(true);
+  const [internet, setInternet] = createSignal(true);
+  const [local, setLocal] = createSignal(true);
+  const [grouped, setGrouped] = createSignal(false);
+
+  const accept = (f: ConnectionsFrame) => {
+    if (!Array.isArray(f?.rows)) return;
+    setFrame(f);
+    props.onRows(f.rows);
+  };
+
+  // The stream runs only while this view is mounted and the window is shown.
+  onMount(() => {
+    if (!props.inTauri) {
+      accept(demoConnections());
+      const id = setInterval(() => accept(demoConnections()), 1000);
+      onCleanup(() => clearInterval(id));
+      return;
+    }
+
+    const stream = connectionStream(
+      {
+        listen: (onFrame) => listen<ConnectionsFrame>("connections", (e) => onFrame(e.payload)),
+        start: () => invoke("connections_start"),
+        stop: () => invoke("connections_stop"),
+        hidden: () => document.hidden,
+      },
+      accept,
+    );
+    const onVisibility = () => stream.visibilityChanged();
+    document.addEventListener("visibilitychange", onVisibility);
+    stream.mount();
+    onCleanup(() => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stream.unmount();
+    });
+  });
+
+  // Rows from before the service went away would look like a live list.
+  createEffect(on(() => props.connected, (c) => !c && setFrame(null), { defer: true }));
+
+  const shown = () => (props.connected ? frame() : null);
+  const filtered = createMemo(() =>
+    filterConnections(shown()?.rows ?? [], { text: props.query, tcp: tcp(), udp: udp(), internet: internet(), local: local() }),
+  );
+  const sorted = createMemo(() => sortConnections(filtered(), sortKey(), sortDir()));
+
+  const entries = createMemo<Entry[]>(() => {
+    const keyed = keyConnections(sorted());
+    if (!grouped()) return keyed.map((k) => ({ id: k.id, kind: "row", row: k.row }));
+    // Rows keep their id and order; each app's rows follow its header.
+    const ids = new Map(keyed.map((k) => [k.row, k.id]));
+    return groupByApp(sorted()).flatMap<Entry>((g) => [
+      { id: `g|${g.app}`, kind: "group", group: g },
+      ...g.rows.map((row): Entry => ({ id: ids.get(row)!, kind: "row", row })),
+    ]);
+  });
+  const byId = createMemo(() => new Map(entries().map((e) => [e.id, e])));
+  const ids = createMemo(() => entries().map((e) => e.id));
+
+  const now = () => frame()?.unix_ms ?? 0;
+  const omitted = () => shown()?.omitted ?? 0;
+
+  const emptyText = () => {
+    const q = props.query.trim();
+    if (q !== "") return `No connections match “${q}”`;
+    if (!props.connected) return "Connections show here once the Sluice service is running.";
+    if ((shown()?.rows.length ?? 0) > 0) return "No connections match these filters.";
+    return "No open connections.";
+  };
+
+  const sortBy = (key: SortKey, first: "asc" | "desc") => {
+    if (sortKey() === key) {
+      setSortDir(sortDir() === "asc" ? "desc" : "asc");
+    } else {
+      setSortKey(key);
+      setSortDir(first);
+    }
+  };
+  const ariaSort = (key: SortKey) =>
+    sortKey() === key ? (sortDir() === "asc" ? "ascending" : "descending") : "none";
+
+  const Avatar = (p: { app: string; name: string }) => (
+    <span class="avatar" aria-hidden="true">
+      <Show when={props.icons.get(p.app)} fallback={avatarLetter(p.name)}>
+        {(url) => <img src={url()} width={24} height={24} alt="" />}
+      </Show>
+    </span>
+  );
+
+  // Rows and headers keep their DOM from frame to frame: <For> matches them by id, and each
+  // reads its current data from `byId`. It holds the last value, because a line removed this
+  // frame can be read once more before it is disposed.
+  const entryOf = <K extends Entry["kind"]>(id: string) =>
+    createMemo<Extract<Entry, { kind: K }> | undefined>(
+      (prev) => (byId().get(id) as Extract<Entry, { kind: K }> | undefined) ?? prev,
+    );
+
+  const GroupLine = (p: { id: string }) => {
+    const entry = entryOf<"group">(p.id);
+    return (
+      <Show when={entry()}>
+        {(e) => <GroupCells group={e().group} />}
+      </Show>
+    );
+  };
+
+  const GroupCells = (p: { group: AppGroup }) => (
+    <tr class="conn__group">
+      <td class="conn__app">
+        <div class="conn__who">
+          <Avatar app={p.group.app} name={p.group.name} />
+          <span class="conn__name" title={p.group.app}>{p.group.name}</span>
+        </div>
+      </td>
+      <td colSpan={4} class="conn__count">
+        {p.group.count} {p.group.count === 1 ? "connection" : "connections"}
+      </td>
+      <td class="num down">{formatRate(p.group.down)}</td>
+      <td class="num up">{formatRate(p.group.up)}</td>
+      <td class="num" />
+    </tr>
+  );
+
+  const RowLine = (p: { id: string }) => {
+    const entry = entryOf<"row">(p.id);
+    return (
+      <Show when={entry()}>
+        {(e) => <RowCells c={e().row} />}
+      </Show>
+    );
+  };
+
+  const RowCells = (p: { c: Connection }) => {
+    const c = () => p.c;
+    const hostTip = () => {
+      const r = c();
+      if (r.remote_ip === null) return "Listening for incoming connections";
+      return r.host !== null ? `${r.host}\n${r.remote_ip}` : r.remote_ip;
+    };
+    return (
+      <tr classList={{ "conn--closed": c().state === "closed" }}>
+        <td class="conn__app">
+          <Show when={!grouped()}>
+            <div class="conn__who">
+              <Avatar app={c().app} name={c().name} />
+              <span class="conn__name" title={c().app}>{c().name}</span>
+            </div>
+          </Show>
+        </td>
+        <td class="conn__cell" title={hostTip()}>
+          <Show
+            when={c().remote_ip !== null}
+            fallback={<div class="conn__host conn__host--listen">— (listening)</div>}
+          >
+            <div class="conn__host">{c().host ?? c().remote_ip}</div>
+            <Show when={c().host !== null}>
+              <div class="conn__ip">{c().remote_ip}</div>
+            </Show>
+          </Show>
+        </td>
+        <td class="conn__port">{shownPort(c())}</td>
+        <td>{c().transport === "tcp" ? "TCP" : "UDP"}</td>
+        <td>{stateLabel(c().state)}</td>
+        <td class="num down">{quiet(c()) ? "—" : formatRate(c().rate.down_bps)}</td>
+        <td class="num up">{quiet(c()) ? "—" : formatRate(c().rate.up_bps)}</td>
+        <td class="num" title={c().before_start ? "open before Sluice started" : undefined}>
+          {formatAge(now() - c().first_seen_ms)}
+        </td>
+      </tr>
+    );
+  };
+
+  return (
+    <>
+      <div class="conn-controls">
+        <div class="chip-group" role="group" aria-label="Protocol">
+          <Chip label="TCP" on={tcp()} onToggle={() => setTcp(!tcp())} />
+          <Chip label="UDP" on={udp()} onToggle={() => setUdp(!udp())} />
+        </div>
+        <div class="chip-group" role="group" aria-label="Where to">
+          <Chip label="Internet" on={internet()} onToggle={() => setInternet(!internet())} />
+          <Chip label="Local network" on={local()} onToggle={() => setLocal(!local())} />
+        </div>
+        <button
+          type="button"
+          class="switch"
+          role="switch"
+          aria-checked={grouped()}
+          onClick={() => setGrouped(!grouped())}
+        >
+          <span class="switch__track"><span class="switch__thumb" /></span>
+          Group by app
+        </button>
+      </div>
+
+      <section class="card">
+        <div class="conn-scroll" role="region" aria-label="Connections table" tabindex="0">
+          <table class="conn">
+            <colgroup>
+              <col class="conn-app" />
+              <col />
+              <col class="conn-port" />
+              <col class="conn-proto" />
+              <col class="conn-state" />
+              <col class="col-num" />
+              <col class="col-num" />
+              <col class="col-num" />
+            </colgroup>
+            <thead>
+              <tr>
+                <For each={COLUMNS}>
+                  {(col) => (
+                    <th classList={{ num: col.num }} aria-sort={ariaSort(col.key)}>
+                      <button type="button" class="conn__sort" onClick={() => sortBy(col.key, col.first)}>
+                        {col.label}
+                        <span class="conn__dir" classList={{ "conn__dir--on": sortKey() === col.key }} aria-hidden="true">
+                          {sortKey() === col.key && sortDir() === "asc" ? "▲" : "▼"}
+                        </span>
+                      </button>
+                    </th>
+                  )}
+                </For>
+              </tr>
+            </thead>
+            <tbody>
+              <For
+                each={ids()}
+                fallback={
+                  <tr class="empty">
+                    <td colSpan={8}>{emptyText()}</td>
+                  </tr>
+                }
+              >
+                {(id) => (id.startsWith("g|") ? <GroupLine id={id} /> : <RowLine id={id} />)}
+              </For>
+            </tbody>
+          </table>
+        </div>
+        <Show when={omitted() > 0}>
+          <p class="conn__foot" role="status">{omitted().toLocaleString("en-US")} more not shown</p>
+        </Show>
+      </section>
+    </>
+  );
+}

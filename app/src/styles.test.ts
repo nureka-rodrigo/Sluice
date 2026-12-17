@@ -245,3 +245,65 @@ test("apps_numbers_align_right", () => {
     ".apps td.num beats `.apps td { text-align: left }`",
   );
 });
+
+test("connections_host_ellipsis", () => {
+  for (const sel of [".conn__host", ".conn__ip"]) {
+    const rules = decls(styles, sel);
+    for (const [prop, want] of [["overflow", "hidden"], ["text-overflow", "ellipsis"], ["white-space", "nowrap"]]) {
+      assert.ok(rules.some((r) => r.get(prop) === want), `${sel} sets ${prop}: ${want}`);
+    }
+  }
+  assert.ok(
+    decls(styles, ".conn__cell").some((r) => r.get("max-width") === "0" || r.get("min-width") === "0"),
+    "the host cell may shrink below its text, so a long name cannot widen the table",
+  );
+  const view = read("./views/Connections.tsx");
+  assert.ok(/<td class="conn__cell" title=\{hostTip\(\)\}>/.test(view), "the full host and IP are in the cell's title");
+});
+
+test("connections_closed_dim", () => {
+  const dims = (r: Map<string, string>) =>
+    r.has("opacity") || r.get("color") === "var(--md-sys-color-on-surface-variant)";
+  assert.ok(
+    [...decls(styles, ".conn--closed"), ...decls(styles, ".conn--closed td")].some(dims),
+    ".conn--closed lowers emphasis",
+  );
+  // The text keeps AA contrast, so a whole closed row must not fade.
+  for (const rule of decls(styles, ".conn--closed")) assert.ok(!rule.has("opacity"), "closed text does not fade");
+});
+
+test("connections_table_has_fixed_number_columns", () => {
+  assert.ok(
+    decls(styles, ".conn").some((r) => r.get("table-layout") === "fixed"),
+    ".conn uses a fixed table layout",
+  );
+  const view = read("./views/Connections.tsx");
+  const cols = view.match(/<colgroup>[\s\S]*?<\/colgroup>/)?.[0] ?? "";
+  assert.equal((cols.match(/<col class="col-num"/g) ?? []).length, 3, "Down, Up and Open are col.col-num");
+  assert.ok(
+    decls(styles, ".conn col.col-num").some((r) => /9ch/.test(r.get("width") ?? "")),
+    "the number columns fit a 9-character rate",
+  );
+  assert.ok(
+    decls(styles, ".conn td.num").some((r) => r.get("text-align") === "right"),
+    ".conn td.num beats `.conn td { text-align: left }`",
+  );
+});
+
+test("connections_closed_text_meets_wcag_aa", () => {
+  for (const light of [false, true]) {
+    const t = scheme(light);
+    const fg = t.get("--md-sys-color-on-surface-variant")!;
+    const row = t.get("--md-sys-color-surface-container")!;
+    const hovered = mix(t.get("--md-sys-color-on-surface")!, 0.08, row);
+    for (const bg of [row, hovered]) {
+      assert.ok(contrast(fg, bg) >= 4.5, `${light ? "light" : "dark"}: closed text on ${bg}`);
+    }
+  }
+});
+
+test("connections_rows_are_keyed", () => {
+  const view = read("./views/Connections.tsx");
+  assert.ok(/<For each=\{[^}]*\}>/.test(view), "rows render through a keyed <For>");
+  assert.ok(/keyConnections/.test(view), "rows are keyed by connection id");
+});

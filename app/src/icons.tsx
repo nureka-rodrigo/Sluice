@@ -47,6 +47,15 @@ export const AppsIcon = icon(() => (
   </>
 ));
 
+/** The Connections screen: two nodes joined by a link. */
+export const ConnectionsIcon = icon(() => (
+  <>
+    <circle cx="5.5" cy="6.5" r="2.5" />
+    <circle cx="18.5" cy="17.5" r="2.5" />
+    <path d="M8 6.5h5a3 3 0 0 1 0 6h-2a3 3 0 0 0 0 6h5.5" />
+  </>
+));
+
 export const SearchIcon = icon(() => (
   <>
     <circle cx="11" cy="11" r="7" />
@@ -100,6 +109,9 @@ export const DataIcon = icon(() => (
 
 /** Corners pointing outward: open the chart large. */
 export const ExpandIcon = icon(() => <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />);
+
+/** A tick: a filter chip that is on. */
+export const CheckIcon = icon(() => <path d="M5 12.5l4.5 4.5L19 7.5" />);
 
 export const CloseIcon = icon(() => <path d="M6 6l12 12M18 6L6 18" />);
 

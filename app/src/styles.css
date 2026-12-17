@@ -379,6 +379,263 @@ col.col-num {
   white-space: normal;
 }
 
+/* Connections screen. */
+.conn-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+.chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* M3 filter chip: a toggle button, ticked while on. */
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+  font-family: var(--md-sys-typescale-label-large-font);
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  transition: background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+.filter-chip:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface-variant) var(--md-sys-state-hover-state-layer-opacity), transparent);
+}
+.filter-chip[aria-pressed="true"] {
+  padding-left: 8px;
+  border-color: transparent;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.filter-chip[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) var(--md-sys-state-hover-state-layer-opacity), var(--md-sys-color-secondary-container));
+}
+.filter-chip:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+/* M3 switch with its label. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.switch:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 4px;
+  border-radius: var(--md-sys-shape-corner-full);
+}
+.switch__track {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  border: 2px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-highest);
+  transition: background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+.switch__thumb {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-outline);
+  transform: translateY(-50%);
+  transition: left var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+    width var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+    height var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+.switch[aria-checked="true"] .switch__track {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary);
+}
+.switch[aria-checked="true"] .switch__thumb {
+  left: 24px;
+  width: 24px;
+  height: 24px;
+  background: var(--md-sys-color-on-primary);
+}
+
+/* The table never gets narrower than its columns need; a narrow window scrolls it sideways. */
+.conn-scroll { overflow-x: auto; }
+.conn-scroll:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
+
+.conn {
+  width: 100%;
+  min-width: 960px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.conn col.conn-app { width: 208px; }
+.conn col.conn-port { width: 76px; }
+.conn col.conn-proto { width: 72px; }
+.conn col.conn-state { width: 132px; }
+.conn col.col-num { width: calc(9ch + 4px + 24px); }
+
+.conn th,
+.conn td {
+  padding: 8px 12px;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.conn td { height: 56px; }
+
+.conn th {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-sys-typescale-label-medium-font);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+  font-weight: var(--md-sys-typescale-label-medium-weight);
+  letter-spacing: var(--md-sys-typescale-label-medium-tracking);
+}
+.conn th.num,
+.conn td.num { text-align: right; }
+
+.conn tbody tr { border-top: 1px solid var(--md-sys-color-outline-variant); }
+.conn tbody td {
+  transition: background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+}
+.conn tbody tr:not(.empty):hover td {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) var(--md-sys-state-hover-state-layer-opacity), transparent);
+}
+
+/* A sortable column header. The arrow's room is always kept, so a sort change moves nothing. */
+.conn__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-extra-small);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: inherit;
+}
+/* On number columns the arrow goes first, so the label stays flush with its numbers. */
+.conn th.num .conn__sort { flex-direction: row-reverse; }
+.conn__sort:hover { color: var(--md-sys-color-on-surface); }
+.conn__sort:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.conn__dir {
+  font-size: 9px;
+  visibility: hidden;
+}
+.conn__dir--on {
+  visibility: visible;
+  color: var(--md-sys-color-primary);
+}
+
+.conn__app { overflow: hidden; }
+.conn__who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.conn__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+/* Host over IP. Either can be very long (a 253-character name, an IPv6
+   address), so both ellipsize and the cell may shrink below its text. */
+.conn__cell {
+  min-width: 0;
+  max-width: 0;
+  overflow: hidden;
+}
+.conn__host {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conn__host--listen { color: var(--md-sys-color-on-surface-variant); }
+.conn__ip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-ref-typeface-mono);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+}
+.conn__port { font-variant-numeric: tabular-nums; }
+
+/* A closed row stays 10 s. Dimmed by colour, not opacity, so its text keeps
+   AA contrast; only the avatar fades. */
+.conn--closed td { color: var(--md-sys-color-on-surface-variant); }
+.conn--closed .avatar { opacity: 0.45; }
+
+.conn__group td {
+  height: 48px;
+  background: var(--md-sys-color-surface-container-high);
+  font-weight: 500;
+}
+.conn__group .avatar {
+  width: 28px;
+  height: 28px;
+}
+.conn__count {
+  color: var(--md-sys-color-on-surface-variant);
+  font-weight: 400;
+}
+
+.conn tr.empty td {
+  height: auto;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--md-sys-color-on-surface-variant);
+  white-space: normal;
+}
+
+.conn__foot {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+  text-align: center;
+}
+
 /* Live screen. */
 .stats {
   display: grid;
