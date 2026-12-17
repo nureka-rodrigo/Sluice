@@ -38,7 +38,7 @@ pub trait AppResolver: Send {
 /// Per-flow detail behind the Connections screen: flow byte deltas, the OS
 /// connection tables, and host names learned from DNS.
 pub trait ConnectionSource: Send {
-    /// Flow byte deltas since the last call; returns the number of flows the table could not hold.
+    /// Flow byte deltas since the last call; returns how many packets belonged to flows the table could not hold.
     fn drain_flows(&mut self, out: &mut Vec<FlowDelta>) -> Result<u32>;
     /// Current TCP and UDP owner tables.
     fn table(&mut self, out: &mut Vec<TableRow>) -> Result<()>;

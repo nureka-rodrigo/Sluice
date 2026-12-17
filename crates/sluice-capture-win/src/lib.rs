@@ -242,8 +242,9 @@ impl Shared {
         }
     }
 
-    /// DNS-Client callback. Runs on ferrisetw's processing thread and must
-    /// never panic. Allocates, which is fine: query completions are rare and
+    /// DNS-Client callback. Runs on ferrisetw's processing thread; a panic
+    /// here would exit the process, so the parser calls are guarded (see
+    /// [`read_dns_query`]). Allocates, which is fine: query completions are rare and
     /// this is not the Kernel-Network path. An event that does not have the
     /// expected fields adds no name.
     fn on_dns_event(&self, record: &EventRecord, locator: &SchemaLocator) {
@@ -314,15 +315,31 @@ fn parse_with_schema(record: &EventRecord, locator: &SchemaLocator) -> Option<Tr
 }
 
 /// `QueryName`, `QueryStatus` and `QueryResults` of a DNS-Client query-completed event.
+///
+/// ferrisetw turns a panic in a provider callback into `process::exit(1)`,
+/// which would kill `sluiced`, so the schema parser runs under
+/// `catch_unwind`: a panic reads like an event with no names (warned once).
 fn read_dns_query(record: &EventRecord, locator: &SchemaLocator) -> Option<(String, u32, String)> {
-    let schema = locator.event_schema(record).ok()?;
-    let parser = Parser::create(record, &schema);
-    Some((
-        parser.try_parse("QueryName").ok()?,
-        parser.try_parse("QueryStatus").ok()?,
-        // A query with no answers can have an empty or missing result string.
-        parser.try_parse("QueryResults").unwrap_or_default(),
-    ))
+    static PANIC_WARNED: AtomicBool = AtomicBool::new(false);
+    let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let schema = locator.event_schema(record).ok()?;
+        let parser = Parser::create(record, &schema);
+        Some((
+            parser.try_parse("QueryName").ok()?,
+            parser.try_parse("QueryStatus").ok()?,
+            // A query with no answers can have an empty or missing result string.
+            parser.try_parse("QueryResults").unwrap_or_default(),
+        ))
+    }));
+    match parsed {
+        Ok(fields) => fields,
+        Err(_) => {
+            if !PANIC_WARNED.swap(true, Ordering::Relaxed) {
+                tracing::warn!("DNS-Client event parser panicked; host names may be missing");
+            }
+            None
+        }
+    }
 }
 
 /// How the fields of one (event id, version) are read.

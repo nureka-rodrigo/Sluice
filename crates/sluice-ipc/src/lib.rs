@@ -221,7 +221,8 @@ pub struct ConnectionsFrame {
     pub rows: Vec<Connection>,
     /// Rows cut by the [`MAX_CONNECTION_ROWS`] cap.
     pub omitted: u32,
-    /// Flows the full flow table could not hold this tick.
+    /// Packets of flows the full flow table could not hold this tick (a
+    /// count of packets, not of distinct flows).
     pub untracked: u32,
 }
 

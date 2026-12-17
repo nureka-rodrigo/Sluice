@@ -57,7 +57,12 @@ impl FlowTable {
     }
 
     /// Appends the accumulated deltas to `out`, resets the table (keeping its
-    /// capacity), and returns how many flows did not fit since the last drain.
+    /// capacity), and returns how many packets belonged to flows the full
+    /// table could not hold since the last drain (packets, not distinct
+    /// flows).
+    ///
+    /// Holds the table's lock while extending `out`, so pass a cleared,
+    /// reused `Vec` that already has room, never a fresh one.
     pub fn drain_into(&self, out: &mut Vec<FlowDelta>) -> u32 {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         out.extend(

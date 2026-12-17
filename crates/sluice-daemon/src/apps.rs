@@ -20,8 +20,8 @@ pub const MAX_PATH_CHARS: usize = 1024;
 pub const MAX_PIDS: usize = 32;
 
 /// Room kept in a frame for everything but the app rows: the response tag,
-/// `unix_ms`, and the `peak_today`, `session_total` and `daemon` fields
-/// (about 300 bytes at their widest).
+/// `unix_ms`, and the `peak_today`, `session_total`, `daemon` and
+/// `connections` (counts) fields (about 300 bytes at their widest).
 const ENVELOPE_BYTES: usize = 1024;
 
 /// Trimming is logged at most this often.
@@ -152,7 +152,7 @@ fn trim(apps: &mut Vec<AppStat>) -> bool {
 }
 
 /// Cut `s` to at most `max` characters. Returns whether it was cut.
-fn truncate_chars(s: &mut String, max: usize) -> bool {
+pub fn truncate_chars(s: &mut String, max: usize) -> bool {
     match s.char_indices().nth(max) {
         Some((end, _)) => {
             s.truncate(end);
