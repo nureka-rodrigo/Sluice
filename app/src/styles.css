@@ -479,17 +479,15 @@ body {
   align-items: center;
   gap: 6px;
 }
-.legend__down {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--sluice-down);
-}
+/* Line swatches, as the chart draws both series as solid lines. */
+.legend__down,
 .legend__up {
   width: 14px;
-  height: 0;
-  border-top: 2px dashed var(--sluice-up);
+  height: 2px;
+  border-radius: 1px;
 }
+.legend__down { background: var(--sluice-down); }
+.legend__up { background: var(--sluice-up); }
 
 /* The activity chart fills its parent; uPlot is laid over it so the canvas
    never sets the parent's size. */
@@ -539,6 +537,7 @@ body {
 .top-apps th {
   padding: 8px 0 8px 12px;
   text-align: left;
+  white-space: nowrap;
   color: var(--md-sys-color-on-surface-variant);
   font-family: var(--md-sys-typescale-label-medium-font);
   font-size: var(--md-sys-typescale-label-medium-size);
@@ -557,6 +556,18 @@ body {
 .top-apps .num { text-align: right; }
 .top-apps th.num { font-family: var(--md-sys-typescale-label-medium-font); }
 .top-apps td:first-child { width: 100%; max-width: 0; }
+/* Always TOP_N rows tall: blank rows pad a short list, and the empty
+   message lies over them, so the card never changes height. */
+.top-apps-wrap { position: relative; }
+.top-apps__pad td { border-top-color: transparent; }
+.top-apps__spacer { display: block; height: 32px; }
+.top-apps__overlay {
+  position: absolute;
+  inset: 37px 0 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
 .top-apps__app {
   display: flex;
   align-items: center;

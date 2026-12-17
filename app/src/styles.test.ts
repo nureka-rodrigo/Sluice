@@ -205,3 +205,23 @@ test("drawer_width_animates_unless_motion_is_reduced", () => {
     ".drawer width transitions over 200ms with standard easing",
   );
 });
+
+test("chart_lines_are_solid", () => {
+  const chart = read("./ActivityChart.tsx");
+  assert.ok(!/dash\s*:/.test(chart), "no chart series is dashed");
+  for (const sel of [".legend__down", ".legend__up"]) {
+    const r = decls(styles, sel);
+    assert.ok(r.length > 0, `${sel} exists`);
+    assert.ok(r.every((d) => !/dashed/.test(d.get("border-top") ?? "")), `${sel} is a solid swatch`);
+    assert.ok(r.some((d) => d.get("height") === "2px"), `${sel} is a 2px line swatch`);
+  }
+});
+
+test("top_apps_keeps_its_height", () => {
+  const live = read("./views/Live.tsx");
+  assert.ok(/top-apps__pad/.test(live), "Top apps pads to a fixed number of rows");
+  assert.ok(
+    decls(styles, ".top-apps__overlay").some((r) => r.get("position") === "absolute"),
+    "the empty message overlays the padded rows",
+  );
+});
