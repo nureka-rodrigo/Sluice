@@ -29,24 +29,20 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// Whether this process may serve clients on the endpoint. On Windows the
 /// pipe's DACL lets only SYSTEM and Administrators create the instances that
 /// `accept` needs, so an unelevated run (a developer's shell) skips the tests
-/// that serve clients; CI runs elevated and covers them.
-async fn can_serve() -> bool {
-    let endpoint = unique_endpoint();
-    let listener = Listener::bind_at(&endpoint).unwrap();
-    let _client = connect_at(&endpoint).await.unwrap();
-    match listener.accept().await {
-        Ok(_) => true,
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            eprintln!("skipped: serving the pipe needs an elevated process");
-            false
-        }
-        Err(e) => panic!("probe accept failed: {e}"),
+/// that serve clients. An elevated run (CI) never skips: any failure there
+/// fails the test.
+fn can_serve() -> bool {
+    #[cfg(windows)]
+    if !sluice_ipc::transport::is_elevated().unwrap() {
+        eprintln!("skipped: serving the pipe needs an elevated process");
+        return false;
     }
+    true
 }
 
 #[tokio::test]
 async fn roundtrip_over_real_endpoint() {
-    if !can_serve().await {
+    if !can_serve() {
         return;
     }
     let endpoint = unique_endpoint();
@@ -80,7 +76,7 @@ async fn roundtrip_over_real_endpoint() {
 /// wedge the listener for the clients after it.
 #[tokio::test]
 async fn early_hangup_does_not_break_the_listener() {
-    if !can_serve().await {
+    if !can_serve() {
         return;
     }
     let endpoint = unique_endpoint();
@@ -139,13 +135,39 @@ async fn users_cannot_add_pipe_instances() {
     let rogue = win::create_pipe_instance(&endpoint);
 
     // Administrators are granted every right, this one included, so only
-    // an unelevated run proves anything. CI runs elevated.
-    if win::is_elevated() {
+    // an unelevated run proves anything; `pipe_dacl_is_applied` covers the
+    // DACL in elevated runs (CI).
+    if sluice_ipc::transport::is_elevated().unwrap() {
         eprintln!("skipped: elevated processes may add instances by design");
         return;
     }
     let err = rogue.expect_err("an unelevated process added a pipe instance");
     assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{err}");
+}
+
+/// The live pipe carries the mandated DACL: users get exactly
+/// `FILE_GENERIC_READ | FILE_WRITE_DATA` (no `FILE_CREATE_PIPE_INSTANCE`)
+/// and network logons are denied. Runs elevated or not, so CI checks it.
+#[cfg(windows)]
+#[tokio::test]
+async fn pipe_dacl_is_applied() {
+    let endpoint = unique_endpoint();
+    let _listener = Listener::bind_at(&endpoint).unwrap();
+
+    let sddl = win::dacl_sddl(&endpoint).unwrap();
+
+    assert!(sddl.starts_with("D:P"), "DACL is not protected: {sddl}");
+    assert!(sddl.contains("(D;;FA;;;NU)"), "no network deny: {sddl}");
+    let users: Vec<&str> = sddl
+        .split(['(', ')'])
+        .filter(|ace| ace.ends_with(";;;AU"))
+        .collect();
+    assert_eq!(users.len(), 1, "expected one AU ACE: {sddl}");
+    assert!(
+        users[0].eq_ignore_ascii_case("A;;0x12008b;;;AU"),
+        "AU ACE is {:?}: {sddl}",
+        users[0]
+    );
 }
 
 #[cfg(windows)]
@@ -154,12 +176,16 @@ mod win {
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use std::ptr;
 
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+        SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
     use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX};
     use windows_sys::Win32::System::Pipes::{
         CreateNamedPipeW, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
     };
-    use windows_sys::Win32::UI::Shell::IsUserAnAdmin;
 
     /// Thin wrapper: create one more server instance of the pipe `name`,
     /// as a rogue server would (no first-instance flag).
@@ -186,9 +212,55 @@ mod win {
         Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
     }
 
-    /// Whether this process runs elevated.
-    pub fn is_elevated() -> bool {
-        // SAFETY: no arguments; only reads this process's token.
-        unsafe { IsUserAnAdmin() != 0 }
+    /// Thin wrapper: the live DACL of the object `name`, in SDDL form.
+    pub fn dacl_sddl(name: &str) -> io::Result<String> {
+        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let mut sd = ptr::null_mut();
+        // SAFETY: `wide` is NUL-terminated and outlives the call; only the
+        // descriptor is requested, which the system allocates for us.
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut sd,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        let mut text = ptr::null_mut();
+        let mut len = 0u32;
+        // SAFETY: `sd` is the valid descriptor returned above; on success
+        // `text` points at `len` UTF-16 units allocated by the system.
+        let ok = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                &mut len,
+            )
+        };
+        let result = if ok == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            // SAFETY: `text` holds `len` initialised units (len counts the NUL).
+            let units = unsafe { std::slice::from_raw_parts(text, len as usize) };
+            Ok(String::from_utf16_lossy(units)
+                .trim_end_matches('\0')
+                .to_owned())
+        };
+        // SAFETY: both buffers were allocated by the system with LocalAlloc
+        // and are not used after this.
+        unsafe {
+            LocalFree(text.cast());
+            LocalFree(sd);
+        }
+        result
     }
 }

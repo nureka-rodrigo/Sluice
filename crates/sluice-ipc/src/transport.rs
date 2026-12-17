@@ -37,7 +37,7 @@ fn default_endpoint() -> &'static str {
 }
 
 #[cfg(windows)]
-pub use windows::{connect_at, Listener};
+pub use windows::{connect_at, is_elevated, Listener};
 
 #[cfg(unix)]
 pub use unix::{connect_at, Listener};
@@ -46,7 +46,7 @@ pub use unix::{connect_at, Listener};
 mod windows {
     use std::ffi::OsStr;
     use std::io;
-    use std::os::windows::io::{FromRawHandle, IntoRawHandle, OwnedHandle};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
     use std::ptr;
     use std::time::Duration;
 
@@ -57,10 +57,14 @@ mod windows {
     use interprocess::os::windows::ToWtf16;
 
     use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_WRITE_DATA, OPEN_EXISTING,
         SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
     };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     use super::{ClientConnection, Connection};
 
@@ -166,6 +170,38 @@ mod windows {
         }
         // SAFETY: `handle` is valid and nothing else owns it.
         Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+    }
+
+    /// Whether this process runs elevated (with an administrator's full
+    /// token). Test support: only an elevated process may serve the pipe,
+    /// because the DACL gives instance creation to SYSTEM and Administrators.
+    #[doc(hidden)]
+    pub fn is_elevated() -> io::Result<bool> {
+        let mut token = ptr::null_mut();
+        // SAFETY: the current-process pseudo-handle needs no closing; on
+        // success `token` receives a new handle that we own.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `token` is valid and nothing else owns it.
+        let token = unsafe { OwnedHandle::from_raw_handle(token) };
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut written = 0u32;
+        // SAFETY: the buffer is a `TOKEN_ELEVATION` of the size passed, as
+        // `TokenElevation` requires, and lives across the call.
+        let ok = unsafe {
+            GetTokenInformation(
+                token.as_raw_handle(),
+                TokenElevation,
+                (&raw mut elevation).cast(),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut written,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(elevation.TokenIsElevated != 0)
     }
 
     fn invalid_input(e: impl std::error::Error + Send + Sync + 'static) -> io::Error {

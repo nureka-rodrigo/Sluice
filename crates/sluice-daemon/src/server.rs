@@ -526,28 +526,24 @@ mod tests {
         }
     }
 
-    /// Whether this process may serve clients on the endpoint. On Windows the
-    /// pipe's DACL lets only SYSTEM and Administrators create the instances
-    /// that `accept` needs, so an unelevated run (a developer's shell) skips
-    /// the tests that serve clients; CI runs elevated and covers them.
-    async fn can_serve() -> bool {
-        let endpoint = unique_endpoint();
-        let listener = Listener::bind_at(&endpoint).unwrap();
-        let _client = connect_at(&endpoint).await.unwrap();
-        match listener.accept().await {
-            Ok(_) => true,
-            Err(e) if e.kind() == ErrorKind::PermissionDenied => {
-                eprintln!("skipped: serving the pipe needs an elevated process");
-                false
-            }
-            Err(e) => panic!("probe accept failed: {e}"),
+    /// Whether this process may serve clients on the endpoint. On Windows
+    /// the pipe's DACL lets only SYSTEM and Administrators create the
+    /// instances that `accept` needs, so an unelevated run (a developer's
+    /// shell) skips the tests that serve clients. An elevated run (CI) never
+    /// skips: any failure there fails the test.
+    fn can_serve() -> bool {
+        #[cfg(windows)]
+        if !sluice_ipc::transport::is_elevated().unwrap() {
+            eprintln!("skipped: serving the pipe needs an elevated process");
+            return false;
         }
+        true
     }
 
     #[tokio::test]
     async fn seventeenth_client_rejected() {
         const LIMIT: Duration = Duration::from_secs(10);
-        if !can_serve().await {
+        if !can_serve() {
             return;
         }
         let endpoint = unique_endpoint();

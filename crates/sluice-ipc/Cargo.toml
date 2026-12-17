@@ -18,21 +18,23 @@ tokio.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 interprocess.workspace = true
-# CreateFileW for the pipe client in transport.rs.
+# CreateFileW for the pipe client, and the token query in `is_elevated`,
+# in transport.rs.
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Storage_FileSystem",
+  "Win32_System_Threading",
 ] }
 
 [target.'cfg(windows)'.dev-dependencies]
-# CreateNamedPipeW and IsUserAnAdmin for the pipe DACL test.
+# CreateNamedPipeW and the DACL read-back for the pipe DACL tests.
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Security",
+  "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",
   "Win32_System_Pipes",
-  "Win32_UI_Shell",
 ] }
 
 [lints]
