@@ -6,8 +6,8 @@
 //! registration, limits and history come later.
 
 mod apps;
-#[allow(dead_code)] // wired in Task 3
 mod peak;
+mod selfstats;
 mod server;
 
 use std::collections::HashMap;
@@ -22,6 +22,8 @@ use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
 use crate::apps::AppTable;
+use crate::peak::PeakTracker;
+use crate::selfstats::SelfStats;
 
 /// How long exit waits for blocking work after Ctrl+C.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
@@ -76,6 +78,8 @@ async fn serve() -> Result<()> {
     // After a stall, carry on a second later instead of firing a burst.
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last = Instant::now();
+    let mut peaks = PeakTracker::default();
+    let mut stats = SelfStats::new();
 
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
@@ -98,8 +102,14 @@ async fn serve() -> Result<()> {
                         .or_insert_with(|| resolver.resolve(d.pid));
                     table.record(info, d.pid, d.direction, d.bytes, now);
                 }
-                let snapshot = table.tick(tick_elapsed(now, last), now, unix_ms());
+                let ms = unix_ms();
+                let mut snapshot = table.tick(tick_elapsed(now, last), now, ms);
                 last = now;
+                let (down, up) = snapshot.apps.iter().fold((0u64, 0u64), |(d, u), a| {
+                    (d.saturating_add(a.rate.down_bps), u.saturating_add(a.rate.up_bps))
+                });
+                snapshot.peak_today = peaks.update(peak::today(ms), down, up, ms);
+                snapshot.daemon = stats.sample(now);
                 snapshots.send_replace(snapshot);
             }
             signal = &mut shutdown => {

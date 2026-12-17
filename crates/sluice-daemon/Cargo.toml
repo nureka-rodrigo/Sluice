@@ -23,8 +23,13 @@ tracing-subscriber.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 sluice-capture-win.workspace = true
-# GetLocalTime in peak.rs.
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_SystemInformation"] }
+# GetLocalTime in peak.rs; process memory and times in selfstats.rs.
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 sluice-capture-linux.workspace = true
