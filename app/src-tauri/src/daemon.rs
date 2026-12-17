@@ -37,7 +37,9 @@ pub enum DaemonStatus {
     NotRunning,
     VersionMismatch {
         daemon_version: String,
+        daemon_protocol: u32,
         client_version: String,
+        client_protocol: u32,
     },
 }
 
@@ -45,9 +47,14 @@ pub enum DaemonStatus {
 /// `Untrusted` is shown as "not running" for now (ruling R16).
 pub fn status_for(err: &ClientError) -> DaemonStatus {
     match err {
-        ClientError::VersionMismatch { daemon_version, .. } => DaemonStatus::VersionMismatch {
+        ClientError::VersionMismatch {
+            daemon_version,
+            daemon_protocol,
+        } => DaemonStatus::VersionMismatch {
             daemon_version: daemon_version.clone(),
+            daemon_protocol: *daemon_protocol,
             client_version: client_version().to_string(),
+            client_protocol: sluice_ipc::PROTOCOL_VERSION,
         },
         _ => DaemonStatus::NotRunning,
     }
@@ -126,7 +133,9 @@ mod tests {
             status_for(&mismatch),
             DaemonStatus::VersionMismatch {
                 daemon_version: "0.2.0".into(),
+                daemon_protocol: 2,
                 client_version: sluice_ipc::client::client_version().into(),
+                client_protocol: sluice_ipc::PROTOCOL_VERSION,
             }
         );
         let others = [
@@ -169,12 +178,14 @@ mod tests {
     #[test]
     fn status_serialises_with_state_tag() {
         let s = DaemonStatus::VersionMismatch {
-            daemon_version: "0.2.0".into(),
+            daemon_version: "0.1.0".into(),
+            daemon_protocol: 1,
             client_version: "0.1.0".into(),
+            client_protocol: 2,
         };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"state":"version_mismatch","daemon_version":"0.2.0","client_version":"0.1.0"}"#
+            r#"{"state":"version_mismatch","daemon_version":"0.1.0","daemon_protocol":1,"client_version":"0.1.0","client_protocol":2}"#
         );
         assert_eq!(
             serde_json::to_string(&DaemonStatus::Connected).unwrap(),

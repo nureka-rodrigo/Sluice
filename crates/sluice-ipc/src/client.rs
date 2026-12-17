@@ -18,8 +18,9 @@ pub enum ClientError {
     #[error("Sluice service is not running (start sluiced as administrator)")]
     NotRunning,
     #[error(
-        "Sluice service is version {daemon_version}, this client is version {}; update both",
-        client_version()
+        "Sluice service {daemon_version} (protocol {daemon_protocol}) does not match this client {} (protocol {}); run the same build of both",
+        client_version(),
+        PROTOCOL_VERSION
     )]
     VersionMismatch {
         daemon_version: String,
@@ -268,8 +269,9 @@ mod tests {
         assert_eq!(
             err.to_string(),
             format!(
-                "Sluice service is version 7.0.0, this client is version {}; update both",
-                client_version()
+                "Sluice service 7.0.0 (protocol 7) does not match this client {} (protocol {}); run the same build of both",
+                client_version(),
+                PROTOCOL_VERSION
             )
         );
     }

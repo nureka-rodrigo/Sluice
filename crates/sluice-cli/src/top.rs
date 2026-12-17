@@ -403,7 +403,7 @@ Discord                      40.0 Kbps    9.6 Kbps    5.0 MB
             daemon_protocol: 7,
         };
         match interactive_next(&mismatch) {
-            Next::Exit(m) => assert!(m.contains("version 9.9.9"), "{m}"),
+            Next::Exit(m) => assert!(m.contains("service 9.9.9 (protocol 7)"), "{m}"),
             other => panic!("expected exit, got {other:?}"),
         }
     }
