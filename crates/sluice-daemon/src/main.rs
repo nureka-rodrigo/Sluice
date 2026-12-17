@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use sluice_core::{AppInfo, AppResolver, Capture, Pid};
 use sluice_ipc::transport::Listener;
 use sluice_ipc::Snapshot;
@@ -57,7 +57,7 @@ fn main() -> ExitCode {
 async fn serve() -> Result<()> {
     // Bind first: the endpoint admits one daemon, so a second instance stops
     // here instead of restarting the first one's capture session.
-    let listener = Listener::bind().context("could not open the IPC endpoint")?;
+    let listener = Listener::bind().map_err(bind_error)?;
     let (mut capture, mut resolver) = platform()?;
 
     let (snapshots, rx) = watch::channel(Snapshot {
@@ -111,6 +111,23 @@ async fn serve() -> Result<()> {
     Ok(())
 }
 
+/// Why the endpoint could not be opened. On Windows the pipe is created
+/// as its first instance, so "access denied" (the pipe exists) or "busy"
+/// means another program, or another `sluiced`, holds it.
+fn bind_error(e: std::io::Error) -> anyhow::Error {
+    /// `ERROR_PIPE_BUSY`.
+    #[cfg(windows)]
+    const PIPE_BUSY: i32 = 231;
+    #[cfg(windows)]
+    if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(PIPE_BUSY) {
+        return anyhow::anyhow!(
+            "Sluice's connection is already in use by another program \
+             (is another sluiced running?)"
+        );
+    }
+    anyhow::Error::new(e).context("could not open the IPC endpoint")
+}
+
 fn unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -138,4 +155,28 @@ fn platform() -> Result<Platform> {
 #[cfg(not(any(windows, target_os = "linux")))]
 fn platform() -> Result<Platform> {
     anyhow::bail!("unsupported operating system")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn pipe_taken_says_who_may_hold_it() {
+        let taken = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            format!("{:#}", bind_error(taken)),
+            "Sluice's connection is already in use by another program (is another sluiced running?)"
+        );
+    }
+
+    #[test]
+    fn other_bind_failures_keep_their_cause() {
+        let other = std::io::Error::other("boom");
+        assert_eq!(
+            format!("{:#}", bind_error(other)),
+            "could not open the IPC endpoint: boom"
+        );
+    }
 }

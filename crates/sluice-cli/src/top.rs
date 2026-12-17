@@ -143,7 +143,9 @@ fn interactive_next(error: &ClientError) -> Next {
         ClientError::NotRunning | ClientError::Disconnected => {
             Next::Retry(ClientError::NotRunning.to_string())
         }
-        ClientError::Rejected(_) | ClientError::Frame(_) => Next::Retry(error.to_string()),
+        ClientError::Untrusted | ClientError::Rejected(_) | ClientError::Frame(_) => {
+            Next::Retry(error.to_string())
+        }
     }
 }
 
@@ -321,6 +323,10 @@ Discord                       5.0 KB/s    1.2 KB/s    5.0 MB
         assert_eq!(
             interactive_next(&ClientError::Rejected("nope".into())),
             Next::Retry(ClientError::Rejected("nope".into()).to_string())
+        );
+        assert_eq!(
+            interactive_next(&ClientError::Untrusted),
+            Next::Retry(ClientError::Untrusted.to_string())
         );
         let mismatch = ClientError::VersionMismatch {
             daemon_version: "9.9.9".into(),

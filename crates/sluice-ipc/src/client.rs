@@ -30,6 +30,11 @@ pub enum ClientError {
     Rejected(String),
     #[error("lost the connection to the Sluice service")]
     Disconnected,
+    /// The endpoint is not the daemon's: on Windows, a pipe not owned by
+    /// Administrators or SYSTEM, made by another program while `sluiced`
+    /// was down.
+    #[error("Another program is using Sluice's connection; restart sluiced as administrator")]
+    Untrusted,
     #[error(transparent)]
     Frame(crate::Error),
 }
@@ -47,7 +52,7 @@ pub struct Subscription<S> {
 /// Connect to the daemon's default endpoint and subscribe.
 pub async fn subscribe() -> Result<Subscription<ClientConnection>, ClientError> {
     let stream = transport::connect().await.map_err(connect_error)?;
-    subscribe_over(stream).await
+    subscribe_over(verified(stream)?).await
 }
 
 /// Connect to the daemon at `endpoint` and subscribe.
@@ -55,7 +60,16 @@ pub async fn subscribe_at(endpoint: &str) -> Result<Subscription<ClientConnectio
     let stream = transport::connect_at(endpoint)
         .await
         .map_err(connect_error)?;
-    subscribe_over(stream).await
+    subscribe_over(verified(stream)?).await
+}
+
+/// Refuse an endpoint that is not the daemon's before saying anything to
+/// it. A check that cannot be made counts as a failed one.
+fn verified(stream: ClientConnection) -> Result<ClientConnection, ClientError> {
+    match transport::server_is_trusted(&stream) {
+        Ok(true) => Ok(stream),
+        Ok(false) | Err(_) => Err(ClientError::Untrusted),
+    }
 }
 
 /// Say hello over `stream`, check the daemon's answer, then subscribe.
@@ -325,5 +339,43 @@ mod tests {
 
         let err = subscribe_at(&endpoint).await.err().unwrap();
         assert!(matches!(err, ClientError::NotRunning), "{err:?}");
+    }
+
+    /// A pipe that an ordinary user made (a squatter, while `sluiced` is
+    /// down) is refused before anything is sent or read. An elevated run
+    /// (CI) skips the assertion: there the test's own pipe belongs to
+    /// Administrators and is trusted by design.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn pipe_owned_by_a_user_is_untrusted() {
+        use tokio::net::windows::named_pipe::ServerOptions;
+
+        let endpoint = format!(
+            r"\\.\pipe\sluice-test-squatter-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let _squatter = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&endpoint)
+            .unwrap();
+        if crate::transport::is_elevated().unwrap() {
+            eprintln!("skipped: an elevated test's pipe belongs to Administrators");
+            return;
+        }
+
+        let err = tokio::time::timeout(std::time::Duration::from_secs(5), subscribe_at(&endpoint))
+            .await
+            .expect("the client waited on the squatter instead of refusing it")
+            .err()
+            .unwrap();
+        assert!(matches!(err, ClientError::Untrusted), "{err:?}");
+        assert_eq!(
+            err.to_string(),
+            "Another program is using Sluice's connection; restart sluiced as administrator"
+        );
     }
 }

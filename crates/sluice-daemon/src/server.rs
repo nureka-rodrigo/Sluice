@@ -681,6 +681,9 @@ mod tests {
                             }
                             return;
                         }
+                        Err(sluice_ipc::client::ClientError::Untrusted) => {
+                            panic!("the daemon's pipe was not trusted")
+                        }
                         Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
                     }
                 }
