@@ -217,6 +217,14 @@ test("chart_lines_are_solid", () => {
   }
 });
 
+test("chart_lines_are_thin", () => {
+  const chart = read("./ActivityChart.tsx");
+  const width = Number(/const LINE_WIDTH = ([\d.]+);/.exec(chart)?.[1]);
+  assert.ok(width > 0 && width <= 1.5, `the line width is at most 1.5px (is ${width})`);
+  assert.equal((chart.match(/width: LINE_WIDTH/g) ?? []).length, 2, "both series use it");
+  assert.ok(!/stroke: (down|up), width: \d/.test(chart), "no series sets its own width");
+});
+
 test("top_apps_keeps_its_height", () => {
   const live = read("./views/Live.tsx");
   assert.ok(/top-apps__pad/.test(live), "Top apps pads to a fixed number of rows");

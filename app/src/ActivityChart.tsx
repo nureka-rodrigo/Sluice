@@ -6,6 +6,9 @@ import { axisRate, formatClockSeconds, withAlpha, yScale } from "./live";
 import type { Series } from "./store";
 import { theme } from "./themeStore";
 
+// Thin lines read better against the fill and the grid; uPlot scales this by the display's pixel ratio.
+const LINE_WIDTH = 1.5;
+
 const MIN_SPAN_S = 60;
 
 /** Total download and upload over time. Fills its parent, which must have a size of its own. */
@@ -86,8 +89,8 @@ export default function ActivityChart(props: { series: Series }) {
         ],
         series: [
           {},
-          { label: "Download", stroke: down, width: 2, fill: withAlpha(down, 0.2), points: { show: false } },
-          { label: "Upload", stroke: up, width: 2, points: { show: false } },
+          { label: "Download", stroke: down, width: LINE_WIDTH, fill: withAlpha(down, 0.2), points: { show: false } },
+          { label: "Upload", stroke: up, width: LINE_WIDTH, points: { show: false } },
         ],
       },
       data(),
