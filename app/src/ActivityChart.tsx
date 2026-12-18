@@ -2,7 +2,7 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { formatRate } from "./format";
-import { axisRate, formatClockSeconds, withAlpha, yScale } from "./live";
+import { axisRate, formatAxisTime, formatClockSeconds, withAlpha, yScale } from "./live";
 import type { Series } from "./store";
 import { theme } from "./themeStore";
 
@@ -11,8 +11,14 @@ const LINE_WIDTH = 1.5;
 
 const MIN_SPAN_S = 60;
 
+interface Props {
+  series: Series;
+  /** A fixed time window, `[from, to]` in unix seconds, for history. Without it the chart follows live samples. */
+  window?: [number, number];
+}
+
 /** Total download and upload over time. Fills its parent, which must have a size of its own. */
-export default function ActivityChart(props: { series: Series }) {
+export default function ActivityChart(props: Props) {
   let host!: HTMLDivElement;
   let mount!: HTMLDivElement;
   let plot: uPlot | undefined;
@@ -45,6 +51,7 @@ export default function ActivityChart(props: { series: Series }) {
           x: {
             // Grow leftwards from "now" until a full window of samples exists.
             range: () => {
+              if (props.window) return props.window;
               const t = props.series.t;
               const hi = t.length ? t[t.length - 1] : Date.now() / 1000;
               const lo = t.length ? t[0] : hi;
@@ -65,7 +72,10 @@ export default function ActivityChart(props: { series: Series }) {
             size: 40,
             gap: 12,
             space: 90,
-            values: (_u, splits) => splits.map(formatClockSeconds),
+            values: (_u, splits) => {
+              const w = props.window;
+              return splits.map((t) => (w ? formatAxisTime(t, w[1] - w[0]) : formatClockSeconds(t)));
+            },
           },
           {
             ...axis,
@@ -100,7 +110,11 @@ export default function ActivityChart(props: { series: Series }) {
 
   // Colours come from the theme, so rebuild when it changes (not on the media query).
   createEffect(on(theme, build));
-  createEffect(() => plot?.setData(data()));
+  createEffect(() => {
+    // A new window needs the scales worked out again, which setData does.
+    void props.window;
+    plot?.setData(data());
+  });
 
   onMount(() => {
     const ro = new ResizeObserver(() => {
@@ -114,6 +128,7 @@ export default function ActivityChart(props: { series: Series }) {
   const label = () => {
     const { down, up } = props.series;
     if (down.length === 0) return "Network activity: no data yet";
+    if (props.window) return "Network activity over the selected range";
     const d = formatRate(down[down.length - 1] / 8);
     const u = formatRate(up[up.length - 1] / 8);
     return `Network activity. Now: download ${d}, upload ${u}`;

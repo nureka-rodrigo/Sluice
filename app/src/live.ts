@@ -85,3 +85,14 @@ export function formatClockSeconds(unixS: number): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+
+/**
+ * A time-axis label for a chart that spans `spanS` seconds: the time of day
+ * for up to two days, the date beyond that.
+ */
+export function formatAxisTime(unixS: number, spanS: number): string {
+  const d = new Date(unixS * 1000);
+  if (spanS > 2 * 86400) return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

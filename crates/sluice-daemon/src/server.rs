@@ -17,6 +17,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{watch, Semaphore};
 use tokio::time::timeout;
 
+use crate::history::History;
+
 /// Most clients served at once; more are told so and disconnected.
 pub const MAX_CLIENTS: usize = 16;
 
@@ -50,6 +52,9 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 const NOT_SUPPORTED: &str = "not supported yet";
 
+/// What a client hears when the daemon runs without a history database.
+const HISTORY_UNAVAILABLE: &str = "history unavailable";
+
 /// Run the protocol with one client until it disconnects or misbehaves.
 ///
 /// Returns `Ok` when the client leaves cleanly (EOF, or a protocol mismatch
@@ -59,6 +64,7 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
     mut stream: S,
     snapshots: watch::Receiver<Snapshot>,
     connections: watch::Receiver<ConnectionsFrame>,
+    history: Option<History>,
 ) -> anyhow::Result<()> {
     let first = match timeout(HELLO_TIMEOUT, read_request(&mut stream)).await {
         Err(_) => bail!("no Hello within {}s", HELLO_TIMEOUT.as_secs()),
@@ -110,6 +116,19 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
             Request::SubscribeConnections => {
                 return stream_updates(stream, connections, fit_connections).await;
             }
+            Request::History { query } => {
+                let reply = match &history {
+                    Some(history) => history
+                        .query(query)
+                        .await
+                        .map(|reply| Response::History { reply }),
+                    None => Err(HISTORY_UNAVAILABLE),
+                };
+                let response = reply.unwrap_or_else(|message| Response::Error {
+                    message: message.into(),
+                });
+                send(&mut stream, &response).await?;
+            }
             Request::SetLimit { .. } | Request::RemoveLimit { .. } => {
                 send(
                     &mut stream,
@@ -149,6 +168,7 @@ pub async fn run(
     listener: Listener,
     snapshots: watch::Receiver<Snapshot>,
     connections: watch::Receiver<ConnectionsFrame>,
+    history: Option<History>,
 ) {
     let slots = Arc::new(Semaphore::new(MAX_CLIENTS));
     let rejecting = Arc::new(Semaphore::new(MAX_REJECTING));
@@ -174,8 +194,9 @@ pub async fn run(
         };
         let snapshots = snapshots.clone();
         let connections = connections.clone();
+        let history = history.clone();
         tokio::spawn(async move {
-            if let Err(e) = serve_client(stream, snapshots, connections).await {
+            if let Err(e) = serve_client(stream, snapshots, connections, history).await {
                 tracing::debug!(error = format!("{e:#}"), "IPC client dropped");
             }
             drop(slot);
@@ -215,6 +236,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::Snapshot => "Snapshot",
         Request::Subscribe => "Subscribe",
         Request::SubscribeConnections => "SubscribeConnections",
+        Request::History { .. } => "History",
         Request::SetLimit { .. } => "SetLimit",
         Request::RemoveLimit { .. } => "RemoveLimit",
     }
@@ -393,7 +415,7 @@ mod tests {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let (tx, rx) = watch::channel(initial);
         let (frames, frames_rx) = watch::channel(frame);
-        let served = tokio::spawn(serve_client(server, rx, frames_rx));
+        let served = tokio::spawn(serve_client(server, rx, frames_rx, None));
         (client, tx, frames, served)
     }
 
@@ -509,7 +531,7 @@ mod tests {
         let (mut client, server) = tokio::io::duplex(64);
         let (tx, rx) = watch::channel(snap(1));
         let (_frames, frames_rx) = watch::channel(conns(0));
-        let served = tokio::spawn(serve_client(server, rx, frames_rx));
+        let served = tokio::spawn(serve_client(server, rx, frames_rx, None));
         write_frame(
             &mut client,
             &Request::Hello {
@@ -583,6 +605,65 @@ mod tests {
 
         let result = assert_closed(&mut client, served).await;
         assert!(result.is_err(), "{result:?}");
+    }
+
+    fn history_query(end: i64) -> Request {
+        Request::History {
+            query: sluice_ipc::HistoryQuery {
+                start: 0,
+                end,
+                bucket_secs: 60,
+                utc_offset_secs: 0,
+                app: None,
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn history_without_a_database_says_so() {
+        let (mut client, _tx, _served) = connect(snap(0));
+        handshake(&mut client).await;
+
+        write_frame(&mut client, &history_query(120)).await.unwrap();
+
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            Response::Error {
+                message: "history unavailable".into()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn history_is_answered_and_the_connection_stays_usable() {
+        let history = History::in_memory();
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (_tx, rx) = watch::channel(snap(0));
+        let (_frames, frames_rx) = watch::channel(conns(0));
+        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history)));
+        let mut client = client;
+        handshake(&mut client).await;
+
+        write_frame(&mut client, &history_query(120)).await.unwrap();
+        let Response::History { reply } = read_frame::<_, Response>(&mut client).await.unwrap()
+        else {
+            panic!("expected a history reply");
+        };
+        assert_eq!(reply.buckets.len(), 2);
+
+        // A bad query is an error reply, and the connection lives on.
+        write_frame(&mut client, &history_query(0)).await.unwrap();
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            Response::Error {
+                message: "bad history query".into()
+            }
+        );
+        write_frame(&mut client, &Request::Snapshot).await.unwrap();
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            Response::Snapshot { snapshot: snap(0) }
+        );
     }
 
     #[tokio::test]
@@ -678,7 +759,7 @@ mod tests {
         let (mut client, server) = tokio::io::duplex(64);
         let (_snapshots, rx) = watch::channel(snap(1));
         let (frames, frames_rx) = watch::channel(conns(1));
-        let served = tokio::spawn(serve_client(server, rx, frames_rx));
+        let served = tokio::spawn(serve_client(server, rx, frames_rx, None));
         write_frame(
             &mut client,
             &Request::Hello {
@@ -711,6 +792,7 @@ mod tests {
                 server,
                 snapshots_rx.clone(),
                 frames_rx.clone(),
+                None,
             ));
             handshake(&mut client).await;
             write_frame(&mut client, &request).await.unwrap();
@@ -934,7 +1016,7 @@ mod tests {
             let listener = Listener::bind_at(&endpoint).unwrap();
             let (tx, rx) = watch::channel(big_snap(0));
             let (_frames, frames_rx) = watch::channel(conns(0));
-            let server = tokio::spawn(run(listener, rx, frames_rx));
+            let server = tokio::spawn(run(listener, rx, frames_rx, None));
             let ticker = tokio::spawn(async move {
                 let mut n = 0;
                 loop {
@@ -1000,7 +1082,7 @@ mod tests {
         let listener = Listener::bind_at(&endpoint).unwrap();
         let (_tx, rx) = watch::channel(snap(5));
         let (_frames, frames_rx) = watch::channel(conns(0));
-        let server = tokio::spawn(run(listener, rx, frames_rx));
+        let server = tokio::spawn(run(listener, rx, frames_rx, None));
 
         // A completed handshake proves the server holds a slot for the client.
         let mut held = Vec::new();

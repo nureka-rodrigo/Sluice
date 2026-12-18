@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -58,6 +58,11 @@ pub enum Request {
     /// One-way after the request, like [`Request::Subscribe`]: any further
     /// bytes from the client are a protocol violation.
     SubscribeConnections,
+    /// Usage history, as buckets and per-app totals. One request, one
+    /// [`Response::History`]; the connection stays usable afterwards.
+    History {
+        query: HistoryQuery,
+    },
     SetLimit {
         rule: LimitRule,
     },
@@ -85,6 +90,9 @@ pub enum Response {
     Connections {
         frame: ConnectionsFrame,
     },
+    History {
+        reply: HistoryReply,
+    },
     Ok,
     Error {
         message: String,
@@ -105,6 +113,53 @@ pub struct Snapshot {
     /// How many connections are open now; the rows are on the connection
     /// stream.
     pub connections: ConnectionCounts,
+}
+
+/// What usage history to read. The daemon validates it and answers with an
+/// error, never a huge reply, for a query it will not run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryQuery {
+    /// Unix seconds.
+    pub start: i64,
+    /// Unix seconds.
+    pub end: i64,
+    /// Bucket length in seconds: a multiple of 60, and from one day up a
+    /// multiple of 86,400 (those buckets are local days).
+    pub bucket_secs: i64,
+    /// The client's local time minus UTC, in seconds. Day buckets follow it.
+    pub utc_offset_secs: i64,
+    /// Narrow the buckets (not the per-app list) to one app.
+    #[serde(default)]
+    pub app: Option<AppId>,
+}
+
+/// Bytes moved in one bucket, all apps (or the one asked for).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryBucket {
+    /// Unix seconds; a day bucket starts at local midnight.
+    pub start: i64,
+    pub up: i64,
+    pub down: i64,
+}
+
+/// Bytes one app moved over the whole range. An empty `app` is the "Other"
+/// row that folds the apps past the cap.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryApp {
+    pub app: String,
+    pub name: String,
+    pub up: i64,
+    pub down: i64,
+}
+
+/// The answer to [`Request::History`]. Every bucket from `start` on is
+/// present, empty ones as zeros. Without an app filter the per-app totals add
+/// up to the buckets.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct HistoryReply {
+    pub buckets: Vec<HistoryBucket>,
+    /// Busiest first.
+    pub apps: Vec<HistoryApp>,
 }
 
 /// Open connections now. Listeners are listed on the connection stream but
@@ -338,7 +393,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":3,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":4,"daemon_version":"1.2.3"}"#
         );
     }
 
@@ -385,6 +440,54 @@ mod tests {
     fn json_uses_snake_case_type_tags() {
         let json = serde_json::to_string(&Request::Snapshot).unwrap();
         assert_eq!(json, r#"{"type":"snapshot"}"#);
+    }
+
+    #[test]
+    fn history_json() {
+        let request = Request::History {
+            query: HistoryQuery {
+                start: 100,
+                end: 200,
+                bucket_secs: 60,
+                utc_offset_secs: 19_800,
+                app: None,
+            },
+        };
+        assert_eq!(
+            serde_json::to_string(&request).unwrap(),
+            r#"{"type":"history","query":{"start":100,"end":200,"bucket_secs":60,"utc_offset_secs":19800,"app":null}}"#
+        );
+        // `app` may be left out.
+        let parsed: Request = serde_json::from_str(
+            r#"{"type":"history","query":{"start":100,"end":200,"bucket_secs":60,"utc_offset_secs":19800}}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed, request);
+    }
+
+    #[tokio::test]
+    async fn history_reply_round_trips_through_a_frame() {
+        let sent = Response::History {
+            reply: HistoryReply {
+                buckets: vec![HistoryBucket {
+                    start: 100,
+                    up: 1,
+                    down: 2,
+                }],
+                apps: vec![HistoryApp {
+                    app: r"C:.exe".into(),
+                    name: "A".into(),
+                    up: 1,
+                    down: 2,
+                }],
+            },
+        };
+        let (mut a, mut b) = tokio::io::duplex(1024);
+
+        write_frame(&mut a, &sent).await.unwrap();
+        let got: Response = read_frame(&mut b).await.unwrap();
+
+        assert_eq!(got, sent);
     }
 
     #[test]

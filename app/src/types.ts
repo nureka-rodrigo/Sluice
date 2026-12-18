@@ -106,3 +106,37 @@ export type DaemonStatus =
       client_version: string;
       client_protocol: number;
     };
+
+// Mirrors sluice-ipc's HistoryQuery and HistoryReply (the Tauri command
+// `history_query`). Times are unix seconds; sums are bytes.
+export interface HistoryQuery {
+  start: number;
+  end: number;
+  /** A multiple of 60; from one day up, a multiple of 86400 (local days). */
+  bucket_secs: number;
+  /** Local time minus UTC, in seconds. */
+  utc_offset_secs: number;
+  /** Narrow the buckets (not the app list) to one app. */
+  app: string | null;
+}
+
+export interface HistoryBucket {
+  /** A day bucket starts at local midnight. */
+  start: number;
+  up: number;
+  down: number;
+}
+
+export interface HistoryApp {
+  /** App id (executable path); empty for the "Other" row. */
+  app: string;
+  name: string;
+  up: number;
+  down: number;
+}
+
+export interface HistoryReply {
+  buckets: HistoryBucket[];
+  /** Busiest first; adds up to the buckets when the query had no app. */
+  apps: HistoryApp[];
+}

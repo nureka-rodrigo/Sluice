@@ -2,11 +2,12 @@
 //! engine, the limiter and the history store; serves clients over IPC.
 //!
 //! Current state: captures per-process traffic, groups it into apps once a
-//! second, and serves the snapshots over the IPC endpoint. Service
-//! registration, limits and history come later.
+//! second, serves the snapshots over the IPC endpoint, and keeps a per-minute
+//! usage history on disk. Service registration and limits come later.
 
 mod apps;
 mod connections;
+mod history;
 mod peak;
 mod selfstats;
 mod server;
@@ -24,6 +25,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::apps::AppTable;
 use crate::connections::{ConnectionTracker, TableCache, FLOW_BUFFER};
+use crate::history::{History, UsageBuffer};
 use crate::peak::PeakTracker;
 use crate::selfstats::SelfStats;
 
@@ -76,7 +78,16 @@ async fn serve() -> Result<()> {
         omitted: 0,
         untracked: 0,
     });
-    let server = tokio::spawn(server::run(listener, rx, connections_rx));
+    // History is optional: without it the daemon still monitors, and clients
+    // asking for history are told it is unavailable.
+    let history = match History::open_default() {
+        Ok(history) => Some(history),
+        Err(e) => {
+            tracing::warn!(error = format!("{e:#}"), "running without history");
+            None
+        }
+    };
+    let server = tokio::spawn(server::run(listener, rx, connections_rx, history.clone()));
 
     let mut capture_ok = true;
     let mut table = AppTable::default();
@@ -94,6 +105,9 @@ async fn serve() -> Result<()> {
     let mut last = Instant::now();
     let mut peaks = PeakTracker::default();
     let mut stats = SelfStats::new();
+    let mut usage = UsageBuffer::default();
+    // The last history write, so shutdown can wait for it.
+    let mut writing: Option<tokio::task::JoinHandle<()>> = None;
 
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
@@ -109,14 +123,24 @@ async fn serve() -> Result<()> {
                     }
                 }
                 let now = Instant::now();
+                let ms = unix_ms();
+                if let Some(history) = &history {
+                    // A new minute: store the one that just ended.
+                    if let Some(closed) = usage.advance(i64::try_from(ms / 60_000).unwrap_or(0)) {
+                        let history = history.clone();
+                        writing = Some(tokio::spawn(async move { history.write(closed).await }));
+                    }
+                }
                 resolved.clear();
                 for d in &deltas {
                     let info = resolved
                         .entry(d.pid)
                         .or_insert_with(|| resolver.resolve(d.pid));
                     table.record(info, d.pid, d.direction, d.bytes, now);
+                    if history.is_some() {
+                        usage.record(info, d.direction, d.bytes);
+                    }
                 }
-                let ms = unix_ms();
                 let elapsed = tick_elapsed(now, last);
                 let mut snapshot = table.tick(elapsed, now, ms);
                 last = now;
@@ -168,6 +192,15 @@ async fn serve() -> Result<()> {
     }
 
     server.abort();
+    // Keep the minute in progress: wait for the last write, then store it.
+    if let Some(history) = &history {
+        if let Some(handle) = writing.take() {
+            let _ = handle.await;
+        }
+        if let Some(closed) = usage.take() {
+            history.write(closed).await;
+        }
+    }
     // Dropping the capture stops the ETW session.
     drop(capture);
     Ok(())

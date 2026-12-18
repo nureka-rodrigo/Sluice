@@ -1,0 +1,132 @@
+// Pure helpers for the history ranges, the month total and CSV export. No
+// Solid, Tauri or uPlot imports, so Node's type stripping can run the tests
+// without a bundler.
+import type { HistoryQuery, HistoryReply } from "./types";
+
+const MINUTE = 60;
+const HOUR = 3600;
+const DAY = 86400;
+
+export type RangeId = "1h" | "24h" | "7d" | "30d" | "1y";
+
+interface RangeSpec {
+  label: string;
+  /** How far back the range reaches, in days (day buckets) or seconds. */
+  seconds: number;
+  /** Bucket length in seconds. */
+  bucket: number;
+}
+
+const RANGES: Record<RangeId, RangeSpec> = {
+  "1h": { label: "1 h", seconds: HOUR, bucket: MINUTE },
+  "24h": { label: "24 h", seconds: DAY, bucket: 5 * MINUTE },
+  "7d": { label: "7 d", seconds: 7 * DAY, bucket: 30 * MINUTE },
+  "30d": { label: "30 d", seconds: 30 * DAY, bucket: DAY },
+  "1y": { label: "1 y", seconds: 365 * DAY, bucket: DAY },
+};
+
+export function rangeLabel(id: RangeId): string {
+  return RANGES[id].label;
+}
+
+/** Bucket length of a range, in seconds. */
+export function bucketSecs(id: RangeId): number {
+  return RANGES[id].bucket;
+}
+
+/** Local time minus UTC, in seconds, at `d`. */
+export function utcOffsetSecs(d: Date): number {
+  return -d.getTimezoneOffset() * 60;
+}
+
+/** Unix seconds of local noon on the calendar day `daysBack` before `now`'s. Noon, so a daylight-saving shift cannot move it onto another date. */
+function localNoon(now: Date, daysBack: number): number {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack, 12).getTime() / 1000;
+}
+
+/**
+ * The request for a range ending at `now`. Minute ranges end now and start a
+ * whole number of buckets back; day ranges cover that many local days up to
+ * and including today.
+ */
+export function rangeQuery(id: RangeId, now: Date, app: string | null = null): HistoryQuery {
+  const { seconds, bucket } = RANGES[id];
+  const end = Math.floor(now.getTime() / 1000);
+  const offset = utcOffsetSecs(now);
+  const start = bucket >= DAY ? localNoon(now, seconds / DAY - 1) : Math.floor((end - seconds) / bucket) * bucket;
+  return { start, end, bucket_secs: bucket, utc_offset_secs: offset, app };
+}
+
+/** The request behind "Used this month": local days from the 1st to today. */
+export function monthQuery(now: Date): HistoryQuery {
+  const start = new Date(now.getFullYear(), now.getMonth(), 1, 12).getTime() / 1000;
+  return {
+    start,
+    end: Math.floor(now.getTime() / 1000),
+    bucket_secs: DAY,
+    utc_offset_secs: utcOffsetSecs(now),
+    app: null,
+  };
+}
+
+/** Total bytes over every bucket of a reply. */
+export function totals(reply: HistoryReply): { up: number; down: number } {
+  let up = 0;
+  let down = 0;
+  for (const b of reply.buckets) {
+    up += b.up;
+    down += b.down;
+  }
+  return { up, down };
+}
+
+/** Chart series for a reply: bucket start in seconds, and the bucket's average speed in bits per second. */
+export function replySeries(reply: HistoryReply, bucket: number): { t: number[]; down: number[]; up: number[] } {
+  return {
+    t: reply.buckets.map((b) => b.start),
+    down: reply.buckets.map((b) => (b.down * 8) / bucket),
+    up: reply.buckets.map((b) => (b.up * 8) / bucket),
+  };
+}
+
+/** The first of the month as "Dec 1", for the card note. */
+export function monthStartLabel(now: Date): string {
+  return new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Local `YYYY-MM-DD`, or `YYYY-MM-DD HH:MM` for buckets shorter than a day. */
+export function bucketTime(unixS: number, bucket: number): string {
+  const d = new Date(unixS * 1000);
+  const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return bucket >= DAY ? date : `${date} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * One CSV field. Quoted when it holds a comma, quote or line break. A field
+ * that starts like a spreadsheet formula gets a leading apostrophe, so an app
+ * called `=cmd|...` stays text when the file is opened.
+ */
+export function csvField(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+}
+
+/** The chart's buckets as CSV, in bytes so the file adds up exactly. */
+export function bucketsCsv(reply: HistoryReply, bucket: number): string {
+  const rows = reply.buckets.map((b) => `${bucketTime(b.start, bucket)},${b.down},${b.up}`);
+  return ["start,down_bytes,up_bytes", ...rows].join("\r\n") + "\r\n";
+}
+
+/** The per-app totals as CSV, in bytes. */
+export function appsCsv(reply: HistoryReply): string {
+  const rows = reply.apps.map((a) => [csvField(a.app), csvField(a.name), a.down, a.up].join(","));
+  return ["app,name,down_bytes,up_bytes", ...rows].join("\r\n") + "\r\n";
+}
+
+/** A file name for an export: `sluice-<what>-<range>-<date>.csv`. */
+export function exportName(what: "usage" | "apps", range: RangeId, now: Date): string {
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return `sluice-${what}-${range}-${date}.csv`;
+}

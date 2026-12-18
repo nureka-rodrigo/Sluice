@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod daemon;
+mod export;
 mod icons;
 
 fn main() {
@@ -18,6 +19,8 @@ fn main() {
             daemon::daemon_status,
             daemon::connections_start,
             daemon::connections_stop,
+            daemon::history_query,
+            export::save_export,
             icons::app_icon,
             icons::open_support_page
         ])
