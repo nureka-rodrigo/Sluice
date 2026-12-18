@@ -1112,12 +1112,43 @@ col.col-num {
   outline-offset: -2px;
 }
 
-/* A chart card's note when there is nothing to draw. */
+/* A chart card's note, or its spinner, when there is nothing to draw. */
 .chart-note {
   flex: 1;
   display: grid;
   place-items: center;
   min-height: 200px;
+}
+.chart-note .panel__empty { padding: 0; }
+
+/* The one loading indicator: M3 indeterminate circular progress. Under
+   reduced motion the global rule stops the animation and the ring stays
+   as a still arc. */
+.loading {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+}
+.spinner {
+  display: block;
+  color: var(--md-sys-color-primary);
+  animation: spinner-turn 1.4s linear infinite;
+}
+.spinner circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 90 200;
+  animation: spinner-dash 1.4s var(--md-sys-motion-easing-standard) infinite;
+}
+@keyframes spinner-turn {
+  to { transform: rotate(360deg); }
+}
+@keyframes spinner-dash {
+  0% { stroke-dasharray: 2 200; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 90 200; stroke-dashoffset: -35; }
+  100% { stroke-dasharray: 2 200; stroke-dashoffset: -123; }
 }
 
 /* History screen. */
