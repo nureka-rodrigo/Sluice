@@ -9,6 +9,8 @@ mod apps;
 mod cli;
 mod connections;
 mod history;
+#[allow(dead_code)] // used by `install` in Task 6
+mod installpath;
 mod peak;
 mod recent;
 mod selfstats;
