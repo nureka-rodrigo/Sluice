@@ -11,7 +11,7 @@
 ## Why Sluice
 
 - **Light.** The background service targets under 30 MB RAM and under 1% CPU. Close the window and the UI is gone, not hiding.
-- **Built for play.** Sluice never routes your game's packets through itself, so it adds no ping.
+- **No added lag.** Sluice never routes an uncapped app's packets through itself, so it adds no latency to calls, streams or games.
 - **Local and private.** No account, no cloud, no telemetry. Your history stays in a SQLite file on your machine.
 - **Open.** GPLv3. Read every line, build it yourself.
 

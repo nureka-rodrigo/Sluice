@@ -8,5 +8,5 @@ headings, lists or checklists. To close an issue, add "Closes #123" at the end o
 
 Before opening: `cargo fmt`, `cargo clippy -D warnings` and `cargo test` pass, the front end
 builds if the UI changed, and nothing adds telemetry, network calls home or latency to
-uncapped (game) traffic. CI checks most of this.
+uncapped traffic. CI checks most of this.
 -->

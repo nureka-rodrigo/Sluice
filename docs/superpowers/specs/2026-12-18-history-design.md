@@ -7,7 +7,7 @@ Parent spec: `2026-12-16-sluice-v1-design.md` §8.0, §8.1 (History), §10, §11
 
 Keep what each app moved, on disk, so the user can answer "how much did I use, and which app" without keeping the window open. The dashboard stops hiding its longer ranges and gets its "Used this month" card; the drawer gets a History screen.
 
-Audience: gamers and home power users (§2).
+Audience: standard PC users (§2).
 
 ## Goals
 

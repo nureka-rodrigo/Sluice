@@ -7,7 +7,7 @@ Parent spec: `2026-12-16-sluice-v1-design.md` §6.1, §8.0, §8.1 (Connections),
 
 A live list of every open connection on the PC: which app owns it, the remote host (name and IP), port, protocol, state, and how much it is moving right now. It finishes phase 2 and lays the ground for the per-host and WAN/LAN parts of the traffic analytics target (§8.4): the service starts keeping traffic per remote host instead of throwing the address away.
 
-Audience: gamers and home power users (§2) who want to see who each app talks to.
+Audience: standard PC users (§2) who want to see who each app talks to.
 
 ## Goals
 
