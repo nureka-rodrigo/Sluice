@@ -1,7 +1,7 @@
 import type { JSX } from "solid-js";
 import { Show } from "solid-js";
 import { collapsed, setCollapsed } from "./drawerStore";
-import { AppsIcon, HeartIcon, LiveIcon, LogoIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./icons";
+import { AppsIcon, ConnectionsIcon, HeartIcon, LiveIcon, LogoIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./icons";
 import type { View } from "./store";
 import { flipTheme, theme } from "./themeStore";
 
@@ -10,9 +10,17 @@ const SUPPORT_URL = "https://buymeacoffee.com/nureka.rodrigo";
 const NAV: { view: View; label: string; Icon: typeof LiveIcon }[] = [
   { view: "live", label: "Live", Icon: LiveIcon },
   { view: "apps", label: "Apps", Icon: AppsIcon },
+  { view: "connections", label: "Connections", Icon: ConnectionsIcon },
 ];
 
-const TITLES: Record<View, string> = { live: "Dashboard", apps: "Apps" };
+const TITLES: Record<View, string> = { live: "Dashboard", apps: "Apps", connections: "Connections" };
+
+/** What the top-bar search looks through on each screen. */
+const SEARCH: Record<View, string> = {
+  live: "Search apps",
+  apps: "Search apps",
+  connections: "Search apps, hosts or IPs",
+};
 
 interface Props {
   view: View;
@@ -83,8 +91,8 @@ export default function Shell(props: Props) {
             <SearchIcon size={20} />
             <input
               type="search"
-              placeholder="Search apps"
-              aria-label="Search apps"
+              placeholder={SEARCH[props.view]}
+              aria-label={SEARCH[props.view]}
               value={props.query}
               onInput={(e) => props.onQuery(e.currentTarget.value)}
             />

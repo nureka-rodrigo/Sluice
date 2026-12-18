@@ -1,12 +1,23 @@
 // Pure helpers for the Live screen. No Solid, Tauri or uPlot imports, so
 // Node's type stripping can run the tests without a bundler.
 import { formatClock, formatRate } from "./format.ts";
-import type { AppStat, Peak } from "./types";
+import type { AppStat, ConnectionCounts, Peak } from "./types";
 
 /** The footnote under a rate card: the day's peak and when it happened. `p.bps` is bytes per second. */
 export function peakLine(p: Peak): string {
   if (p.bps === 0) return "No traffic yet today";
   return `Peak today ${formatRate(p.bps)} · ${formatClock(p.unix_ms)}`;
+}
+
+/** "across 6 apps", "across 1 app". */
+export function appsLine(n: number): string {
+  return `across ${n} ${n === 1 ? "app" : "apps"}`;
+}
+
+/** What the Active connections card shows: a placeholder rather than a 0 when nothing is counted. */
+export function connectionsCard(c: ConnectionCounts, connected: boolean): { value: string; note: string } {
+  if (c.total === 0) return { value: "—", note: connected ? "No open connections" : "Service not running" };
+  return { value: String(c.total), note: appsLine(c.apps) };
 }
 
 /** The first `n` apps; the snapshot is already busiest-first. */

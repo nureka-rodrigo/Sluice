@@ -2,33 +2,52 @@
 //!
 //! Consumes the `Microsoft-Windows-Kernel-Network` ETW provider with
 //! `ferrisetw`: TCP/UDP send and receive events carry the PID and size, which
-//! are summed per process in an [`Accumulator`]. Needs administrator rights,
+//! are summed per process in an [`Accumulator`] and per flow in a
+//! [`FlowTable`]. The `Microsoft-Windows-DNS-Client` provider on the same
+//! session feeds a [`NameCache`] of host names. Needs administrator rights,
 //! so it only runs inside `sluiced`.
 
 #![cfg(windows)]
 
 pub mod accumulator;
+pub mod dns;
 pub mod events;
+pub mod flows;
 pub mod process;
+pub mod tables;
 
-use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ferrisetw::parser::Parser;
 use ferrisetw::provider::Provider;
 use ferrisetw::trace::{stop_trace_by_name, UserTrace};
 use ferrisetw::{EventRecord, SchemaLocator, GUID};
-use sluice_core::{ByteDelta, Capture, Error, Result};
+use sluice_core::{
+    canonical, ByteDelta, Capture, ConnectionSource, Error, FlowDelta, FlowKey, Pid, Result,
+    TableRow,
+};
 use windows_sys::Win32::System::Diagnostics::Etw::EVENT_RECORD;
 
 use crate::accumulator::Accumulator;
-use crate::events::{is_ipv6_event, is_loopback, map_event_id, read_transfer, Transfer};
+use crate::dns::NameCache;
+use crate::events::{
+    is_ipv6_event, is_loopback, map_event_id, read_transfer, remote_end, Transfer,
+};
+use crate::flows::FlowTable;
+use crate::tables::TableReader;
 
 /// `Microsoft-Windows-Kernel-Network`.
 const KERNEL_NETWORK: GUID = GUID::from_u128(0x7dd42a49_5329_4832_8dfd_43d979153a88);
 /// The provider's IPv4 (0x10) and IPv6 (0x20) keywords.
 const KEYWORDS_IPV4_IPV6: u64 = 0x30;
+/// `Microsoft-Windows-DNS-Client`.
+const DNS_CLIENT: GUID = GUID::from_u128(0x1c95126e_7eea_49a9_a3fe_a378b03ddb4d);
+/// DNS-Client event: a query completed.
+const DNS_QUERY_COMPLETED: u16 = 3008;
 /// Session name used by `sluiced`.
 const SESSION_NAME: &str = "Sluice";
 /// Parse errors are logged at most this often.
@@ -46,8 +65,12 @@ pub struct EtwCapture {
 #[derive(Default)]
 struct Shared {
     acc: Accumulator,
+    flows: FlowTable,
     parse_errors: AtomicU64,
     layouts: LayoutCache,
+    names: Mutex<NameCache>,
+    /// Set once a DNS event could not be read, so that is logged once.
+    dns_parse_warned: AtomicBool,
 }
 
 impl EtwCapture {
@@ -61,7 +84,7 @@ impl EtwCapture {
     pub fn with_session_name(name: &str) -> Result<Self> {
         let shared = Arc::new(Shared::default());
 
-        let provider = {
+        let kernel_network = || {
             let shared = Arc::clone(&shared);
             Provider::by_guid(KERNEL_NETWORK)
                 .any(KEYWORDS_IPV4_IPV6)
@@ -70,25 +93,64 @@ impl EtwCapture {
                 })
                 .build()
         };
+        let dns_client = || {
+            let shared = Arc::clone(&shared);
+            Provider::by_guid(DNS_CLIENT)
+                .add_callback(move |record: &EventRecord, _locator: &SchemaLocator| {
+                    shared.on_dns_event(record);
+                })
+                .build()
+        };
 
         // Clears a stale session of the same name; "not found" is the normal case.
         let _ = stop_trace_by_name(name);
 
-        let trace = UserTrace::new()
-            .named(name.to_owned())
-            .enable(provider)
-            .start_and_process()
-            .map_err(|e| {
-                Error::Backend(format!(
-                    "could not start the ETW session ({e:?}); sluiced must run as administrator"
-                ))
-            })?;
+        let start = |dns: bool| {
+            let builder = UserTrace::new()
+                .named(name.to_owned())
+                .enable(kernel_network());
+            let builder = if dns {
+                builder.enable(dns_client())
+            } else {
+                builder
+            };
+            builder.start_and_process()
+        };
+        // ferrisetw enables every provider inside `start`, so a failure of the
+        // DNS one fails the whole call and leaves a half-started session. Retry
+        // without DNS: the byte counts matter more than the host names.
+        let trace = match start(true) {
+            Ok(trace) => trace,
+            Err(dns_error) => {
+                let _ = stop_trace_by_name(name);
+                let trace = start(false).map_err(|e| {
+                    Error::Backend(format!(
+                        "could not start the ETW session ({e:?}); sluiced must run as administrator"
+                    ))
+                })?;
+                tracing::warn!(
+                    "could not enable the DNS-Client ETW provider ({dns_error:?}); \
+                     connections will have no host names"
+                );
+                trace
+            }
+        };
 
         Ok(Self {
             trace: Some(trace),
             shared,
             last_parse_error_log: None,
         })
+    }
+
+    /// A handle for per-flow detail. It shares this capture's state; once the
+    /// capture is dropped the ETW session stops and the handle sees no new
+    /// data.
+    pub fn connection_source(&self) -> EtwConnections {
+        EtwConnections {
+            shared: Arc::clone(&self.shared),
+            tables: TableReader::default(),
+        }
     }
 
     /// Logs the parse errors counted by the callback, at most once per minute.
@@ -114,6 +176,33 @@ impl Capture for EtwCapture {
     }
 }
 
+/// Per-flow byte counts from the capture's ETW session, as a
+/// [`ConnectionSource`]. Created by [`EtwCapture::connection_source`].
+pub struct EtwConnections {
+    shared: Arc<Shared>,
+    tables: TableReader,
+}
+
+impl ConnectionSource for EtwConnections {
+    fn drain_flows(&mut self, out: &mut Vec<FlowDelta>) -> Result<u32> {
+        Ok(self.shared.flows.drain_into(out))
+    }
+
+    fn table(&mut self, out: &mut Vec<TableRow>) -> Result<()> {
+        self.tables.read(out)
+    }
+
+    fn host_name(&self, pid: Pid, ip: IpAddr) -> Option<String> {
+        let names = self.shared.names.lock().unwrap_or_else(|e| e.into_inner());
+        names.get(pid, ip).map(str::to_owned)
+    }
+
+    fn expire_names(&mut self, live: &HashSet<IpAddr>) {
+        let mut names = self.shared.names.lock().unwrap_or_else(|e| e.into_inner());
+        names.expire(Instant::now(), live);
+    }
+}
+
 impl Drop for EtwCapture {
     fn drop(&mut self) {
         if let Some(trace) = self.trace.take() {
@@ -134,11 +223,57 @@ impl Shared {
         };
         match self.transfer(record, locator) {
             Some(t) if is_loopback(&t.saddr) || is_loopback(&t.daddr) => {}
-            Some(t) => self.acc.add(t.pid, direction, protocol, u64::from(t.size)),
+            Some(t) => {
+                let bytes = u64::from(t.size);
+                self.acc.add(t.pid, direction, protocol, bytes);
+                let (remote_ip, remote_port, local_port) = remote_end(direction, &t);
+                let key = FlowKey {
+                    pid: t.pid,
+                    protocol,
+                    local_port,
+                    remote_ip: canonical(remote_ip),
+                    remote_port,
+                };
+                self.flows.add(key, direction, bytes);
+            }
             None => {
                 self.parse_errors.fetch_add(1, Ordering::Relaxed);
             }
         }
+    }
+
+    /// DNS-Client callback. Runs on ferrisetw's processing thread, where a
+    /// panic exits the process (and the release build aborts on panic, so a
+    /// `catch_unwind` guard would do nothing there). It therefore reads the
+    /// event with [`decode_query_completed`], which is bounds-checked and
+    /// cannot panic, not with ferrisetw's string parser (that hits
+    /// `unimplemented!()` on a counted string). Allocates, which is fine:
+    /// query completions are rare and this is not the Kernel-Network path.
+    /// An event that does not have the expected layout adds no name.
+    fn on_dns_event(&self, record: &EventRecord) {
+        if record.event_id() != DNS_QUERY_COMPLETED {
+            return;
+        }
+        let data = user_data(record);
+        let decoded = (record.version() == dns::QUERY_COMPLETED_VERSION)
+            .then(|| dns::decode_query_completed(data))
+            .flatten();
+        let Some((name, status, results)) = decoded else {
+            if !self.dns_parse_warned.swap(true, Ordering::Relaxed) {
+                tracing::warn!(
+                    version = record.version(),
+                    expected_version = dns::QUERY_COMPLETED_VERSION,
+                    user_data_len = data.len(),
+                    "DNS-Client query event has an unexpected layout; host names may be missing"
+                );
+            }
+            return;
+        };
+        if status != 0 {
+            return;
+        }
+        let mut names = self.names.lock().unwrap_or_else(|e| e.into_inner());
+        names.record_answer(record.process_id(), &name, &results, Instant::now());
     }
 
     /// Reads the event's fields at fixed offsets once its (id, version)
@@ -182,6 +317,10 @@ fn parse_with_schema(record: &EventRecord, locator: &SchemaLocator) -> Option<Tr
         size: parser.try_parse("size").ok()?,
         saddr: parser.try_parse("saddr").ok()?,
         daddr: parser.try_parse("daddr").ok()?,
+        // ferrisetw reads integers in native order, but ports are in network
+        // order in the payload.
+        dport: u16::from_be(parser.try_parse::<u16>("dport").ok()?),
+        sport: u16::from_be(parser.try_parse::<u16>("sport").ok()?),
     })
 }
 

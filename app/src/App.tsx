@@ -1,13 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, Match, onCleanup, onMount, Switch } from "solid-js";
 import { demoSnapshot } from "./demo";
 import { filterApps } from "./filter";
 import { WarningIcon } from "./icons";
 import Shell from "./Shell";
 import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, type State, type View } from "./store";
-import type { AppStat, DaemonStatus, Snapshot } from "./types";
+import type { DaemonStatus, Snapshot } from "./types";
 import Apps from "./views/Apps";
+import Connections from "./views/Connections";
 import Live from "./views/Live";
 
 const PNG_DATA_URL = "data:image/png;base64,";
@@ -36,7 +37,7 @@ export default function App() {
 
   const applyStatus = (s: DaemonStatus) => setState((st) => onStatus(st, s));
 
-  function requestIcons(apps: AppStat[]) {
+  function requestIcons(apps: { app: string }[]) {
     for (const a of apps) {
       if (requested.has(a.app)) continue;
       requested.add(a.app);
@@ -113,7 +114,8 @@ export default function App() {
         </Match>
       </Switch>
 
-      <Show when={view() === "apps"} fallback={
+      <Switch
+        fallback={
           <Live
             snap={state().snap}
             series={state().series}
@@ -121,16 +123,29 @@ export default function App() {
             connected={connected()}
             icons={icons()}
             onSeeAll={() => setView("apps")}
+            onOpenConnections={() => setView("connections")}
           />
-        }>
-        <Apps
-          apps={visibleApps()}
-          query={query()}
-          connected={connected()}
-          icons={icons()}
-          spark={state().spark}
-        />
-      </Show>
+        }
+      >
+        <Match when={view() === "apps"}>
+          <Apps
+            apps={visibleApps()}
+            query={query()}
+            connected={connected()}
+            icons={icons()}
+            spark={state().spark}
+          />
+        </Match>
+        <Match when={view() === "connections"}>
+          <Connections
+            query={query()}
+            connected={!inTauri || connected()}
+            inTauri={inTauri}
+            icons={icons()}
+            onRows={(rows) => inTauri && requestIcons(rows)}
+          />
+        </Match>
+      </Switch>
     </Shell>
   );
 }

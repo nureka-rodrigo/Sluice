@@ -7,7 +7,9 @@
 
 pub mod process;
 
-use sluice_core::{ByteDelta, Capture, Error, Result};
+use std::net::IpAddr;
+
+use sluice_core::{ByteDelta, Capture, ConnectionSource, Error, FlowDelta, Pid, Result, TableRow};
 
 #[derive(Debug, Default)]
 pub struct EbpfCapture {
@@ -25,5 +27,23 @@ impl Capture for EbpfCapture {
         Err(Error::Unsupported(
             "Linux capture comes after the Windows v1 release",
         ))
+    }
+}
+
+/// Connection source with nothing in it, until the Linux backend exists.
+#[derive(Debug, Default)]
+pub struct EmptyConnections;
+
+impl ConnectionSource for EmptyConnections {
+    fn drain_flows(&mut self, _out: &mut Vec<FlowDelta>) -> Result<u32> {
+        Ok(0)
+    }
+
+    fn table(&mut self, _out: &mut Vec<TableRow>) -> Result<()> {
+        Ok(())
+    }
+
+    fn host_name(&self, _pid: Pid, _ip: IpAddr) -> Option<String> {
+        None
     }
 }

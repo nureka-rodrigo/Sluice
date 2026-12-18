@@ -4,6 +4,8 @@
 //! protocol easy to debug; switch to MessagePack later if size matters.
 //! The daemon validates every frame: a client is never trusted.
 
+use std::net::IpAddr;
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sluice_core::{AppId, Counter, LimitRule, Pid, Rate};
@@ -12,11 +14,17 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
-/// Largest frame body accepted, to stop a bad client from forcing a huge
-/// allocation in the privileged daemon.
-pub const MAX_FRAME: usize = 1 << 20;
+/// Most connection rows one [`ConnectionsFrame`] carries; the rest are
+/// counted in `omitted`.
+pub const MAX_CONNECTION_ROWS: usize = 2_000;
+
+/// Largest frame body accepted or sent. Sized so a full
+/// [`MAX_CONNECTION_ROWS`] frame of worst-case rows (about 2.2 MB) fits;
+/// requests are held to the much smaller [`MAX_REQUEST_FRAME`], so this does
+/// not let a client force a big allocation in the privileged daemon.
+pub const MAX_FRAME: usize = 4 << 20;
 
 /// Largest request frame the daemon accepts. Requests are small; this
 /// keeps a slot from holding a `MAX_FRAME` buffer.
@@ -44,6 +52,12 @@ pub enum Request {
     /// to client. The daemon treats any further bytes from the client as a
     /// protocol violation and drops the connection.
     Subscribe,
+    /// Stream a [`ConnectionsFrame`] every second until the connection
+    /// closes.
+    ///
+    /// One-way after the request, like [`Request::Subscribe`]: any further
+    /// bytes from the client are a protocol violation.
+    SubscribeConnections,
     SetLimit {
         rule: LimitRule,
     },
@@ -68,6 +82,9 @@ pub enum Response {
     Snapshot {
         snapshot: Snapshot,
     },
+    Connections {
+        frame: ConnectionsFrame,
+    },
     Ok,
     Error {
         message: String,
@@ -85,6 +102,18 @@ pub struct Snapshot {
     pub session_total: Counter,
     /// The daemon's own footprint.
     pub daemon: DaemonStats,
+    /// How many connections are open now; the rows are on the connection
+    /// stream.
+    pub connections: ConnectionCounts,
+}
+
+/// Open connections now. Listeners are listed on the connection stream but
+/// not counted here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ConnectionCounts {
+    pub total: u32,
+    /// Distinct apps that own at least one counted connection.
+    pub apps: u32,
 }
 
 /// A rate peak and when it happened.
@@ -120,6 +149,83 @@ pub struct AppStat {
     pub rate: Rate,
     /// Bytes since `sluiced` started.
     pub total: Counter,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Transport {
+    Tcp,
+    Udp,
+}
+
+/// Where the remote end is: the internet, or the local network (private,
+/// link-local, unique-local, CGNAT `100.64.0.0/10`, multicast, broadcast).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    Internet,
+    Local,
+}
+
+/// TCP states as the OS reports them, plus two for rows that have none.
+/// `TIME_WAIT` is never listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnState {
+    Established,
+    SynSent,
+    SynReceived,
+    FinWait1,
+    FinWait2,
+    CloseWait,
+    Closing,
+    LastAck,
+    /// A bound port waiting for peers (TCP listener or UDP socket).
+    Listening,
+    /// A UDP flow that has carried traffic.
+    Open,
+    /// Gone from the OS table; kept briefly so it fades out.
+    Closed,
+}
+
+/// One row of the Connections screen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Connection {
+    pub app: AppId,
+    pub name: String,
+    pub pid: Pid,
+    pub transport: Transport,
+    pub state: ConnState,
+    pub local_port: u16,
+    /// `None` for listeners.
+    pub remote_ip: Option<IpAddr>,
+    /// `None` for listeners.
+    pub remote_port: Option<u16>,
+    /// Name from Windows DNS events, when one is known. `None` for
+    /// listeners.
+    pub host: Option<String>,
+    /// `None` for listeners.
+    pub scope: Option<Scope>,
+    /// Bytes per second over the last tick.
+    pub rate: Rate,
+    pub first_seen_ms: u64,
+    /// The connection was already open when `sluiced` started.
+    pub before_start: bool,
+}
+
+/// All connection rows at one instant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnectionsFrame {
+    pub unix_ms: u64,
+    /// At most [`MAX_CONNECTION_ROWS`] rows.
+    pub rows: Vec<Connection>,
+    /// Rows left out of this frame: those cut by the [`MAX_CONNECTION_ROWS`]
+    /// cap, and those the daemon drops to keep the frame within `MAX_FRAME`.
+    pub omitted: u32,
+    /// Packets of flows the full flow table could not hold this tick, plus
+    /// rows the tracker had no room for: a full-table signal, not a count of
+    /// flows.
+    pub untracked: u32,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -232,12 +338,12 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":2,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":3,"daemon_version":"1.2.3"}"#
         );
     }
 
     #[tokio::test]
-    async fn snapshot_v2_round_trips() {
+    async fn snapshot_v3_round_trips() {
         let sent = Response::Snapshot {
             snapshot: Snapshot {
                 unix_ms: 1_700_000_000_000,
@@ -257,6 +363,7 @@ mod tests {
                     mem_bytes: 24_000_000,
                     cpu_pct: 0.5,
                 },
+                connections: ConnectionCounts { total: 42, apps: 7 },
             },
         };
         let (mut a, mut b) = tokio::io::duplex(1024);
@@ -270,11 +377,114 @@ mod tests {
         assert!(snapshot.get("peak_today").is_some());
         assert!(snapshot.get("session_total").is_some());
         assert!(snapshot.get("daemon").is_some());
+        assert_eq!(snapshot["connections"]["total"], 42);
+        assert_eq!(snapshot["connections"]["apps"], 7);
     }
 
     #[test]
     fn json_uses_snake_case_type_tags() {
         let json = serde_json::to_string(&Request::Snapshot).unwrap();
         assert_eq!(json, r#"{"type":"snapshot"}"#);
+    }
+
+    #[test]
+    fn subscribe_connections_json() {
+        let json = serde_json::to_string(&Request::SubscribeConnections).unwrap();
+        assert_eq!(json, r#"{"type":"subscribe_connections"}"#);
+    }
+
+    fn listener_row() -> Connection {
+        Connection {
+            app: AppId(r"C:\Windows\System32\svchost.exe".into()),
+            name: "svchost".into(),
+            pid: 1234,
+            transport: Transport::Tcp,
+            state: ConnState::Listening,
+            local_port: 135,
+            remote_ip: None,
+            remote_port: None,
+            host: None,
+            scope: None,
+            rate: Rate::default(),
+            first_seen_ms: 1_700_000_000_000,
+            before_start: true,
+        }
+    }
+
+    fn ipv6_row() -> Connection {
+        Connection {
+            app: AppId(r"C:\Program Files\Steam\steam.exe".into()),
+            name: "steam".into(),
+            pid: 4321,
+            transport: Transport::Tcp,
+            state: ConnState::Established,
+            local_port: 51_234,
+            remote_ip: Some("2606:4700:4700::1111".parse().unwrap()),
+            remote_port: Some(443),
+            host: Some("one.one.one.one".into()),
+            scope: Some(Scope::Internet),
+            rate: Rate {
+                down_bps: 2_500_000,
+                up_bps: 40_000,
+            },
+            first_seen_ms: 1_700_000_005_000,
+            before_start: false,
+        }
+    }
+
+    #[test]
+    fn connection_round_trips() {
+        for row in [listener_row(), ipv6_row()] {
+            let json = serde_json::to_string(&row).unwrap();
+            let back: Connection = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, row);
+        }
+        let json = serde_json::to_value(listener_row()).unwrap();
+        assert_eq!(json["state"], "listening");
+        assert_eq!(json["transport"], "tcp");
+        assert!(json["remote_ip"].is_null());
+        let json = serde_json::to_value(ipv6_row()).unwrap();
+        assert_eq!(json["remote_ip"], "2606:4700:4700::1111");
+        assert_eq!(json["scope"], "internet");
+    }
+
+    #[test]
+    fn max_connection_frame_fits() {
+        let row = Connection {
+            app: AppId("C".repeat(260)),
+            name: "n".repeat(260),
+            pid: u32::MAX,
+            transport: Transport::Udp,
+            state: ConnState::SynReceived,
+            local_port: u16::MAX,
+            remote_ip: Some("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff".parse().unwrap()),
+            remote_port: Some(u16::MAX),
+            host: Some("h".repeat(253)),
+            scope: Some(Scope::Local),
+            rate: Rate {
+                down_bps: u64::MAX,
+                up_bps: u64::MAX,
+            },
+            first_seen_ms: u64::MAX,
+            before_start: true,
+        };
+        let frame = ConnectionsFrame {
+            unix_ms: u64::MAX,
+            rows: vec![row; MAX_CONNECTION_ROWS],
+            omitted: u32::MAX,
+            untracked: u32::MAX,
+        };
+
+        let encoded = encode(&Response::Connections { frame }).unwrap();
+
+        assert!(encoded.len() - 4 <= MAX_FRAME, "{} bytes", encoded.len());
+    }
+
+    #[test]
+    fn snapshot_has_connection_counts() {
+        assert_eq!(
+            Snapshot::default().connections,
+            ConnectionCounts { total: 0, apps: 0 }
+        );
     }
 }

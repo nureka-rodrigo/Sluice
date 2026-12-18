@@ -6,6 +6,7 @@
 //! registration, limits and history come later.
 
 mod apps;
+mod connections;
 mod peak;
 mod selfstats;
 mod server;
@@ -15,13 +16,14 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use sluice_core::{AppInfo, AppResolver, Capture, Pid};
+use sluice_core::{AppInfo, AppResolver, Capture, ConnectionSource, FlowDelta, Pid};
 use sluice_ipc::transport::Listener;
-use sluice_ipc::Snapshot;
+use sluice_ipc::{ConnectionsFrame, Snapshot};
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
 use crate::apps::AppTable;
+use crate::connections::{ConnectionTracker, TableCache, FLOW_BUFFER};
 use crate::peak::PeakTracker;
 use crate::selfstats::SelfStats;
 
@@ -62,17 +64,29 @@ async fn serve() -> Result<()> {
     // Bind first: the endpoint admits one daemon, so a second instance stops
     // here instead of restarting the first one's capture session.
     let listener = Listener::bind().map_err(bind_error)?;
-    let (mut capture, mut resolver) = platform()?;
+    let (mut capture, mut resolver, mut source) = platform()?;
 
     let (snapshots, rx) = watch::channel(Snapshot {
         unix_ms: unix_ms(),
         ..Snapshot::default()
     });
-    let server = tokio::spawn(server::run(listener, rx));
+    let (connection_frames, connections_rx) = watch::channel(ConnectionsFrame {
+        unix_ms: unix_ms(),
+        rows: Vec::new(),
+        omitted: 0,
+        untracked: 0,
+    });
+    let server = tokio::spawn(server::run(listener, rx, connections_rx));
 
     let mut capture_ok = true;
     let mut table = AppTable::default();
     let mut deltas = Vec::new();
+    // Reused every tick: the capture holds a lock while it fills this, so it
+    // must never need to grow then.
+    let mut flow_deltas: Vec<FlowDelta> = Vec::with_capacity(FLOW_BUFFER);
+    let mut flows_ok = true;
+    let mut tables = TableCache::new();
+    let mut tracker = ConnectionTracker::new();
     let mut resolved: HashMap<Pid, AppInfo> = HashMap::new();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     // After a stall, carry on a second later instead of firing a burst.
@@ -103,8 +117,41 @@ async fn serve() -> Result<()> {
                     table.record(info, d.pid, d.direction, d.bytes, now);
                 }
                 let ms = unix_ms();
-                let mut snapshot = table.tick(tick_elapsed(now, last), now, ms);
+                let elapsed = tick_elapsed(now, last);
+                let mut snapshot = table.tick(elapsed, now, ms);
                 last = now;
+
+                let connections_started = Instant::now();
+                flow_deltas.clear();
+                let mut untracked = 0;
+                if flows_ok {
+                    match source.drain_flows(&mut flow_deltas) {
+                        Ok(n) => untracked = n,
+                        Err(e) => {
+                            tracing::warn!(error = %e, "connection flows unavailable");
+                            flows_ok = false;
+                        }
+                    }
+                }
+                let rows = tables.refresh(source.as_mut(), now);
+                let (counts, frame) = tracker.tick(
+                    &flow_deltas,
+                    rows,
+                    untracked,
+                    elapsed,
+                    now,
+                    ms,
+                    |pid, ip| source.host_name(pid, ip),
+                    // Apps that moved bytes were resolved above.
+                    |pid| resolved.get(&pid).cloned().unwrap_or_else(|| resolver.resolve(pid)),
+                );
+                source.expire_names(&tracker.live_ips());
+                snapshot.connections = counts;
+                connection_frames.send_replace(frame);
+                tracing::debug!(
+                    micros = connections_started.elapsed().as_micros(),
+                    "connections tick"
+                );
                 let (down, up) = snapshot.apps.iter().fold((0u64, 0u64), |(d, u), a| {
                     (d.saturating_add(a.rate.down_bps), u.saturating_add(a.rate.up_bps))
                 });
@@ -181,13 +228,20 @@ fn unix_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-type Platform = (Box<dyn Capture>, Box<dyn AppResolver>);
+type Platform = (
+    Box<dyn Capture>,
+    Box<dyn AppResolver>,
+    Box<dyn ConnectionSource>,
+);
 
 #[cfg(windows)]
 fn platform() -> Result<Platform> {
+    let capture = sluice_capture_win::EtwCapture::new()?;
+    let source = capture.connection_source();
     Ok((
-        Box::new(sluice_capture_win::EtwCapture::new()?),
+        Box::new(capture),
         Box::new(sluice_capture_win::process::WinAppResolver::default()),
+        Box::new(source),
     ))
 }
 
@@ -196,6 +250,7 @@ fn platform() -> Result<Platform> {
     Ok((
         Box::new(sluice_capture_linux::EbpfCapture::new()?),
         Box::new(sluice_capture_linux::process::ProcAppResolver::default()),
+        Box::new(sluice_capture_linux::EmptyConnections),
     ))
 }
 
