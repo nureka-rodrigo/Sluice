@@ -21,6 +21,10 @@ interface Props {
   loading: boolean;
   /** Said when there is nothing to list. */
   empty: string;
+  /** Keys of the rows the user picked as filters. */
+  selected: Set<string>;
+  /** A row was clicked: add it to the filters, or take it out. */
+  onToggle: (item: UsageItem) => void;
 }
 
 /**
@@ -51,33 +55,40 @@ export default function UsageList(props: Props) {
     <ul class="usage">
       <For each={items()}>
         {(item) => (
-          <li
-            class="usage__row"
-            title={`${item.name}: ↓ ${formatBytes(item.down)} · ↑ ${formatBytes(item.up)} · ${sharePct(item, props.grand).toFixed(1)}% of the total`}
-          >
-            <Show when={props.withIcons}>
-              <span class="usage__icon">
-                <Show
-                  when={item.iconApp !== null ? props.icons.get(item.iconApp) : null}
-                  fallback={<AppsIcon class="app-icon generic" size={20} />}
-                >
-                  {(url) => <img class="app-icon" src={url()} width={20} height={20} alt="" />}
+          <li>
+            <button
+              type="button"
+              class="usage__row"
+              // The "Other" app has no executable to filter on.
+              disabled={item.key === ""}
+              aria-pressed={props.selected.has(item.key)}
+              title={`${item.name}: ↓ ${formatBytes(item.down)} · ↑ ${formatBytes(item.up)} · ${sharePct(item, props.grand).toFixed(1)}% of the total${item.key === "" ? "" : "\nClick to filter by this"}`}
+              onClick={() => props.onToggle(item)}
+            >
+              <Show when={props.withIcons}>
+                <span class="usage__icon">
+                  <Show
+                    when={item.iconApp !== null ? props.icons.get(item.iconApp) : null}
+                    fallback={<AppsIcon class="app-icon generic" size={20} />}
+                  >
+                    {(url) => <img class="app-icon" src={url()} width={20} height={20} alt="" />}
+                  </Show>
+                </span>
+              </Show>
+              <span class="usage__name">
+                <span class="usage__label">{item.name}</span>
+                <Show when={item.sub !== ""}>
+                  <span class="usage__sub">{item.sub}</span>
                 </Show>
               </span>
-            </Show>
-            <span class="usage__name">
-              <span class="usage__label">{item.name}</span>
-              <Show when={item.sub !== ""}>
-                <span class="usage__sub">{item.sub}</span>
-              </Show>
-            </span>
-            <span class="usage__bytes">{formatBytes(item.up + item.down)}</span>
-            <span class="usage__track" aria-hidden="true">
-              <span class="usage__fill" style={{ width: `${barPct(item, max())}%` }}>
-                <span class="usage__down" style={{ width: `${downPct(item)}%` }} />
-                <span class="usage__up" />
+              <span class="usage__bytes">{formatBytes(item.up + item.down)}</span>
+              <span class="usage__track" aria-hidden="true">
+                <span class="usage__fill" style={{ width: `${barPct(item, max())}%` }}>
+                  <span class="usage__down" style={{ width: `${downPct(item)}%` }} />
+                  <span class="usage__up" />
+                </span>
               </span>
-            </span>
+            </button>
           </li>
         )}
       </For>

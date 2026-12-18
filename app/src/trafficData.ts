@@ -1,6 +1,6 @@
 // Pure helpers for the Traffic screen's lists and bars. No Solid, Tauri or
 // uPlot imports, so Node's type stripping can run the tests without a bundler.
-import type { ByteTotals, ScopeTotals, TrafficReply } from "./types";
+import type { ByteTotals, ScopeTotals, TrafficFilter, TrafficReply } from "./types";
 
 /** One row of a usage list: an app, a host or a traffic type. */
 export interface UsageItem {
@@ -83,4 +83,63 @@ export function scopeBars(scopes: ScopeTotals): { internet: ByteTotals; local: B
     local: scopes.local,
     max: Math.max(total(scopes.internet), total(scopes.local)),
   };
+}
+
+/** What a chip filters on. */
+export type ChipDim = "app" | "host" | "kind" | "scope";
+
+/** One active filter: a row the user picked, kept with its name so the chip can say it. */
+export interface Chip {
+  dim: ChipDim;
+  /** The app id, host, traffic type, or "internet" / "local". */
+  key: string;
+  label: string;
+}
+
+/** The most entries one list may filter on; the service refuses more. */
+export const MAX_CHIPS_PER_LIST = 32;
+
+const sameChip = (a: Chip, b: Chip) => a.dim === b.dim && a.key === b.key;
+
+/**
+ * The chips after the user clicks `chip`: one already there is removed, a new
+ * one is added (a scope replaces the other scope, as the two are exclusive).
+ * Past the service's cap for a list, a new chip is ignored.
+ */
+export function toggleChip(chips: Chip[], chip: Chip): Chip[] {
+  if (chips.some((c) => sameChip(c, chip))) return chips.filter((c) => !sameChip(c, chip));
+  if (chip.dim === "scope") return [...chips.filter((c) => c.dim !== "scope"), chip];
+  if (chips.filter((c) => c.dim === chip.dim).length >= MAX_CHIPS_PER_LIST) return chips;
+  return [...chips, chip];
+}
+
+/** The request filter for a set of chips. */
+export function filterOf(chips: Chip[]): TrafficFilter {
+  const keys = (dim: ChipDim) => chips.filter((c) => c.dim === dim).map((c) => c.key);
+  const scope = keys("scope")[0];
+  return {
+    apps: keys("app"),
+    hosts: keys("host"),
+    kinds: keys("kind"),
+    scope: scope === "internet" || scope === "local" ? scope : null,
+  };
+}
+
+/** A string that changes exactly when the filter does, for keying a reading. */
+export function chipsKey(chips: Chip[]): string {
+  return chips
+    .map((c) => `${c.dim}:${c.key}`)
+    .sort()
+    .join("|");
+}
+
+/** The keys of one list's chips, for marking its selected rows. */
+export function selectedKeys(chips: Chip[], dim: ChipDim): Set<string> {
+  return new Set(chips.filter((c) => c.dim === dim).map((c) => c.key));
+}
+
+/** The words a chip shows: what it filters, then its name. */
+export function chipText(chip: Chip): string {
+  const what = { app: "App", host: "Host", kind: "Type", scope: "Network" }[chip.dim];
+  return `${what}: ${chip.label}`;
 }

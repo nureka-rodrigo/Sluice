@@ -1,6 +1,7 @@
 // Pure helpers for the history ranges, the month total and CSV export. No
 // Solid, Tauri or uPlot imports, so Node's type stripping can run the tests
 // without a bundler.
+import { windowBucket } from "./scrubberData.ts";
 import type { HistoryBucket, HistoryQuery, HistoryReply, TrafficFilter, TrafficQuery, TrafficReply } from "./types";
 
 const MINUTE = 60;
@@ -69,6 +70,22 @@ export const NO_FILTER: TrafficFilter = { apps: [], hosts: [], kinds: [], scope:
 export function trafficQuery(id: RangeId, now: Date, filter: TrafficFilter = NO_FILTER): TrafficQuery {
   const { start, end, bucket_secs, utc_offset_secs } = rangeQuery(id, now);
   return { start, end, bucket_secs, utc_offset_secs, filter };
+}
+
+/**
+ * The traffic request for a window the user picked on the scrubber. `to` is
+ * null while it runs up to now. The bucket fits the window's length.
+ */
+export function windowQuery(from: number, to: number | null, now: Date, filter: TrafficFilter = NO_FILTER): TrafficQuery {
+  const end = to ?? Math.floor(now.getTime() / 1000);
+  return {
+    start: from,
+    // At least a minute, so a window picked a moment ago is never empty.
+    end: Math.max(end, from + MINUTE),
+    bucket_secs: windowBucket(end - from),
+    utc_offset_secs: utcOffsetSecs(now),
+    filter,
+  };
 }
 
 /** The request behind "Used this month": local days from the 1st to today. */
@@ -166,8 +183,8 @@ export function kindsCsv(reply: Pick<TrafficReply, "kinds">): string {
 
 export type ExportKind = "usage" | "apps" | "hosts" | "types";
 
-/** A file name for an export: `sluice-<what>-<range>-<date>.csv`. */
-export function exportName(what: ExportKind, range: RangeId, now: Date): string {
+/** A file name for an export: `sluice-<what>-<range>-<date>.csv`, with `selection` for a window picked on the scrubber. */
+export function exportName(what: ExportKind, range: RangeId | "selection", now: Date): string {
   const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   return `sluice-${what}-${range}-${date}.csv`;
 }

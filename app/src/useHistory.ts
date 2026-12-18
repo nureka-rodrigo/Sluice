@@ -38,17 +38,22 @@ export function createHistory(spec: Accessor<HistorySpec | null>, inTauri: boole
     spec,
     (query: HistoryQuery) => fetchHistory(query, inTauri),
     (query) => query.bucket_secs,
-    REFRESH_MS,
+    () => REFRESH_MS,
   );
 }
 
 /** The traffic analytics for `spec`, read the same way. The bucket is the one the service used, which may be coarser than asked. */
-export function createTraffic(spec: Accessor<Spec<TrafficQuery> | null>, inTauri: boolean) {
+export function createTraffic(
+  spec: Accessor<Spec<TrafficQuery> | null>,
+  inTauri: boolean,
+  /** How often to read again. Defaults to the live rate; a slower rate suits a reading that only backs a strip. */
+  refreshMs: Accessor<number> = () => TRAFFIC_REFRESH_MS,
+) {
   return createReading(
     spec,
     (query: TrafficQuery) => fetchTraffic(query, inTauri),
     (_query, reply: TrafficReply) => reply.bucket_secs,
-    TRAFFIC_REFRESH_MS,
+    refreshMs,
   );
 }
 
@@ -56,7 +61,7 @@ function createReading<Q, R>(
   spec: Accessor<Spec<Q> | null>,
   read: (query: Q) => Promise<R>,
   bucketOf: (query: Q, reply: R) => number,
-  refreshMs: number,
+  refreshMs: Accessor<number>,
 ) {
   const [entry, setEntry] = createSignal<Entry<R> | null>(null);
   const [failed, setFailed] = createSignal(false);
@@ -97,7 +102,7 @@ function createReading<Q, R>(
       );
     };
     void load();
-    const timer = setInterval(load, refreshMs);
+    const timer = setInterval(load, refreshMs());
     onCleanup(() => {
       stale = true;
       clearInterval(timer);

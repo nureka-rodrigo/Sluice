@@ -7,11 +7,15 @@ interface Props {
   down: number;
   up: number;
   scopes: ScopeTotals;
+  /** The scope being filtered on, if any. */
+  scope: "internet" | "local" | null;
+  /** A scope bar was pressed. */
+  onScope: (scope: "internet" | "local") => void;
 }
 
-function ScopeBar(props: { label: string; value: ByteTotals; max: number }) {
+function ScopeBar(props: { label: string; value: ByteTotals; max: number; pressed: boolean; onPress: () => void }) {
   return (
-    <div class="scope">
+    <button type="button" class="scope" aria-pressed={props.pressed} title="Click to filter by this" onClick={props.onPress}>
       <span class="scope__label">{props.label}</span>
       <span class="scope__track" aria-hidden="true">
         <span class="usage__fill" style={{ width: `${barPct(props.value, props.max)}%` }}>
@@ -22,7 +26,7 @@ function ScopeBar(props: { label: string; value: ByteTotals; max: number }) {
       <span class="scope__bytes" title={`↓ ${formatBytes(props.value.down)} · ↑ ${formatBytes(props.value.up)}`}>
         {formatBytes(total(props.value))}
       </span>
-    </div>
+    </button>
   );
 }
 
@@ -46,8 +50,20 @@ export default function SummaryBar(props: Props) {
         </div>
       </dl>
       <div class="traffic-summary__scopes">
-        <ScopeBar label="Internet" value={bars().internet} max={bars().max} />
-        <ScopeBar label="Local network" value={bars().local} max={bars().max} />
+        <ScopeBar
+          label="Internet"
+          value={bars().internet}
+          max={bars().max}
+          pressed={props.scope === "internet"}
+          onPress={() => props.onScope("internet")}
+        />
+        <ScopeBar
+          label="Local network"
+          value={bars().local}
+          max={bars().max}
+          pressed={props.scope === "local"}
+          onPress={() => props.onScope("local")}
+        />
         <Show when={total(props.scopes.unclassified) > 0}>
           <p class="scope__note" title="Bytes that no connection could be matched to">
             Not classified: {formatBytes(total(props.scopes.unclassified))}

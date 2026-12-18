@@ -1311,18 +1311,37 @@ col.col-num {
   padding: 0;
   list-style: none;
 }
+/* A row is a button: clicking it filters the whole screen by it. */
 .usage__row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "name name bytes" "bar bar bar";
   align-items: center;
   gap: 2px 12px;
+  box-sizing: border-box;
+  width: 100%;
   padding: 8px 24px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
+.usage__row:disabled { cursor: default; }
+.usage__row:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
+.usage__row[aria-pressed="true"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.usage__row[aria-pressed="true"] .usage__sub { color: inherit; }
 .usage__row:has(.usage__icon) {
   grid-template-areas: "icon name bytes" ". bar bar";
 }
-.usage__row:hover {
+.usage__row:not(:disabled):not([aria-pressed="true"]):hover {
   background: color-mix(in srgb, var(--md-sys-color-on-surface) var(--md-sys-state-hover-state-layer-opacity), transparent);
 }
 .usage__icon { grid-area: icon; display: flex; }
@@ -1476,3 +1495,156 @@ col.col-num {
   outline: 2px solid var(--md-sys-color-inverse-primary);
   outline-offset: -2px;
 }
+
+/* Active filters: M3 input chips, taken out by pressing them. */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  cursor: pointer;
+  font-family: var(--md-sys-typescale-label-large-font);
+  font-size: var(--md-sys-typescale-label-large-size);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+}
+.active-chip:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) var(--md-sys-state-hover-state-layer-opacity), var(--md-sys-color-secondary-container));
+}
+.active-chip:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.active-chip__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The time scrubber: the whole range as a strip, with a window picked by two handles. */
+.scrubber {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0 0;
+}
+.scrubber--off { opacity: 0.6; }
+.scrubber__track {
+  position: relative;
+  height: 56px;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container-highest);
+  overflow: hidden;
+  touch-action: none;
+}
+.scrubber__area {
+  position: absolute;
+  inset: 4px 0 0;
+  width: 100%;
+  height: calc(100% - 4px);
+}
+.scrubber__area path { fill: var(--sluice-down); opacity: 0.55; }
+.scrubber__dim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 70%, transparent);
+  pointer-events: none;
+}
+.scrubber__window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-block: 2px solid var(--md-sys-color-primary);
+  pointer-events: none;
+}
+/* The picked window itself: drag it to move it, keeping its length. Under the handles. */
+.scrubber__grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  cursor: grab;
+}
+.scrubber__grip--drag { cursor: grabbing; }
+.scrubber__grip:hover,
+.scrubber__grip--drag {
+  background: color-mix(in srgb, var(--md-sys-color-primary) var(--md-sys-state-hover-state-layer-opacity), transparent);
+}
+.scrubber__grip:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -4px;
+}
+/* A 24px wide hit area around a 4px bar, so the handle is easy to take hold of. */
+.scrubber__handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  margin-left: -12px;
+  cursor: ew-resize;
+}
+.scrubber__handle::after {
+  content: "";
+  position: absolute;
+  inset: 0 10px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-primary);
+}
+.scrubber__handle:focus-visible { outline: none; }
+.scrubber__handle:focus-visible::after,
+.scrubber__handle--drag::after {
+  inset: 0 8px;
+  box-shadow: 0 0 0 2px var(--md-sys-color-surface-container-highest), 0 0 0 4px var(--md-sys-color-primary);
+}
+.scrubber__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--md-ref-typeface-mono);
+  font-size: var(--md-sys-typescale-label-medium-size);
+}
+.scrubber__foot .text-btn { height: 28px; }
+.scrubber__hint,
+.scrubber__picked {
+  font-family: var(--md-ref-typeface-plain);
+  text-align: center;
+}
+.scrubber__picked { color: var(--md-sys-color-on-surface); }
+
+/* A scope bar is a button too: it filters by internet or local network. */
+.scope { cursor: pointer; }
+.scope:hover .scope__label { color: var(--md-sys-color-on-surface); }
+button.scope {
+  padding: 4px 8px;
+  margin: -4px -8px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.scope:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 0;
+}
+button.scope[aria-pressed="true"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+button.scope[aria-pressed="true"] .scope__label { color: inherit; }
