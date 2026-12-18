@@ -579,8 +579,7 @@ mod tests {
 
         #[test]
         fn secure_leaves_only_system_and_administrators() {
-            if !sluice_ipc::transport::is_elevated().unwrap() {
-                eprintln!("skipped: needs an elevated terminal");
+            if !crate::testutil::elevated_or_skip() {
                 return;
             }
             let dir = TempDir::new("acl-secure");
@@ -594,8 +593,7 @@ mod tests {
 
         #[test]
         fn secure_locks_an_existing_database_and_it_still_opens() {
-            if !sluice_ipc::transport::is_elevated().unwrap() {
-                eprintln!("skipped: needs an elevated terminal");
+            if !crate::testutil::elevated_or_skip() {
                 return;
             }
             let dir = TempDir::new("acl-db");

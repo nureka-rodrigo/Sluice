@@ -64,10 +64,12 @@ fn install_start_serve_stop_uninstall() {
         eprintln!("skipped: set SLUICE_TEST_SERVICE=1 (CI does)");
         return;
     }
-    if !sluice_ipc::transport::is_elevated().unwrap() {
-        eprintln!("skipped: needs an elevated terminal");
-        return;
-    }
+    // On CI the runner must be elevated: a skip there would hide a test that
+    // never ran.
+    assert!(
+        sluice_ipc::transport::is_elevated().unwrap(),
+        "SLUICE_TEST_SERVICE=1 but this process is not elevated"
+    );
     let dir = std::env::temp_dir().join(format!("sluiced-lifecycle-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let exe = dir.join("sluiced.exe");

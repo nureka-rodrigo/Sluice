@@ -567,11 +567,7 @@ mod tests {
     use super::*;
 
     fn elevated() -> bool {
-        let yes = sluice_ipc::transport::is_elevated().unwrap();
-        if !yes {
-            eprintln!("skipped: needs an elevated terminal");
-        }
-        yes
+        crate::testutil::elevated_or_skip()
     }
 
     /// A service name of the test's own, removed again when dropped.
