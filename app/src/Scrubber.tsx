@@ -179,7 +179,7 @@ export default function Scrubber(props: Props) {
         <span>{label(lo())}</span>
         <Show
           when={props.value !== null}
-          fallback={<span class="scrubber__hint">Drag the handles to look at part of this range; drag the middle to move it</span>}
+          fallback={<span class="scrubber__hint">Drag the handles to look at part of this range. Drag the middle to move it.</span>}
         >
           <span class="scrubber__picked">
             {label(pair().from)} to {props.value?.to === null ? "now" : label(pair().to)}

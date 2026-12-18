@@ -102,7 +102,7 @@ export default function Shell(props: Props) {
           </label>
           <div class="top-bar__end">
             <Show when={!props.inTauri}>
-              <span class="chip" title="Not connected to the Sluice service; these numbers are made up">
+              <span class="chip" title="Not connected to the Sluice service. These numbers are made up.">
                 demo data
               </span>
             </Show>

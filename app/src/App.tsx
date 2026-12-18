@@ -109,7 +109,7 @@ export default function App() {
         <Match when={mismatch()}>
           {(s) => (
             <ServiceBanner
-              text={`Sluice service ${s().daemon_version} (protocol ${s().daemon_protocol}) does not match this app ${s().client_version} (protocol ${s().client_protocol}); run the same build of both`}
+              text={`Sluice service ${s().daemon_version} (protocol ${s().daemon_protocol}) does not match this app ${s().client_version} (protocol ${s().client_protocol}). Run the same build of both.`}
             />
           )}
         </Match>
