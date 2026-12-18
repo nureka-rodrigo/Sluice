@@ -3,7 +3,8 @@
 //!
 //! Current state: captures per-process traffic, groups it into apps once a
 //! second, serves the snapshots over the IPC endpoint, and keeps a per-minute
-//! usage history on disk. Service registration and limits come later.
+//! usage history on disk. It runs in a console or as a Windows service
+//! (see `service.rs`). Limits come later.
 
 mod apps;
 mod cli;
@@ -11,7 +12,6 @@ mod connections;
 mod datadir;
 mod history;
 mod installpath;
-#[allow(dead_code)] // used by the service mode in Task 7
 mod logfile;
 mod peak;
 mod recent;
