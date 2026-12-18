@@ -37,6 +37,7 @@ publish = false
 # Internal
 sluice-core = { path = "crates/sluice-core" }
 sluice-ipc = { path = "crates/sluice-ipc" }
+sluice-store = { path = "crates/sluice-store" }
 sluice-capture-win = { path = "crates/sluice-capture-win" }
 sluice-capture-linux = { path = "crates/sluice-capture-linux" }
 
