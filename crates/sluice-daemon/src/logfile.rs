@@ -7,6 +7,9 @@
 //! written (full disk, no rights) turns the writer into a sink that discards
 //! lines and tries to open the file again on the next write.
 
+// Windows-only callers: the service commands and service mode.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};

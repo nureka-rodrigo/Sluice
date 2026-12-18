@@ -46,11 +46,9 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 fn main() -> ExitCode {
     match cli::parse(std::env::args().skip(1)) {
         Ok(cli::Command::Console) => {}
-        Ok(cli::Command::Service) => {
-            // Replaced by the service entry point in Task 7.
-            eprintln!("sluiced: service mode is not built yet");
-            return ExitCode::from(cli::EXIT_FAILED);
-        }
+        // Logging is set up inside, once the service manager is talking to
+        // us: a console run must not touch the data folder.
+        Ok(cli::Command::Service) => return service_mode(),
         Ok(command) => return manage(command),
         Err(e) => {
             eprintln!("sluiced: {e}");
@@ -59,15 +57,9 @@ fn main() -> ExitCode {
     }
 
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
+        .with_env_filter(env_filter())
         .init();
-    tracing::info!(
-        version = env!("CARGO_PKG_VERSION"),
-        protocol = sluice_ipc::PROTOCOL_VERSION,
-        "sluiced starting"
-    );
+    log_start();
 
     let result = match server::runtime() {
         Ok(runtime) => {
@@ -85,6 +77,30 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn env_filter() -> EnvFilter {
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))
+}
+
+fn log_start() {
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        protocol = sluice_ipc::PROTOCOL_VERSION,
+        "sluiced starting"
+    );
+}
+
+/// Run under the service manager (the registered command line).
+#[cfg(windows)]
+fn service_mode() -> ExitCode {
+    ExitCode::from(service::run_as_service())
+}
+
+#[cfg(not(windows))]
+fn service_mode() -> ExitCode {
+    eprintln!("sluiced: service mode works on Windows only");
+    ExitCode::from(cli::EXIT_FAILED)
 }
 
 /// Run a service management command (`install`, `start`, ...).

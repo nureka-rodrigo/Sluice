@@ -2,6 +2,9 @@
 //! daemon, so on Windows it is locked to SYSTEM and Administrators. The GUI
 //! reads history through IPC and never opens these files.
 
+// Windows-only callers: the service commands and service mode.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};

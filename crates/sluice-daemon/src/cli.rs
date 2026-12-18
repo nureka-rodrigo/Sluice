@@ -1,6 +1,9 @@
 //! The `sluiced` command line: run as a console program, or manage the
 //! Windows service. Five fixed words, so no argument-parsing crate.
 
+// Windows-only callers: the service commands and service mode.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::fmt;
 
 /// The command finished.

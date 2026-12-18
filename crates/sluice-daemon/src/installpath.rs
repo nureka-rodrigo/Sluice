@@ -2,6 +2,9 @@
 //! exe must sit where only administrators can write, or any local user could
 //! swap it and run code as SYSTEM.
 
+// Windows-only callers: the service commands and service mode.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::path::{Path, PathBuf};
 
 /// The folders `install` accepts: Program Files (both) and Windows.

@@ -5,19 +5,27 @@
 //! The commands that change the service need administrator rights; `status`
 //! only asks the SCM for query rights, so any user can run it.
 
+use std::ffi::OsString;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
+use windows_service::define_windows_service;
 use windows_service::service::{
-    Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceErrorControl,
-    ServiceFailureActions, ServiceFailureResetPeriod, ServiceInfo, ServiceStartType, ServiceState,
-    ServiceType,
+    Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept,
+    ServiceErrorControl, ServiceExitCode, ServiceFailureActions, ServiceFailureResetPeriod,
+    ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
 };
+use windows_service::service_control_handler::{
+    self, ServiceControlHandlerResult, ServiceStatusHandle,
+};
+use windows_service::service_dispatcher;
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 use crate::cli::{Command, EXIT_FAILED, EXIT_NEEDS_ADMIN, EXIT_OK, EXIT_USAGE};
-use crate::{datadir, installpath};
+use crate::logfile::{RotatingFile, LOG_CAP};
+use crate::{datadir, installpath, server};
 
 /// The name the service is registered under.
 pub const SERVICE_NAME: &str = "Sluice";
@@ -286,6 +294,148 @@ fn stop_service(service: &Service) -> Result<()> {
         |s| s == State::Stopped,
         |_| None,
     )
+}
+
+/// How long the SCM waits for a start or stop to finish before it counts the
+/// service as hung.
+const WAIT_HINT: Duration = Duration::from_secs(10);
+
+define_windows_service!(ffi_service_main, service_main);
+
+/// Hand the process to the service manager. Blocks until the service has
+/// stopped. Fails at once when run from a console: only the SCM can run
+/// this mode.
+pub fn run_as_service() -> u8 {
+    match service_dispatcher::start(service_name(), ffi_service_main) {
+        Ok(()) => EXIT_OK,
+        Err(e) => {
+            eprintln!(
+                "sluiced: could not start as a service ({e}). Only the Windows service manager \
+                 runs this mode: use `sluiced install` and `sluiced start`, or run `sluiced` \
+                 with no arguments for a console."
+            );
+            EXIT_FAILED
+        }
+    }
+}
+
+/// The service's own thread, started by the dispatcher.
+fn service_main(_arguments: Vec<OsString>) {
+    init_file_logging();
+    crate::log_start();
+    run_service();
+}
+
+/// A service has no console, so log to the data folder.
+fn init_file_logging() {
+    // Lock the folder first so the log is born inside it.
+    if datadir::is_default() {
+        let _ = datadir::secure(&datadir::data_dir());
+    }
+    let writer = Mutex::new(RotatingFile::open(datadir::log_path(), LOG_CAP));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(crate::env_filter())
+        .with_ansi(false)
+        .with_writer(writer)
+        .try_init();
+}
+
+fn report(
+    handle: &ServiceStatusHandle,
+    state: ServiceState,
+    accepts: ServiceControlAccept,
+    exit_code: ServiceExitCode,
+    checkpoint: u32,
+) {
+    let pending = matches!(
+        state,
+        ServiceState::StartPending | ServiceState::StopPending
+    );
+    let status = ServiceStatus {
+        service_type: ServiceType::OWN_PROCESS,
+        current_state: state,
+        controls_accepted: accepts,
+        exit_code,
+        checkpoint,
+        wait_hint: if pending { WAIT_HINT } else { Duration::ZERO },
+        process_id: None,
+    };
+    if let Err(e) = handle.set_service_status(status) {
+        tracing::warn!(error = %e, "could not report the service state");
+    }
+}
+
+/// StartPending, then Running once the pipe is bound and capture is up,
+/// then StopPending, then Stopped. A stop request or system shutdown leaves
+/// through the same path as Ctrl+C, so the minute in progress is saved.
+fn run_service() {
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let mut stop_tx = Some(stop_tx);
+    let handle =
+        match service_control_handler::register(service_name(), move |control| match control {
+            ServiceControl::Stop | ServiceControl::Shutdown => {
+                if let Some(tx) = stop_tx.take() {
+                    let _ = tx.send(());
+                }
+                ServiceControlHandlerResult::NoError
+            }
+            ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
+            _ => ServiceControlHandlerResult::NotImplemented,
+        }) {
+            Ok(handle) => handle,
+            Err(e) => {
+                tracing::error!(error = %e, "could not register with the service manager");
+                return;
+            }
+        };
+
+    let none = ServiceControlAccept::empty();
+    report(
+        &handle,
+        ServiceState::StartPending,
+        none,
+        ServiceExitCode::NO_ERROR,
+        1,
+    );
+
+    let result = match server::runtime() {
+        Ok(runtime) => {
+            let shutdown = async move {
+                // A dropped sender means the same: stop.
+                let _ = stop_rx.await;
+                report(
+                    &handle,
+                    ServiceState::StopPending,
+                    none,
+                    ServiceExitCode::NO_ERROR,
+                    1,
+                );
+                Ok(())
+            };
+            let ready = move || {
+                let accepts = ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN;
+                report(
+                    &handle,
+                    ServiceState::Running,
+                    accepts,
+                    ServiceExitCode::NO_ERROR,
+                    0,
+                );
+            };
+            let result = runtime.block_on(crate::serve(shutdown, ready));
+            runtime.shutdown_timeout(crate::SHUTDOWN_TIMEOUT);
+            result
+        }
+        Err(e) => Err(anyhow::Error::new(e).context("could not start the async runtime")),
+    };
+    let exit_code = match result {
+        Ok(()) => ServiceExitCode::NO_ERROR,
+        Err(e) => {
+            tracing::error!(error = format!("{e:#}"), "sluiced stopped with an error");
+            ServiceExitCode::ServiceSpecific(1)
+        }
+    };
+    report(&handle, ServiceState::Stopped, none, exit_code, 0);
 }
 
 /// The command line the SCM will run, for tests.

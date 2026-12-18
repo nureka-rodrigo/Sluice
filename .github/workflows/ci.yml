@@ -45,6 +45,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+        env:
+          # The service lifecycle test installs and starts a real service.
+          SLUICE_TEST_SERVICE: "1"
       - name: ETW smoke test (runner is elevated)
         run: cargo test -p sluice-capture-win --locked -- --ignored
 
