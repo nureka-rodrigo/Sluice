@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avatarLetter, axisRate, formatClockSeconds, peakLine, topApps, withAlpha, yScale } from "./live.ts";
+import { appsLine, avatarLetter, axisRate, connectionsCard, formatClockSeconds, peakLine, topApps, withAlpha, yScale } from "./live.ts";
 import type { AppStat } from "./types";
 
 const app = (name: string): AppStat => ({
@@ -87,4 +87,20 @@ test("axisRate labels a tick in bits per second, without a trailing .0", () => {
 
 test("formatClockSeconds is local HH:MM:SS", () => {
   assert.equal(formatClockSeconds(new Date(2026, 11, 17, 9, 5, 7).getTime() / 1000), "09:05:07");
+});
+
+test("appsLine is singular for one app", () => {
+  assert.equal(appsLine(1), "across 1 app");
+  assert.equal(appsLine(2), "across 2 apps");
+  assert.equal(appsLine(12), "across 12 apps");
+});
+
+test("connectionsCard shows the total and the apps behind it", () => {
+  assert.deepEqual(connectionsCard({ total: 42, apps: 6 }, true), { value: "42", note: "across 6 apps" });
+  assert.deepEqual(connectionsCard({ total: 1, apps: 1 }, true), { value: "1", note: "across 1 app" });
+});
+
+test("connectionsCard shows a placeholder, not a 0, when nothing is counted", () => {
+  assert.deepEqual(connectionsCard({ total: 0, apps: 0 }, true), { value: "—", note: "No open connections" });
+  assert.deepEqual(connectionsCard({ total: 0, apps: 0 }, false), { value: "—", note: "Service not running" });
 });

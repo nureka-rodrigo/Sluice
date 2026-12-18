@@ -14,7 +14,7 @@ export interface Series {
   up: number[];
 }
 
-export type View = "live" | "apps";
+export type View = "live" | "apps" | "connections";
 
 export interface State {
   snap: Snapshot;
@@ -33,6 +33,7 @@ export const EMPTY: Snapshot = {
   peak_today: { down: NO_PEAK, up: NO_PEAK },
   session_total: { up: 0, down: 0 },
   daemon: { mem_bytes: 0, cpu_pct: 0 },
+  connections: { total: 0, apps: 0 },
 };
 
 export const EMPTY_SERIES: Series = { t: [], down: [], up: [] };
