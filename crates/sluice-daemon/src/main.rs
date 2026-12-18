@@ -11,10 +11,14 @@ mod connections;
 mod history;
 #[allow(dead_code)] // used by `install` in Task 6
 mod installpath;
+#[allow(dead_code)] // used by the service mode in Task 7
+mod logfile;
 mod peak;
 mod recent;
 mod selfstats;
 mod server;
+#[cfg(test)]
+mod testutil;
 mod traffic;
 
 use std::collections::HashMap;
