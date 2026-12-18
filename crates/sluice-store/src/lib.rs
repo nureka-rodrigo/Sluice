@@ -1,16 +1,27 @@
 //! Local usage history in SQLite (WAL mode): per-minute and per-day rollups.
 //!
+//! Traffic detail (per app, remote host, traffic type and scope) lives in
+//! the `traffic_*` tables: per minute for 24 hours, per hour for 31 days, per
+//! day for two years. See the `traffic` module.
+//!
 //! Minutes are keyed by UTC minute number. Days are keyed by **local** date
 //! number (`(unix_secs + utc_offset) / 86400`), using the offset the caller
 //! gives at write time, so "since the 1st" and daily bars follow the user's
 //! calendar. Schema v1 keyed days by UTC; nothing ever wrote it.
+
+mod traffic;
+
+pub use traffic::{
+    HostUsage, KindUsage, OpenMinute, Scope, ScopeTotals, Totals, TrafficFilter, TrafficQuery,
+    TrafficRow, TrafficUsage, MAX_FILTER_BYTES, MAX_FILTER_ENTRIES, OTHER_HOSTS, UNATTRIBUTED,
+};
 
 use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -51,6 +62,45 @@ CREATE TABLE IF NOT EXISTS usage_day (
     up      INTEGER NOT NULL DEFAULT 0,
     down    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, app_id)
+) WITHOUT ROWID;
+-- Schema v3: traffic detail. Names are kept once in the dictionaries.
+CREATE TABLE IF NOT EXISTS hosts (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS kinds (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS traffic_minute (
+    minute  INTEGER NOT NULL, -- unix time / 60
+    app_id  INTEGER NOT NULL REFERENCES apps(id),
+    host_id INTEGER NOT NULL REFERENCES hosts(id),
+    kind_id INTEGER NOT NULL REFERENCES kinds(id),
+    scope   INTEGER NOT NULL, -- 0 internet, 1 local network, 2 unclassified
+    up      INTEGER NOT NULL DEFAULT 0,
+    down    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (minute, app_id, host_id, kind_id, scope)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS traffic_hour (
+    hour    INTEGER NOT NULL, -- unix time / 3600
+    app_id  INTEGER NOT NULL REFERENCES apps(id),
+    host_id INTEGER NOT NULL REFERENCES hosts(id),
+    kind_id INTEGER NOT NULL REFERENCES kinds(id),
+    scope   INTEGER NOT NULL,
+    up      INTEGER NOT NULL DEFAULT 0,
+    down    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (hour, app_id, host_id, kind_id, scope)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS traffic_day (
+    day     INTEGER NOT NULL, -- local date number
+    app_id  INTEGER NOT NULL REFERENCES apps(id),
+    host_id INTEGER NOT NULL REFERENCES hosts(id),
+    kind_id INTEGER NOT NULL REFERENCES kinds(id),
+    scope   INTEGER NOT NULL,
+    up      INTEGER NOT NULL DEFAULT 0,
+    down    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, app_id, host_id, kind_id, scope)
 ) WITHOUT ROWID;
 ";
 
@@ -288,7 +338,8 @@ impl Store {
         Ok(apps)
     }
 
-    /// Delete rows past retention, and apps nothing refers to any more.
+    /// Delete rows past retention, and apps, hosts and traffic types nothing
+    /// refers to any more.
     pub fn prune(&self, now_secs: i64, utc_offset_secs: i64) -> Result<()> {
         let minute_cutoff = (now_secs - MINUTE_RETENTION_DAYS * DAY).div_euclid(MINUTE);
         let day_cutoff = (now_secs + utc_offset_secs).div_euclid(DAY) - DAY_RETENTION_DAYS;
@@ -298,9 +349,13 @@ impl Store {
         )?;
         self.conn
             .execute("DELETE FROM usage_day WHERE day < ?1", params![day_cutoff])?;
+        self.prune_traffic(now_secs, day_cutoff)?;
         self.conn.execute(
             "DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM usage_minute)
-                                AND id NOT IN (SELECT app_id FROM usage_day)",
+                                AND id NOT IN (SELECT app_id FROM usage_day)
+                                AND id NOT IN (SELECT app_id FROM traffic_minute)
+                                AND id NOT IN (SELECT app_id FROM traffic_hour)
+                                AND id NOT IN (SELECT app_id FROM traffic_day)",
             [],
         )?;
         Ok(())

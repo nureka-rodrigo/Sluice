@@ -320,6 +320,8 @@ What it needs underneath:
 | Filters | The same rollups, keyed by app, host and type | History (3) |
 | Countries | Opt-in GeoIP | After History |
 
+Design and decisions: `2026-12-18-traffic-analytics-design.md`. It builds in two PRs: rollups, lists and WAN/LAN first; the scrubber and filters second. History becomes the Traffic screen.
+
 Storage note: per-host and per-type rollups multiply rows, so §10's schema needs rollups keyed by app, host and type, and the retention settings must cover them. The daemon's footprint budget (§4) still holds.
 
 ## 9. Installation and administrator permission
@@ -356,6 +358,7 @@ Until the installer exists (roadmap phase 6), developers start `sluiced` by hand
 - SQLite in WAL mode, owned by the daemon, in the machine-wide app data folder.
 - Per-minute rows per app, rolled up to per-day; per-week is computed from per-day.
 - Retention defaults are left to the builder (section 18); Settings exposes them.
+- Traffic detail (per app, remote host, traffic type and scope, see §8.4) is kept per minute for 24 hours, per hour for 31 days and per day for 730 days.
 - Export to CSV and JSON from the History screen and the `sluice` CLI.
 
 ## 11. Roadmap
@@ -368,7 +371,7 @@ Estimates assume part-time work.
 | 1. Live monitor | `sluiced` with ETW capture, IPC, `sluice top` | Per-app rates within 10% of Task Manager; daemon within the footprint budget | Done |
 | 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Done, pending an elevated live check (see the connections design doc, Open items). Apps live table, dashboard shell and Connections (host names from Windows DNS events, no reverse DNS; IPC protocol 3). Still to come in this area: countries (opt-in GeoIP) and the per-host and traffic-type rollups (with History) |
 | 3. History | SQLite rollups, History screen, export | Data survives restart; retention works | Done, pending an elevated live check across a service restart (see the history design doc, Open items). Per-minute and per-day rollups, ranges 1 h / 24 h / 7 d on the dashboard, Used this month, History screen with CSV export; IPC protocol 4. JSON export and CLI export still to come |
-| Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; placement relative to the MVP to be decided |
+| Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; in progress, design `2026-12-18-traffic-analytics-design.md`: PR 1 rollups, lists and WAN/LAN, then PR 2 scrubber and filters |
 | 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | Moved after v1: not in the v1 scope. Limiting must not use the remote address until the live check of the remote end and port byte order is done (connections design, open item (a)). |
 | 5. Alerts | New-app prompts, spike alerts | Alerts fire reliably | |
 | 6. Installer and release | Setup wizard with one admin prompt, portable first-run setup, release pipeline, signing, checksums, docs | A tagged release has every installer; clean install, repair and uninstall work; the GUI never needs elevation after setup | |

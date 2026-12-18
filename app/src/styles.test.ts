@@ -453,7 +453,7 @@ test("active_connections_card", () => {
 });
 
 test("one loading spinner is used wherever the app waits for data", () => {
-  for (const file of ["./views/Live.tsx", "./views/History.tsx", "./views/Connections.tsx"]) {
+  for (const file of ["./views/Live.tsx", "./views/Traffic.tsx", "./views/Connections.tsx"]) {
     const src = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(/import Loading from "\.\.\/Loading"/.test(src), `${file} uses the shared Loading component`);
     assert.ok(!/(Reading|Loading) (history|connections)…/.test(src), `${file} has no loading text`);
@@ -477,4 +477,36 @@ test("quick answers show no spinner and no flicker", () => {
   );
   const hook = readFileSync(new URL("./useHistory.ts", import.meta.url), "utf8");
   assert.ok(!/setEntry\(null\);\s*setFailed\(false\);\s*\}\s*if \(s\.key/.test(hook), "a new range keeps the old reply until the new one arrives");
+});
+
+test("the snackbar text and action meet WCAG AA on the inverse surface", () => {
+  for (const light of [false, true]) {
+    const t = scheme(light);
+    const surface = t.get("--md-sys-color-inverse-surface")!;
+    for (const role of ["--md-sys-color-inverse-on-surface", "--md-sys-color-inverse-primary"]) {
+      const ratio = contrast(t.get(role)!, surface);
+      assert.ok(ratio >= 4.5, `${light ? "light" : "dark"}: ${role} on the inverse surface is ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
+
+test("the snackbar announces itself and respects reduced motion", () => {
+  const toast = readFileSync(new URL("./Toast.tsx", import.meta.url), "utf8");
+  assert.ok(/role=\{t\.tone === "error" \? "alert" : "status"\}/.test(toast), "status for news, alert for failures");
+  assert.ok(/prefers-reduced-motion: reduce[\s\S]*animation: none !important/.test(styles), "reduced motion stops the animation");
+});
+
+test("the usage lists show every row in a scrolling dialog, not on the page", () => {
+  const list = readFileSync(new URL("./UsageList.tsx", import.meta.url), "utf8");
+  assert.ok(list.includes("dialog.showModal()"), "Show all opens a modal dialog");
+  assert.ok(!/setAll|Show fewer/.test(list), "the page list no longer expands in place");
+  assert.ok(
+    decls(styles, ".usage-dialog__scroll").some((r) => r.get("overflow-y") === "auto"),
+    "the dialog scrolls its rows",
+  );
+  assert.ok(
+    decls(styles, ".usage-dialog").some((r) => r.has("height")),
+    "the dialog has a bounded height",
+  );
+  assert.ok(decls(styles, ".usage-dialog::backdrop").some((r) => r.has("background")), "scrim backdrop");
 });

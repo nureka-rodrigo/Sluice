@@ -1163,8 +1163,8 @@ col.col-num {
   100% { stroke-dasharray: 2 200; stroke-dashoffset: -123; }
 }
 
-/* History screen. */
-.history-chart { min-height: 320px; }
+/* Traffic screen. */
+.traffic-chart { min-height: 320px; }
 .panel__sub {
   color: var(--md-sys-color-on-surface-variant);
   font-weight: 400;
@@ -1177,33 +1177,12 @@ col.col-num {
   font-family: var(--md-ref-typeface-mono);
   font-variant-numeric: tabular-nums;
 }
-.history-list-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 8px;
-  padding: 16px 16px 8px 24px;
-}
-.history-list-head .panel__title { margin-right: auto; }
-.history-saved {
-  margin: 0;
-  padding: 0 24px 8px;
-  color: var(--md-sys-color-on-surface-variant);
-  overflow-wrap: anywhere;
-}
 .text-btn:disabled {
   color: var(--md-sys-color-on-surface-variant);
   cursor: default;
   opacity: 0.6;
 }
 .text-btn:disabled:hover { background: transparent; }
-
-.history-apps col.col-share { width: 160px; }
-.history-apps th.col-share,
-.history-apps td.col-share { padding-left: 0; }
-.history-apps tr.selected td {
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 40%, transparent);
-}
 
 /* A table row's name as a button that looks like text. */
 .row-btn {
@@ -1239,4 +1218,261 @@ col.col-num {
   min-width: 2px;
   border-radius: var(--md-sys-shape-corner-full);
   background: var(--md-sys-color-primary);
+}
+
+/* The CSV export buttons sit at the end of the totals line. */
+.traffic-exports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  margin-left: auto;
+  font-family: var(--md-sys-typescale-label-large-font);
+}
+.traffic-exports__label { color: var(--md-sys-color-on-surface-variant); margin-right: 4px; }
+
+/* Apps, Hosts and Traffic type side by side; stacked when narrow. */
+.traffic-lists {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+@container (max-width: 1100px) {
+  .traffic-lists { grid-template-columns: minmax(0, 1fr); }
+}
+.usage-list { padding: 16px 0 8px; }
+.usage-list__title {
+  margin: 0 0 8px;
+  padding: 0 24px;
+  font-family: var(--md-sys-typescale-title-large-font);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.usage-list__empty {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  padding: 8px 24px 16px;
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+}
+.usage-list__more { margin: 4px 12px 0; }
+
+/* "Show all": every row of one list in a modal dialog, so the page keeps its
+   height. No padding of its own, so a click on the dialog is a click on the backdrop. */
+.usage-dialog {
+  width: min(720px, 92vw);
+  height: min(80vh, 900px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-extra-large);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+}
+.usage-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.usage-dialog::backdrop {
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
+}
+.usage-dialog__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 20px 0 12px;
+}
+.usage-dialog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 16px 8px 0;
+}
+.usage-dialog__head .usage-list__title { margin: 0; }
+.usage-dialog__count {
+  margin-left: 8px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-weight: 400;
+}
+.usage-dialog__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.usage {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.usage__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "name name bytes" "bar bar bar";
+  align-items: center;
+  gap: 2px 12px;
+  padding: 8px 24px;
+}
+.usage__row:has(.usage__icon) {
+  grid-template-areas: "icon name bytes" ". bar bar";
+}
+.usage__row:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) var(--md-sys-state-hover-state-layer-opacity), transparent);
+}
+.usage__icon { grid-area: icon; display: flex; }
+.usage__name {
+  grid-area: name;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.usage__label,
+.usage__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage__sub {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+}
+.usage__bytes {
+  grid-area: bytes;
+  font-family: var(--md-ref-typeface-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* The bar is as long as the row's share of the largest row; inside it, the
+   download part and the upload part in the traffic colours. */
+.usage__track,
+.scope__track {
+  display: flex;
+  height: 6px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-highest);
+  overflow: hidden;
+}
+/* Only the list rows name a grid area for their bar; the scope bars take a column. */
+.usage__track { grid-area: bar; }
+.scope__track { min-width: 0; }
+.usage__fill {
+  display: flex;
+  height: 100%;
+  min-width: 2px;
+  border-radius: var(--md-sys-shape-corner-full);
+  overflow: hidden;
+}
+.usage__down { background: var(--sluice-down); }
+.usage__up { flex: 1; background: var(--sluice-up); }
+
+/* The bottom bar: totals, and the internet / local network split. */
+.traffic-summary {
+  position: sticky;
+  bottom: 16px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 48px;
+  padding: 16px 24px;
+  background: var(--md-sys-color-surface-container-high);
+  box-shadow: 0 -8px 16px -8px color-mix(in srgb, var(--md-sys-color-scrim) 25%, transparent);
+}
+.traffic-summary__totals {
+  display: flex;
+  gap: 32px;
+  margin: 0;
+}
+.traffic-summary__totals div { display: flex; flex-direction: column; }
+.traffic-summary__totals dt {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+}
+.traffic-summary__totals dd {
+  margin: 0;
+  font-family: var(--md-ref-typeface-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  line-height: 28px;
+}
+.traffic-summary__scopes {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 260px;
+}
+.scope {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 80px;
+  align-items: center;
+  gap: 12px;
+}
+.scope__label { color: var(--md-sys-color-on-surface-variant); }
+.scope__bytes {
+  font-family: var(--md-ref-typeface-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.scope__note {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+}
+
+/* M3 snackbar: a short message on the inverse surface, floating at the bottom. */
+.snackbar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: min(344px, calc(100vw - 32px));
+  max-width: min(640px, calc(100vw - 32px));
+  min-height: 48px;
+  padding: 6px 8px 6px 16px;
+  border-radius: var(--md-sys-shape-corner-extra-small);
+  background: var(--md-sys-color-inverse-surface);
+  color: var(--md-sys-color-inverse-on-surface);
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--md-sys-color-scrim) 30%, transparent);
+  transform: translateX(-50%);
+  animation: snackbar-in var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-emphasized-decelerate);
+}
+@keyframes snackbar-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+.snackbar__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.snackbar__action {
+  flex: none;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: transparent;
+  color: var(--md-sys-color-inverse-primary);
+  cursor: pointer;
+  font-family: var(--md-sys-typescale-label-large-font);
+  font-size: var(--md-sys-typescale-label-large-size);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+}
+.snackbar__action:hover {
+  background: color-mix(in srgb, var(--md-sys-color-inverse-primary) var(--md-sys-state-hover-state-layer-opacity), transparent);
+}
+.snackbar__action:focus-visible {
+  outline: 2px solid var(--md-sys-color-inverse-primary);
+  outline-offset: -2px;
 }

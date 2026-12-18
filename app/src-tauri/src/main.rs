@@ -20,6 +20,7 @@ fn main() {
             daemon::connections_start,
             daemon::connections_stop,
             daemon::history_query,
+            daemon::traffic_query,
             export::save_export,
             icons::app_icon,
             icons::open_support_page

@@ -8,7 +8,9 @@ pub mod rate;
 pub mod traits;
 pub mod types;
 
-pub use net::{canonical, is_local_network, FlowDelta, FlowKey, TableRow, TableState};
+pub use net::{
+    canonical, is_local_network, traffic_kind, FlowDelta, FlowKey, TableRow, TableState, OTHER_KIND,
+};
 pub use rate::{Counter, RateEngine};
 pub use traits::{AppResolver, Capture, ConnectionSource, Limiter, LimiterCaps};
 pub use types::{AppId, AppInfo, ByteDelta, Direction, LimitRule, Pid, Protocol, Rate};

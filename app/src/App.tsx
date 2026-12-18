@@ -9,7 +9,7 @@ import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, type State, type View } from
 import type { DaemonStatus, Snapshot } from "./types";
 import Apps from "./views/Apps";
 import Connections from "./views/Connections";
-import History from "./views/History";
+import Traffic from "./views/Traffic";
 import Live from "./views/Live";
 
 const PNG_DATA_URL = "data:image/png;base64,";
@@ -147,8 +147,8 @@ export default function App() {
             onRows={(rows) => inTauri && requestIcons(rows)}
           />
         </Match>
-        <Match when={view() === "history"}>
-          <History
+        <Match when={view() === "traffic"}>
+          <Traffic
             query={query()}
             connected={!inTauri || connected()}
             inTauri={inTauri}

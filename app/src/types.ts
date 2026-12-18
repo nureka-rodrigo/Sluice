@@ -140,3 +140,64 @@ export interface HistoryReply {
   /** Busiest first; adds up to the buckets when the query had no app. */
   apps: HistoryApp[];
 }
+
+// Mirrors sluice-ipc's TrafficQuery and TrafficReply (the Tauri command
+// `traffic_query`). Times are unix seconds; sums are bytes.
+export interface TrafficFilter {
+  /** App ids (executable paths). Empty lists mean no filter. */
+  apps: string[];
+  /** Host names as the hosts list shows them. */
+  hosts: string[];
+  /** Traffic type labels as the traffic type list shows them. */
+  kinds: string[];
+  scope: "internet" | "local" | null;
+}
+
+export interface TrafficQuery {
+  start: number;
+  end: number;
+  /** The wanted bucket; the service may raise it (see `TrafficReply.bucket_secs`). */
+  bucket_secs: number;
+  /** Local time minus UTC, in seconds. */
+  utc_offset_secs: number;
+  filter: TrafficFilter;
+}
+
+export interface ByteTotals {
+  up: number;
+  down: number;
+}
+
+export interface ScopeTotals {
+  internet: ByteTotals;
+  local: ByteTotals;
+  /** Bytes no flow accounted for, so no address to judge. */
+  unclassified: ByteTotals;
+}
+
+export interface TrafficHost {
+  /** DNS name if one was seen, else the IP. */
+  host: string;
+  /** The app that moved the most bytes to it (empty when unknown). */
+  top_app: string;
+  top_app_name: string;
+  up: number;
+  down: number;
+}
+
+export interface TrafficKind {
+  kind: string;
+  up: number;
+  down: number;
+}
+
+export interface TrafficReply {
+  /** The bucket length actually used, at least what was asked. */
+  bucket_secs: number;
+  buckets: HistoryBucket[];
+  /** Each list is busiest first. */
+  apps: HistoryApp[];
+  hosts: TrafficHost[];
+  kinds: TrafficKind[];
+  scopes: ScopeTotals;
+}

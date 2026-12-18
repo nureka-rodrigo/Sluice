@@ -7,9 +7,10 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sluice_ipc::client::{
-    client_version, query_history, subscribe, subscribe_connections, ClientError, ConnectionStream,
+    client_version, query_history, query_traffic, subscribe, subscribe_connections, ClientError,
+    ConnectionStream,
 };
-use sluice_ipc::{ConnectionsFrame, HistoryQuery, HistoryReply};
+use sluice_ipc::{ConnectionsFrame, HistoryQuery, HistoryReply, TrafficQuery, TrafficReply};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::AsyncRead;
@@ -232,6 +233,15 @@ const HISTORY_TIMEOUT: Duration = Duration::from_secs(10);
 #[tauri::command]
 pub async fn history_query(query: HistoryQuery) -> Result<HistoryReply, String> {
     within(HISTORY_TIMEOUT, query_history(&query))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Ask the service for traffic analytics (buckets, apps, hosts, traffic
+/// types, WAN/LAN). Same timeout and error handling as [`history_query`].
+#[tauri::command]
+pub async fn traffic_query(query: TrafficQuery) -> Result<TrafficReply, String> {
+    within(HISTORY_TIMEOUT, query_traffic(&query))
         .await
         .map_err(|e| e.to_string())
 }

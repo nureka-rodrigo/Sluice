@@ -13,7 +13,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use crate::transport::{self, ClientConnection};
 use crate::{
     read_frame, write_frame, ConnectionsFrame, HistoryQuery, HistoryReply, Request, Response,
-    Snapshot, PROTOCOL_VERSION,
+    Snapshot, TrafficQuery, TrafficReply, PROTOCOL_VERSION,
 };
 
 /// Why a client could not connect, subscribe or keep reading.
@@ -118,6 +118,32 @@ where
     let mut stream = greet_and_send(stream, &request).await?;
     match read_response(&mut stream).await? {
         Response::History { reply } => Ok(reply),
+        other => Err(unexpected(other)),
+    }
+}
+
+/// Connect to the daemon's default endpoint and ask for traffic analytics:
+/// one request, one answer, then the connection closes.
+pub async fn query_traffic(query: &TrafficQuery) -> Result<TrafficReply, ClientError> {
+    let stream = transport::connect().await.map_err(connect_error)?;
+    query_traffic_over(verified(stream)?, query).await
+}
+
+/// Say hello over `stream`, ask for traffic, read the answer. Skips the owner
+/// check: tests and in-memory streams only.
+pub async fn query_traffic_over<S>(
+    stream: S,
+    query: &TrafficQuery,
+) -> Result<TrafficReply, ClientError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let request = Request::Traffic {
+        query: query.clone(),
+    };
+    let mut stream = greet_and_send(stream, &request).await?;
+    match read_response(&mut stream).await? {
+        Response::Traffic { reply } => Ok(reply),
         other => Err(unexpected(other)),
     }
 }
@@ -448,6 +474,40 @@ mod tests {
         let reply = query_history_over(client, &query).await.unwrap();
 
         assert_eq!(reply, HistoryReply::default());
+        daemon.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn traffic_is_one_request_one_answer() {
+        let query = TrafficQuery {
+            start: 0,
+            end: 120,
+            bucket_secs: 60,
+            utc_offset_secs: 0,
+            filter: Default::default(),
+        };
+        let (client, mut server) = duplex(4096);
+        let expected = Request::Traffic {
+            query: query.clone(),
+        };
+        let daemon = tokio::spawn(async move {
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let hello = Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: "1.0.0".into(),
+            };
+            write_frame(&mut server, &hello).await.unwrap();
+            let got: Request = read_frame(&mut server).await.unwrap();
+            assert_eq!(got, expected);
+            let reply = Response::Traffic {
+                reply: TrafficReply::default(),
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+        });
+
+        let reply = query_traffic_over(client, &query).await.unwrap();
+
+        assert_eq!(reply, TrafficReply::default());
         daemon.await.unwrap();
     }
 

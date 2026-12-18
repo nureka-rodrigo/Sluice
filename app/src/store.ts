@@ -14,7 +14,7 @@ export interface Series {
   up: number[];
 }
 
-export type View = "live" | "apps" | "connections" | "history";
+export type View = "live" | "apps" | "connections" | "traffic";
 
 export interface State {
   snap: Snapshot;

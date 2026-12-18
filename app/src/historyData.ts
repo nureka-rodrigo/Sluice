@@ -1,13 +1,13 @@
 // Pure helpers for the history ranges, the month total and CSV export. No
 // Solid, Tauri or uPlot imports, so Node's type stripping can run the tests
 // without a bundler.
-import type { HistoryQuery, HistoryReply } from "./types";
+import type { HistoryBucket, HistoryQuery, HistoryReply, TrafficFilter, TrafficQuery, TrafficReply } from "./types";
 
 const MINUTE = 60;
 const HOUR = 3600;
 const DAY = 86400;
 
-export type RangeId = "1h" | "24h" | "7d" | "30d" | "1y";
+export type RangeId = "5m" | "1h" | "24h" | "7d" | "30d" | "1y";
 
 interface RangeSpec {
   label: string;
@@ -18,6 +18,7 @@ interface RangeSpec {
 }
 
 const RANGES: Record<RangeId, RangeSpec> = {
+  "5m": { label: "5 m", seconds: 5 * MINUTE, bucket: MINUTE },
   "1h": { label: "1 h", seconds: HOUR, bucket: MINUTE },
   "24h": { label: "24 h", seconds: DAY, bucket: 5 * MINUTE },
   "7d": { label: "7 d", seconds: 7 * DAY, bucket: 30 * MINUTE },
@@ -57,6 +58,19 @@ export function rangeQuery(id: RangeId, now: Date, app: string | null = null): H
   return { start, end, bucket_secs: bucket, utc_offset_secs: offset, app };
 }
 
+/** No filter: every app, host and traffic type, internet and local. */
+export const NO_FILTER: TrafficFilter = { apps: [], hosts: [], kinds: [], scope: null };
+
+/**
+ * The traffic request for a range ending at `now`, same window as
+ * [`rangeQuery`]. The service may answer with coarser buckets than asked (an
+ * hour for windows older than a day), and says so in its reply.
+ */
+export function trafficQuery(id: RangeId, now: Date, filter: TrafficFilter = NO_FILTER): TrafficQuery {
+  const { start, end, bucket_secs, utc_offset_secs } = rangeQuery(id, now);
+  return { start, end, bucket_secs, utc_offset_secs, filter };
+}
+
 /** The request behind "Used this month": local days from the 1st to today. */
 export function monthQuery(now: Date): HistoryQuery {
   const start = new Date(now.getFullYear(), now.getMonth(), 1, 12).getTime() / 1000;
@@ -70,7 +84,7 @@ export function monthQuery(now: Date): HistoryQuery {
 }
 
 /** Total bytes over every bucket of a reply. */
-export function totals(reply: HistoryReply): { up: number; down: number } {
+export function totals(reply: { buckets: HistoryBucket[] }): { up: number; down: number } {
   let up = 0;
   let down = 0;
   for (const b of reply.buckets) {
@@ -80,14 +94,27 @@ export function totals(reply: HistoryReply): { up: number; down: number } {
   return { up, down };
 }
 
-/** Chart series for a reply: bucket start in seconds, and the bucket's average speed in bits per second. */
-export function replySeries(reply: HistoryReply, bucket: number): { t: number[]; down: number[]; up: number[] } {
+/**
+ * Chart series for a reply: bucket start in seconds, and the bucket's average
+ * speed in bits per second. The bucket still filling (it ends after `nowS`)
+ * is averaged over the time that has passed in it, but over at least 10 s, so
+ * a fresh bucket does not read as a dip or jump around on its first seconds.
+ */
+export function replySeries(
+  reply: { buckets: HistoryBucket[] },
+  bucket: number,
+  nowS: number = Number.POSITIVE_INFINITY,
+): { t: number[]; down: number[]; up: number[] } {
+  const span = (start: number) => (start + bucket > nowS ? Math.min(bucket, Math.max(MIN_PARTIAL_SPAN, nowS - start)) : bucket);
   return {
     t: reply.buckets.map((b) => b.start),
-    down: reply.buckets.map((b) => (b.down * 8) / bucket),
-    up: reply.buckets.map((b) => (b.up * 8) / bucket),
+    down: reply.buckets.map((b) => (b.down * 8) / span(b.start)),
+    up: reply.buckets.map((b) => (b.up * 8) / span(b.start)),
   };
 }
+
+/** The shortest stretch a still-filling bucket is averaged over, in seconds. */
+const MIN_PARTIAL_SPAN = 10;
 
 /** The first of the month as "Dec 1", for the card note. */
 export function monthStartLabel(now: Date): string {
@@ -114,19 +141,33 @@ export function csvField(value: string): string {
 }
 
 /** The chart's buckets as CSV, in bytes so the file adds up exactly. */
-export function bucketsCsv(reply: HistoryReply, bucket: number): string {
+export function bucketsCsv(reply: { buckets: HistoryBucket[] }, bucket: number): string {
   const rows = reply.buckets.map((b) => `${bucketTime(b.start, bucket)},${b.down},${b.up}`);
   return ["start,down_bytes,up_bytes", ...rows].join("\r\n") + "\r\n";
 }
 
 /** The per-app totals as CSV, in bytes. */
-export function appsCsv(reply: HistoryReply): string {
+export function appsCsv(reply: Pick<HistoryReply, "apps">): string {
   const rows = reply.apps.map((a) => [csvField(a.app), csvField(a.name), a.down, a.up].join(","));
   return ["app,name,down_bytes,up_bytes", ...rows].join("\r\n") + "\r\n";
 }
 
+/** The per-host totals as CSV, in bytes, with the app that moved the most. */
+export function hostsCsv(reply: Pick<TrafficReply, "hosts">): string {
+  const rows = reply.hosts.map((h) => [csvField(h.host), csvField(h.top_app_name), h.down, h.up].join(","));
+  return ["host,top_app,down_bytes,up_bytes", ...rows].join("\r\n") + "\r\n";
+}
+
+/** The per-traffic-type totals as CSV, in bytes. */
+export function kindsCsv(reply: Pick<TrafficReply, "kinds">): string {
+  const rows = reply.kinds.map((k) => [csvField(k.kind), k.down, k.up].join(","));
+  return ["traffic_type,down_bytes,up_bytes", ...rows].join("\r\n") + "\r\n";
+}
+
+export type ExportKind = "usage" | "apps" | "hosts" | "types";
+
 /** A file name for an export: `sluice-<what>-<range>-<date>.csv`. */
-export function exportName(what: "usage" | "apps", range: RangeId, now: Date): string {
+export function exportName(what: ExportKind, range: RangeId, now: Date): string {
   const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   return `sluice-${what}-${range}-${date}.csv`;
 }

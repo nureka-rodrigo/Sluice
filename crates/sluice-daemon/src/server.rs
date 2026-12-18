@@ -129,6 +129,19 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
                 });
                 send(&mut stream, &response).await?;
             }
+            Request::Traffic { query } => {
+                let reply = match &history {
+                    Some(history) => history
+                        .traffic_query(query)
+                        .await
+                        .map(|reply| Response::Traffic { reply }),
+                    None => Err(HISTORY_UNAVAILABLE),
+                };
+                let response = reply.unwrap_or_else(|message| Response::Error {
+                    message: message.into(),
+                });
+                send(&mut stream, &response).await?;
+            }
             Request::SetLimit { .. } | Request::RemoveLimit { .. } => {
                 send(
                     &mut stream,
@@ -237,6 +250,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::Subscribe => "Subscribe",
         Request::SubscribeConnections => "SubscribeConnections",
         Request::History { .. } => "History",
+        Request::Traffic { .. } => "Traffic",
         Request::SetLimit { .. } => "SetLimit",
         Request::RemoveLimit { .. } => "RemoveLimit",
     }
@@ -657,6 +671,73 @@ mod tests {
             read_frame::<_, Response>(&mut client).await.unwrap(),
             Response::Error {
                 message: "bad history query".into()
+            }
+        );
+        write_frame(&mut client, &Request::Snapshot).await.unwrap();
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            Response::Snapshot { snapshot: snap(0) }
+        );
+    }
+
+    fn traffic_query(start: i64, end: i64) -> Request {
+        Request::Traffic {
+            query: sluice_ipc::TrafficQuery {
+                start,
+                end,
+                bucket_secs: 60,
+                utc_offset_secs: 0,
+                filter: Default::default(),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn traffic_without_a_database_says_so() {
+        let (mut client, _tx, _served) = connect(snap(0));
+        handshake(&mut client).await;
+
+        write_frame(&mut client, &traffic_query(0, 120))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            Response::Error {
+                message: "history unavailable".into()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn traffic_is_answered_and_the_connection_stays_usable() {
+        let history = History::in_memory();
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (_tx, rx) = watch::channel(snap(0));
+        let (_frames, frames_rx) = watch::channel(conns(0));
+        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history)));
+        let mut client = client;
+        handshake(&mut client).await;
+        let now = crate::history::unix_secs();
+
+        write_frame(&mut client, &traffic_query(now - 300, now))
+            .await
+            .unwrap();
+        let Response::Traffic { reply } = read_frame::<_, Response>(&mut client).await.unwrap()
+        else {
+            panic!("expected a traffic reply");
+        };
+        assert_eq!(reply.bucket_secs, 60);
+        assert!(reply.buckets.len() >= 5);
+
+        // A bad query is an error reply, and the connection lives on.
+        write_frame(&mut client, &traffic_query(10, 5))
+            .await
+            .unwrap();
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            Response::Error {
+                message: "bad traffic query".into()
             }
         );
         write_frame(&mut client, &Request::Snapshot).await.unwrap();
