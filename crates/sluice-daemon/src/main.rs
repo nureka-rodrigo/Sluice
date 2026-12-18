@@ -69,7 +69,7 @@ fn main() -> ExitCode {
 
     let result = match server::runtime() {
         Ok(runtime) => {
-            let result = runtime.block_on(serve());
+            let result = runtime.block_on(serve(shutdown_signal(), || {}));
             // Stray blocking work must not hold up exit.
             runtime.shutdown_timeout(SHUTDOWN_TIMEOUT);
             result
@@ -85,11 +85,20 @@ fn main() -> ExitCode {
     }
 }
 
-async fn serve() -> Result<()> {
+/// Run until `shutdown` resolves. `on_ready` runs once, after the endpoint is
+/// bound and capture is up, before the first tick: the service reports
+/// "running" from it. The console passes Ctrl+C as `shutdown`, the service
+/// passes the stop request, so both leave through the same path (the minute
+/// in progress is saved).
+async fn serve<S>(shutdown: S, on_ready: impl FnOnce()) -> Result<()>
+where
+    S: std::future::Future<Output = Result<()>>,
+{
     // Bind first: the endpoint admits one daemon, so a second instance stops
     // here instead of restarting the first one's capture session.
     let listener = Listener::bind().map_err(bind_error)?;
     let (mut capture, mut resolver, mut source) = platform()?;
+    on_ready();
 
     let (snapshots, rx) = watch::channel(Snapshot {
         unix_ms: unix_ms(),
@@ -131,7 +140,6 @@ async fn serve() -> Result<()> {
     // The last history write, so shutdown can wait for it.
     let mut writing: Option<tokio::task::JoinHandle<()>> = None;
 
-    let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
 
     loop {
