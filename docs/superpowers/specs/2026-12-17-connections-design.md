@@ -25,7 +25,7 @@ Audience: gamers and home power users (§2) who want to see who each app talks t
 - Countries (opt-in GeoIP, later).
 - History of connections (phase 3).
 - Reverse DNS (PTR) lookups. Not done, not offered (user decision: names come from Windows DNS events only).
-- Closing or blocking a connection (phase 4 has the block switch).
+- Closing or blocking a connection (the block switch comes with Limiting, after v1).
 - Splitting `svchost.exe` by service.
 
 ## Anti-goals
@@ -148,7 +148,7 @@ Dashboard: "Apps online" card → "Active connections", value = total, subline "
 
 The session that built this was not elevated, so nothing below has been checked against a live ETW capture. Until it is, the behaviour rests on the provider manifest and synthetic test fixtures.
 
-- (a) **Remote end and port byte order of receive events.** Compare the remote IP and port Sluice lists for a known connection (for example `curl` to a known host) with `netstat -ano`. Phase 4 (blocking and limiting) must not key on the remote end until this is verified.
+- (a) **Remote end and port byte order of receive events.** Compare the remote IP and port Sluice lists for a known connection (for example `curl` to a known host) with `netstat -ano`. Limiting and blocking (after v1) must not use the remote address until this is verified.
 - (b) **DNS event 3008 version-0 layout and `QueryResults` format.** The layout was checked against this machine's provider manifest (`Get-WinEvent -ListProvider`), not a live captured event. Run `nslookup` while capturing and compare; the one-time "unexpected layout" warning logs the event version and user-data length for this.
 - (c) **Idle RAM and CPU, and tick time,** with the real `WinAppResolver` and the real owner tables.
 - (d) **Possible duplicate rows** if the PID in an ETW event differs from the PID in the owner table for the same connection.
