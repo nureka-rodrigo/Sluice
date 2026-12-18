@@ -37,7 +37,7 @@ Turn the bare live table into the first version of the real Sluice app: the dash
 
 The following stay out of this work, each waiting on the phase in brackets:
 
-- Pause traffic, cap chips, Block switches and the Limited apps card (phase 4).
+- Pause traffic, cap chips, Block switches and the Limited apps card (Limiting, after v1).
 - The bell and recent alerts (phase 5).
 - The range buttons other than Live, Used this month, and the History destination (phase 3).
 - The Connections destination and card, and countries (connections view, GeoIP).

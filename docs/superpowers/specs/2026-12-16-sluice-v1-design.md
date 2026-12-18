@@ -30,7 +30,6 @@ Standard PC users who use their PC regularly and want to see their real-time net
 - Live per-app upload and download rates.
 - A connections view: remote IP, port, protocol and owning app.
 - History with rollups (per app, per day, per week), stored locally.
-- Per-app **upload** caps and a per-app block toggle.
 - A rich, polished Material Design 3 GUI (light and dark, following Windows) that feels native-fast, as in the dashboard mockup (§8.0).
 - Windows 10/11 x64.
 
@@ -38,6 +37,7 @@ Standard PC users who use their PC regularly and want to see their real-time net
 
 - Linux release (stubs only; see section 6.2).
 - macOS (needs Network Extension entitlements; revisit later).
+- Limiting: per-app upload caps and a block toggle. They follow after v1, ahead of the other v1.x items. Limiting must not use the remote address until the live check of the remote end and port byte order is done (connections design, open item (a)).
 - Download caps (need a driver; v1.x, see section 5).
 - Deep packet inspection or logging of traffic content.
 - Cloud sync, accounts, telemetry.
@@ -58,8 +58,8 @@ Standard PC users who use their PC regularly and want to see their real-time net
 | Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in the drawer footer) |
 | Licence | GPL-3.0-only (WinDivert's LGPLv3 is compatible) |
 | Platforms | Windows 10/11 x64 first. Linux backends stay compiling stubs; real Linux work starts after Windows v1 |
-| v1 public release (MVP) | Live per-app monitoring, connections view, history, QoS upload caps, block toggle. No kernel driver |
-| v1.x, in order of value | WinDivert as an optional install component (download caps); Game mode; limit presets and schedules; per-app ping/latency; data quotas with a reset time |
+| v1 public release (MVP) | Live per-app monitoring, connections view, history. No limiting and no kernel driver |
+| v1.x, in order of value | Limiting (QoS upload caps, per-app block toggle); WinDivert as an optional install component (download caps); Game mode; limit presets and schedules; per-app ping/latency; data quotas with a reset time |
 | Footprint | `sluiced` idle with ~50 active apps: under 30 MB RAM, under 1% CPU. Closing the window destroys the webview; the tray stays light |
 | UI stack | Tauri 2 + SolidJS + TypeScript + uPlot |
 | Visual design | Google **Material Design 3** (section 8.3) |
@@ -97,7 +97,7 @@ Standard PC users who use their PC regularly and want to see their real-time net
 | Per-process bytes in/out | ETW real-time session on `Microsoft-Windows-Kernel-Network` (GUID `7DD42A49-5329-4832-8DFD-43D979153A88`, keywords `0x30`), consumed with `ferrisetw`. TCP and UDP send/receive events carry PID and size. Needs admin. Fields are read at fixed offsets after a one-time layout check, so the event path does not allocate. Loopback is ignored |
 | PID → app | `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageNameW`, cached by PID plus process creation time (so PID reuse is caught), 5-minute TTL |
 | Connections list | `GetExtendedTcpTable` / `GetExtendedUdpTable` |
-| Upload caps (v1) | QoS policy per app (`New-NetQosPolicy -ThrottleRateActionBitsPerSecond`), driven via WMI/PowerShell. Outbound only, coarse, no driver |
+| Upload caps (first limiting release, after v1) | QoS policy per app (`New-NetQosPolicy -ThrottleRateActionBitsPerSecond`), driven via WMI/PowerShell. Outbound only, coarse, no driver |
 | Download and upload caps (v1.x) | WinDivert: divert only capped apps' flows, token bucket per app, delay or drop. Signed driver, optional install component |
 | Block app | Windows Firewall / WFP filter by app path |
 | New-connection alerts (later) | WFP ALE events |
@@ -125,7 +125,7 @@ Privileges: root, or `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN` from the systemd 
 | Per-app live rates | ETW (v1) | eBPF, fallback pcap + /proc (later) |
 | History and graphs | Shared | Shared |
 | Connections view | Win32 tables (v1) | sock_diag / procfs (later) |
-| Per-app upload cap | QoS (v1), WinDivert (v1.x) | tc HTB (later) |
+| Per-app upload cap | QoS (first limiting release), WinDivert (v1.x) | tc HTB (later) |
 | Per-app download cap | WinDivert (v1.x) | IFB + tc (later) |
 | Block app | Firewall / WFP (v1) | nftables (later) |
 
@@ -210,7 +210,7 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
    - **Download** rate, with "Peak today".
    - **Upload** rate, with "Peak today".
    - **Active connections** (live), with "across N apps": open TCP connections plus UDP flows with traffic in the last 30 s, listeners not counted. Clicking it, or Enter or Space on it, opens Connections. "N countries" still needs the opt-in, offline GeoIP database (rule 3); without it the card shows apps only.
-   - **Limited apps**, with "N upload-capped · N blocked".
+   - **Limited apps**, with "N upload-capped · N blocked". Shown once Limiting exists (after v1).
 2. **Network activity chart:**
    - Download as a filled area and upload as a line, on a shared axis. Both lines are solid and the same weight; colour tells them apart.
    - A legend, and the last 10 minutes in Live mode. Other ranges come from history.
@@ -244,7 +244,7 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
 | Shell, drawer, top bar, Live dashboard stat cards (rates), activity chart (Live), top apps (rates) | Phase 2 (GUI v1) on today's data, plus peak-today and daemon self-stats in the snapshot |
 | Active connections card, Connections screen | Connections view (phase 2, done) |
 | Ranges 1 h / 24 h / 7 d, Used this month, History screen | History (phase 3) |
-| Upload cap chip, Block switch, Limited apps card | Limiting and block (phase 4) |
+| Upload cap chip, Block switch, Limited apps card | Limiting and block (phase 4, after v1; hidden until then) |
 | Recent alerts, bell | Alerts (phase 5) |
 | Countries | Opt-in GeoIP |
 
@@ -369,19 +369,19 @@ Estimates assume part-time work.
 | 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Done, pending an elevated live check (see the connections design doc, Open items). Apps live table, dashboard shell and Connections (host names from Windows DNS events, no reverse DNS; IPC protocol 3). Still to come in this area: countries (opt-in GeoIP) and the per-host and traffic-type rollups (with History) |
 | 3. History | SQLite rollups, History screen, export | Data survives restart; retention works | Done, pending an elevated live check across a service restart (see the history design doc, Open items). Per-minute and per-day rollups, ranges 1 h / 24 h / 7 d on the dashboard, Used this month, History screen with CSV export; IPC protocol 4. JSON export and CLI export still to come |
 | Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; placement relative to the MVP to be decided |
-| 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | |
+| 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | Moved after v1: not in the v1 scope. Limiting must not use the remote address until the live check of the remote end and port byte order is done (connections design, open item (a)). |
 | 5. Alerts | New-app prompts, spike alerts | Alerts fire reliably | |
 | 6. Installer and release | Setup wizard with one admin prompt, portable first-run setup, release pipeline, signing, checksums, docs | A tagged release has every installer; clean install, repair and uninstall work; the GUI never needs elevation after setup | |
 | v1.x | WinDivert download caps, Game mode, presets and schedules, ping/latency, data quotas | Per item; WinDivert gated on the anti-cheat test (rule 2) | |
 | Linux | Backends from section 6.2, packages | Linux parity with Windows monitoring | After Windows v1 |
 
-**MVP = the v1 public release** in section 4: phases 1–4 plus the installer. Releases stay manual until then.
+**MVP = the v1 public release** in section 4: phases 1–3 plus the installer (phase 6). Limiting (phase 4) follows after v1. Releases stay manual until the MVP.
 
 ## 12. Risks and mitigations
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Limiting accuracy and complexity | High | Separate phase; QoS first; measure with `iperf3` |
+| Limiting accuracy and complexity | High | Separate phase, after v1; QoS first; measure with `iperf3` |
 | WinDivert: driver signing, antivirus false positives, anti-cheat flags | High | Optional and off by default; anti-cheat release gate; signed installers; no-driver mode |
 | The elevated daemon is an attack surface | High | Restricted pipe DACL, no remote clients, owner check by clients, bounded frames and timeouts, least privilege, logs without content |
 | Mapping traffic to the right process (short-lived processes, UDP) | Medium | Event sources that carry the PID (ETW); cache keyed by PID plus creation time; "Unknown" when a process cannot be opened |
@@ -438,11 +438,11 @@ Estimates assume part-time work.
 
 ## 17. Approaches considered
 
-### Windows limiting in v1
+### Windows limiting
 
 | Approach | Trade-off | Verdict |
 |---|---|---|
-| QoS policies (no driver) | Upload only, coarse; no driver, no anti-cheat risk | **v1** |
+| QoS policies (no driver) | Upload only, coarse; no driver, no anti-cheat risk | **First limiting release** (after v1) |
 | WinDivert (bundled signed driver) | Upload and download; driver, antivirus and anti-cheat risk; user-mode packet path | v1.x, optional |
 | Custom WFP callout driver | Best control; kernel code and EV signing cost | Not planned |
 
