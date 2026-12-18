@@ -1,5 +1,6 @@
 //! Network-level types shared by the capture backends and the daemon: flow
-//! keys and deltas, owner-table rows, and the LAN/WAN scope rule.
+//! keys and deltas, owner-table rows, the LAN/WAN scope rule and the traffic
+//! type (service) of a flow.
 
 use std::net::IpAddr;
 
@@ -84,6 +85,46 @@ pub fn is_local_network(ip: IpAddr) -> bool {
     }
 }
 
+/// Label for traffic whose port is not a well-known service.
+pub const OTHER_KIND: &str = "Other";
+
+/// The service a flow carries, from its protocol and ports, as a short label
+/// ("HTTPS", "DNS", ...). The remote port is tried first (traffic to a
+/// server), then the local port (traffic to a server on this PC). Anything
+/// else is [`OTHER_KIND`].
+pub fn traffic_kind(protocol: Protocol, local_port: u16, remote_port: u16) -> &'static str {
+    service(protocol, remote_port)
+        .or_else(|| service(protocol, local_port))
+        .unwrap_or(OTHER_KIND)
+}
+
+fn service(protocol: Protocol, port: u16) -> Option<&'static str> {
+    Some(match (protocol, port) {
+        (Protocol::Tcp, 80) | (Protocol::Tcp, 8080) => "HTTP",
+        (Protocol::Tcp, 443) | (Protocol::Tcp, 8443) => "HTTPS",
+        // HTTP/3 and other QUIC traffic.
+        (Protocol::Udp, 443) => "QUIC",
+        (_, 53) => "DNS",
+        (Protocol::Tcp, 853) => "DNS over TLS",
+        (Protocol::Udp, 5353) => "mDNS",
+        (Protocol::Udp, 1900) => "SSDP",
+        (Protocol::Udp, 123) => "NTP",
+        (Protocol::Udp, 67) | (Protocol::Udp, 68) => "DHCP",
+        (Protocol::Udp, 137) | (Protocol::Udp, 138) | (Protocol::Tcp, 139) => "NetBIOS",
+        (Protocol::Udp, 5355) => "LLMNR",
+        (Protocol::Tcp, 445) => "SMB",
+        (Protocol::Tcp, 22) => "SSH",
+        (Protocol::Tcp, 3389) | (Protocol::Udp, 3389) => "Remote Desktop",
+        (Protocol::Tcp, 21) => "FTP",
+        (Protocol::Tcp, 25) | (Protocol::Tcp, 465) | (Protocol::Tcp, 587) => "SMTP",
+        (Protocol::Tcp, 110) | (Protocol::Tcp, 995) => "POP3",
+        (Protocol::Tcp, 143) | (Protocol::Tcp, 993) => "IMAP",
+        (Protocol::Udp, 3478) | (Protocol::Tcp, 3478) => "STUN/TURN",
+        (Protocol::Tcp, 1883) | (Protocol::Tcp, 8883) => "MQTT",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,5 +172,32 @@ mod tests {
     fn canonical_unmaps_v4() {
         assert_eq!(canonical(ip("::ffff:1.2.3.4")), ip("1.2.3.4"));
         assert_eq!(canonical(ip("2001:db8::1")), ip("2001:db8::1"));
+    }
+    #[test]
+    fn traffic_kinds_by_port() {
+        use Protocol::{Tcp, Udp};
+        assert_eq!(traffic_kind(Tcp, 50_000, 443), "HTTPS");
+        assert_eq!(traffic_kind(Udp, 50_000, 443), "QUIC");
+        assert_eq!(traffic_kind(Udp, 50_000, 53), "DNS");
+        assert_eq!(traffic_kind(Tcp, 50_000, 53), "DNS");
+        assert_eq!(traffic_kind(Udp, 5353, 5353), "mDNS");
+        assert_eq!(traffic_kind(Udp, 50_000, 1900), "SSDP");
+    }
+
+    #[test]
+    fn a_service_on_this_pc_is_found_by_its_local_port() {
+        use Protocol::Tcp;
+        // An inbound connection: our port is the service, theirs is ephemeral.
+        assert_eq!(traffic_kind(Tcp, 445, 51_234), "SMB");
+    }
+
+    #[test]
+    fn the_remote_port_wins_and_unknown_ports_are_other() {
+        use Protocol::{Tcp, Udp};
+        assert_eq!(traffic_kind(Tcp, 22, 443), "HTTPS");
+        assert_eq!(traffic_kind(Tcp, 50_000, 50_001), OTHER_KIND);
+        assert_eq!(traffic_kind(Udp, 0, 0), OTHER_KIND);
+        // The same port number is a different service over the other protocol.
+        assert_eq!(traffic_kind(Udp, 50_000, 80), OTHER_KIND);
     }
 }

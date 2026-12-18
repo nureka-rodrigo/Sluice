@@ -7,13 +7,17 @@ import {
   bucketTime,
   csvField,
   exportName,
+  hostsCsv,
+  kindsCsv,
   monthQuery,
   rangeQuery,
   replySeries,
   totals,
+  trafficQuery,
   utcOffsetSecs,
+  NO_FILTER,
 } from "./historyData.ts";
-import type { HistoryReply } from "./types";
+import type { HistoryReply, TrafficReply } from "./types";
 
 // Local-time dates, so the tests hold in any time zone.
 const NOW = new Date(2026, 11, 18, 15, 42, 17);
@@ -118,4 +122,64 @@ test("the app csv lists every app", () => {
 test("export names say what, which range and when", () => {
   assert.equal(exportName("usage", "7d", NOW), "sluice-usage-7d-2026-12-18.csv");
   assert.equal(exportName("apps", "1y", new Date(2026, 0, 5)), "sluice-apps-1y-2026-01-05.csv");
+});
+
+test("the 5 minute range is five or six one-minute buckets ending now", () => {
+  const q = rangeQuery("5m", NOW);
+  assert.equal(q.bucket_secs, 60);
+  assert.equal(q.end, Math.floor(NOW.getTime() / 1000));
+  assert.equal(q.start % 60, 0);
+  assert.ok(q.end - q.start >= 300 && q.end - q.start < 360);
+});
+
+test("a traffic request covers the same window as the range and carries the filter", () => {
+  const q = trafficQuery("24h", NOW);
+  const r = rangeQuery("24h", NOW);
+  assert.deepEqual([q.start, q.end, q.bucket_secs, q.utc_offset_secs], [r.start, r.end, r.bucket_secs, r.utc_offset_secs]);
+  assert.deepEqual(q.filter, NO_FILTER);
+  const f = { apps: ["a.exe"], hosts: [], kinds: ["HTTPS"], scope: "local" as const };
+  assert.deepEqual(trafficQuery("1h", NOW, f).filter, f);
+});
+
+const TRAFFIC: TrafficReply = {
+  bucket_secs: 3600,
+  buckets: REPLY.buckets,
+  apps: REPLY.apps,
+  hosts: [
+    { host: "cdn.example.com", top_app: "C:\\a.exe", top_app_name: "A", up: 5, down: 500 },
+    { host: "=evil", top_app: "", top_app_name: "", up: 0, down: 1 },
+  ],
+  kinds: [{ kind: "HTTPS", up: 5, down: 500 }],
+  scopes: { internet: { up: 5, down: 500 }, local: { up: 0, down: 0 }, unclassified: { up: 0, down: 1 } },
+};
+
+test("a traffic reply draws and totals like a history reply", () => {
+  assert.deepEqual(totals(TRAFFIC), { up: 30, down: 100 });
+  // Bucket averages use the bucket the service used.
+  assert.deepEqual(replySeries(TRAFFIC, 3600).down, [(100 * 8) / 3600, 0]);
+});
+
+test("hosts and traffic types export in bytes, formula-safe", () => {
+  assert.equal(
+    hostsCsv(TRAFFIC),
+    "host,top_app,down_bytes,up_bytes\r\ncdn.example.com,A,500,5\r\n'=evil,,1,0\r\n",
+  );
+  assert.equal(kindsCsv(TRAFFIC), "traffic_type,down_bytes,up_bytes\r\nHTTPS,500,5\r\n");
+});
+
+test("export names cover the four lists", () => {
+  for (const what of ["usage", "apps", "hosts", "types"] as const) {
+    assert.equal(exportName(what, "7d", NOW), `sluice-${what}-7d-2026-12-18.csv`);
+  }
+});
+
+test("the bucket still filling is averaged over the time that has passed in it", () => {
+  const reply = { buckets: [{ start: 0, up: 0, down: 600 }, { start: 60, up: 0, down: 600 }] };
+  // 30 s into the second bucket: 600 bytes in 30 s, not in 60 s.
+  assert.deepEqual(replySeries(reply, 60, 90).down, [(600 * 8) / 60, (600 * 8) / 30]);
+  // Early in a bucket the span is floored at 10 s.
+  assert.equal(replySeries(reply, 60, 61).down[1], (600 * 8) / 10);
+  // A bucket that is over keeps its full length; so does any when no time is given.
+  assert.equal(replySeries(reply, 60, 500).down[1], (600 * 8) / 60);
+  assert.equal(replySeries(reply, 60).down[1], (600 * 8) / 60);
 });

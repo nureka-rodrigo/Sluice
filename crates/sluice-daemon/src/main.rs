@@ -11,6 +11,7 @@ mod history;
 mod peak;
 mod selfstats;
 mod server;
+mod traffic;
 
 use std::collections::HashMap;
 use std::process::ExitCode;
@@ -25,7 +26,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::apps::AppTable;
 use crate::connections::{ConnectionTracker, TableCache, FLOW_BUFFER};
-use crate::history::{History, UsageBuffer};
+use crate::history::History;
 use crate::peak::PeakTracker;
 use crate::selfstats::SelfStats;
 
@@ -105,7 +106,6 @@ async fn serve() -> Result<()> {
     let mut last = Instant::now();
     let mut peaks = PeakTracker::default();
     let mut stats = SelfStats::new();
-    let mut usage = UsageBuffer::default();
     // The last history write, so shutdown can wait for it.
     let mut writing: Option<tokio::task::JoinHandle<()>> = None;
 
@@ -124,11 +124,25 @@ async fn serve() -> Result<()> {
                 }
                 let now = Instant::now();
                 let ms = unix_ms();
-                if let Some(history) = &history {
+                // The minute in progress is shared with the clients that read
+                // it, so it is held from here until the flows are recorded: a
+                // reader never sees a tick's bytes without its flows.
+                let mut recorder = history.as_ref().map(|h| h.recorder());
+                if let (Some(history), Some(rec)) = (&history, recorder.as_mut()) {
                     // A new minute: store the one that just ended.
-                    if let Some(closed) = usage.advance(i64::try_from(ms / 60_000).unwrap_or(0)) {
+                    let minute = i64::try_from(ms / 60_000).unwrap_or(0);
+                    let closed = rec.usage.advance(minute);
+                    let closed_traffic = rec.traffic.advance(minute, closed.as_ref());
+                    if closed.is_some() || closed_traffic.is_some() {
                         let history = history.clone();
-                        writing = Some(tokio::spawn(async move { history.write(closed).await }));
+                        writing = Some(tokio::spawn(async move {
+                            if let Some(closed) = closed {
+                                history.write(closed).await;
+                            }
+                            if let Some(closed) = closed_traffic {
+                                history.write_traffic(closed).await;
+                            }
+                        }));
                     }
                 }
                 resolved.clear();
@@ -137,8 +151,8 @@ async fn serve() -> Result<()> {
                         .entry(d.pid)
                         .or_insert_with(|| resolver.resolve(d.pid));
                     table.record(info, d.pid, d.direction, d.bytes, now);
-                    if history.is_some() {
-                        usage.record(info, d.direction, d.bytes);
+                    if let Some(rec) = recorder.as_mut() {
+                        rec.usage.record(info, d.direction, d.bytes);
                     }
                 }
                 let elapsed = tick_elapsed(now, last);
@@ -157,6 +171,18 @@ async fn serve() -> Result<()> {
                         }
                     }
                 }
+                if let Some(rec) = recorder.as_mut() {
+                    for f in &flow_deltas {
+                        let info = resolved
+                            .entry(f.key.pid)
+                            .or_insert_with(|| resolver.resolve(f.key.pid));
+                        rec.traffic
+                            .record_flow(info, &f.key, f.up, f.down, |pid, ip| {
+                                source.host_name(pid, ip)
+                            });
+                    }
+                }
+                drop(recorder);
                 let rows = tables.refresh(source.as_mut(), now);
                 let (counts, frame) = tracker.tick(
                     &flow_deltas,
@@ -197,7 +223,16 @@ async fn serve() -> Result<()> {
         if let Some(handle) = writing.take() {
             let _ = handle.await;
         }
-        if let Some(closed) = usage.take() {
+        let (closed, closed_traffic) = {
+            let mut rec = history.recorder();
+            let closed = rec.usage.take();
+            let closed_traffic = rec.traffic.take(closed.as_ref());
+            (closed, closed_traffic)
+        };
+        if let Some(closed_traffic) = closed_traffic {
+            history.write_traffic(closed_traffic).await;
+        }
+        if let Some(closed) = closed {
             history.write(closed).await;
         }
     }

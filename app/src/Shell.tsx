@@ -3,6 +3,7 @@ import { Show } from "solid-js";
 import { collapsed, setCollapsed } from "./drawerStore";
 import { AppsIcon, ConnectionsIcon, HeartIcon, HistoryIcon, LiveIcon, LogoIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./icons";
 import type { View } from "./store";
+import Toast from "./Toast";
 import { flipTheme, theme } from "./themeStore";
 
 const SUPPORT_URL = "https://buymeacoffee.com/nureka.rodrigo";
@@ -11,17 +12,17 @@ const NAV: { view: View; label: string; Icon: typeof LiveIcon }[] = [
   { view: "live", label: "Live", Icon: LiveIcon },
   { view: "apps", label: "Apps", Icon: AppsIcon },
   { view: "connections", label: "Connections", Icon: ConnectionsIcon },
-  { view: "history", label: "History", Icon: HistoryIcon },
+  { view: "traffic", label: "Traffic", Icon: HistoryIcon },
 ];
 
-const TITLES: Record<View, string> = { live: "Dashboard", apps: "Apps", connections: "Connections", history: "History" };
+const TITLES: Record<View, string> = { live: "Dashboard", apps: "Apps", connections: "Connections", traffic: "Traffic" };
 
 /** What the top-bar search looks through on each screen. */
 const SEARCH: Record<View, string> = {
   live: "Search apps",
   apps: "Search apps",
   connections: "Search apps, hosts or IPs",
-  history: "Search apps",
+  traffic: "Search apps, hosts or traffic types",
 };
 
 interface Props {
@@ -119,6 +120,7 @@ export default function Shell(props: Props) {
         </header>
         <main class="content">{props.children}</main>
       </div>
+      <Toast />
     </div>
   );
 }

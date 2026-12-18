@@ -1,4 +1,14 @@
-import type { ConnState, Connection, ConnectionsFrame, HistoryQuery, HistoryReply, Peak, Snapshot } from "./types";
+import type {
+  ConnState,
+  Connection,
+  ConnectionsFrame,
+  HistoryQuery,
+  HistoryReply,
+  Peak,
+  Snapshot,
+  TrafficQuery,
+  TrafficReply,
+} from "./types";
 
 // Placeholder data until the GUI talks to sluiced over IPC.
 const APPS = [
@@ -166,4 +176,91 @@ export function demoHistory(q: HistoryQuery): HistoryReply {
   }
   apps.sort((x, y) => y.up + y.down - (x.up + x.down));
   return { buckets, apps };
+}
+
+/** Where each demo app sends its bytes: a host, a traffic type, a side of the router, and a share of the app's traffic. */
+const DEMO_FLOWS = [
+  { app: STEAM, host: "cdn.steamstatic.com", kind: "HTTPS", scope: "internet", weight: 0.8 },
+  { app: STEAM, host: "192.168.1.20", kind: "SMB", scope: "local", weight: 0.1 },
+  { app: STEAM, host: "cm.steampowered.com", kind: "QUIC", scope: "internet", weight: 0.1 },
+  { app: CHROME, host: "www.youtube.com", kind: "QUIC", scope: "internet", weight: 0.55 },
+  { app: CHROME, host: "fonts.gstatic.com", kind: "HTTPS", scope: "internet", weight: 0.25 },
+  { app: CHROME, host: "dns.google", kind: "DNS", scope: "internet", weight: 0.05 },
+  { app: CHROME, host: "192.168.1.1", kind: "HTTP", scope: "local", weight: 0.15 },
+  { app: VALORANT, host: "192.0.2.7", kind: "Other", scope: "internet", weight: 1 },
+  { app: UPDATE, host: "download.windowsupdate.com", kind: "HTTP", scope: "internet", weight: 0.9 },
+  { app: UPDATE, host: "239.255.255.250", kind: "SSDP", scope: "local", weight: 0.1 },
+  { app: DISCORD, host: "gateway.discord.gg", kind: "HTTPS", scope: "internet", weight: 0.7 },
+  { app: DISCORD, host: "discord-media.example.net", kind: "QUIC", scope: "internet", weight: 0.3 },
+] as const;
+
+/**
+ * Made-up traffic for a plain browser, shaped like the service's answer:
+ * windows older than a day come back in hour buckets and old ones in days,
+ * and each list leaves out its own dimension's filter.
+ */
+export function demoTraffic(q: TrafficQuery): TrafficReply {
+  const nowS = Date.now() / 1000;
+  const HOUR = 3600;
+  const DAY = 86400;
+  const up = (n: number, unit: number) => Math.ceil(n / unit) * unit;
+  const bucket =
+    q.bucket_secs >= DAY || q.start < nowS - 31 * DAY
+      ? up(q.bucket_secs, DAY)
+      : q.start < nowS - DAY
+        ? up(q.bucket_secs, HOUR)
+        : q.bucket_secs;
+  const first = Math.floor(q.start / bucket) * bucket;
+  const count = Math.max(1, Math.ceil((q.end - first) / bucket));
+  const f = q.filter;
+  const passes = (flow: (typeof DEMO_FLOWS)[number], skip: "app" | "host" | "kind" | "scope" | "none") =>
+    (skip === "app" || f.apps.length === 0 || f.apps.includes(APPS[flow.app].app)) &&
+    (skip === "host" || f.hosts.length === 0 || f.hosts.includes(flow.host)) &&
+    (skip === "kind" || f.kinds.length === 0 || f.kinds.includes(flow.kind)) &&
+    (skip === "scope" || f.scope === null || f.scope === flow.scope);
+
+  const buckets = [];
+  const apps = new Map<number, { up: number; down: number }>();
+  const hosts = new Map<string, { app: number; up: number; down: number; top: number }>();
+  const kinds = new Map<string, { up: number; down: number }>();
+  const scopes = { internet: { up: 0, down: 0 }, local: { up: 0, down: 0 }, unclassified: { up: 0, down: 0 } };
+  const add = (m: { up: number; down: number }, b: { up: number; down: number }) => {
+    m.up += b.up;
+    m.down += b.down;
+  };
+
+  for (let n = 0; n < count; n++) {
+    const start = first + n * bucket;
+    const sum = { up: 0, down: 0 };
+    for (const flow of DEMO_FLOWS) {
+      const base = demoBytes(APPS[flow.app], flow.app, start, bucket, q.utc_offset_secs);
+      const b = { up: Math.round(base.up * flow.weight), down: Math.round(base.down * flow.weight) };
+      if (passes(flow, "none")) add(sum, b);
+      if (passes(flow, "app")) add(apps.get(flow.app) ?? apps.set(flow.app, { up: 0, down: 0 }).get(flow.app)!, b);
+      if (passes(flow, "host")) {
+        const h = hosts.get(flow.host) ?? hosts.set(flow.host, { app: flow.app, up: 0, down: 0, top: -1 }).get(flow.host)!;
+        add(h, b);
+        // The busiest app of a host: the one with the most bytes here.
+        if (b.up + b.down > h.top) {
+          h.top = b.up + b.down;
+          h.app = flow.app;
+        }
+      }
+      if (passes(flow, "kind")) add(kinds.get(flow.kind) ?? kinds.set(flow.kind, { up: 0, down: 0 }).get(flow.kind)!, b);
+      if (passes(flow, "scope")) add(scopes[flow.scope], b);
+    }
+    buckets.push({ start, up: sum.up, down: sum.down });
+  }
+
+  const byBytes = <T extends { up: number; down: number }>(a: T, b: T) => b.up + b.down - (a.up + a.down);
+  return {
+    bucket_secs: bucket,
+    buckets,
+    apps: [...apps].map(([i, t]) => ({ app: APPS[i].app, name: APPS[i].name, ...t })).sort(byBytes),
+    hosts: [...hosts]
+      .map(([host, t]) => ({ host, top_app: APPS[t.app].app, top_app_name: APPS[t.app].name, up: t.up, down: t.down }))
+      .sort(byBytes),
+    kinds: [...kinds].map(([kind, t]) => ({ kind, ...t })).sort(byBytes),
+    scopes,
+  };
 }

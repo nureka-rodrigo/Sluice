@@ -10,8 +10,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
 use sluice_core::{AppId, AppInfo, Direction};
-use sluice_ipc::{HistoryApp, HistoryBucket, HistoryQuery, HistoryReply};
-use sluice_store::{Query, Store, UsageRow};
+use sluice_ipc::{
+    ByteTotals, HistoryApp, HistoryBucket, HistoryQuery, HistoryReply, ScopeTotals, TrafficHost,
+    TrafficKind, TrafficQuery, TrafficReply,
+};
+use sluice_store::{Query, Store, TrafficFilter, TrafficRow, UsageRow};
+
+use crate::traffic::{ClosedTraffic, TrafficBuffer};
 
 /// The environment variable that moves the data folder (tests, portable
 /// use).
@@ -77,6 +82,25 @@ impl UsageBuffer {
         *slot = slot.saturating_add(bytes);
     }
 
+    /// What the open minute holds so far, without closing it.
+    pub fn peek(&self) -> Option<Closed> {
+        let minute = self.minute?;
+        if self.apps.is_empty() {
+            return None;
+        }
+        let apps = self
+            .apps
+            .iter()
+            .map(|(app, (name, up, down))| AppBytes {
+                app: app.clone(),
+                name: name.clone(),
+                up: *up,
+                down: *down,
+            })
+            .collect();
+        Some(Closed { minute, apps })
+    }
+
     /// Close the open minute now (shutdown), returning what it holds.
     pub fn take(&mut self) -> Option<Closed> {
         let minute = self.minute?;
@@ -97,11 +121,20 @@ impl UsageBuffer {
     }
 }
 
+/// The minute in progress: what the tick loop is filling, and what a query
+/// reads so the newest seconds show up before the minute is stored.
+#[derive(Default)]
+pub struct Recorder {
+    pub usage: UsageBuffer,
+    pub traffic: TrafficBuffer,
+}
+
 /// The history database, shared between the tick loop (writes) and the
 /// clients (queries).
 #[derive(Clone)]
 pub struct History {
     store: Arc<Mutex<Store>>,
+    recorder: Arc<Mutex<Recorder>>,
 }
 
 impl History {
@@ -122,7 +155,14 @@ impl History {
     fn from_store(store: Store) -> Self {
         Self {
             store: Arc::new(Mutex::new(store)),
+            recorder: Arc::new(Mutex::new(Recorder::default())),
         }
+    }
+
+    /// The minute in progress. Hold it briefly and never across an await:
+    /// the tick loop and the queries both take it.
+    pub fn recorder(&self) -> MutexGuard<'_, Recorder> {
+        self.recorder.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     #[cfg(test)]
@@ -176,6 +216,109 @@ impl History {
         }
     }
 
+    /// Store a closed minute of traffic detail. Errors are logged, like
+    /// [`History::write`].
+    pub async fn write_traffic(&self, closed: ClosedTraffic) {
+        let history = self.clone();
+        let result =
+            tokio::task::spawn_blocking(move || history.write_traffic_blocking(&closed)).await;
+        if let Err(e) = result {
+            tracing::warn!(error = %e, "traffic write did not finish");
+        }
+    }
+
+    fn write_traffic_blocking(&self, closed: &ClosedTraffic) {
+        let rows: Vec<TrafficRow<'_>> = closed
+            .rows
+            .iter()
+            .map(|r| TrafficRow {
+                app: &r.app.0,
+                app_name: &r.name,
+                host: &r.host,
+                kind: r.kind,
+                scope: r.scope,
+                up: r.up,
+                down: r.down,
+            })
+            .collect();
+        if let Err(e) =
+            self.lock()
+                .add_traffic_batch(closed.minute * 60, local_offset_secs(), &rows)
+        {
+            tracing::warn!(error = %e, "could not write traffic detail");
+        }
+    }
+
+    /// Answer a traffic query, or say why not. Errors carry no internals.
+    pub async fn traffic_query(&self, query: TrafficQuery) -> Result<TrafficReply, &'static str> {
+        let history = self.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let q = sluice_store::TrafficQuery {
+                start: query.start,
+                end: query.end,
+                bucket_secs: query.bucket_secs,
+                utc_offset_secs: query.utc_offset_secs,
+                now_secs: unix_secs(),
+                filter: TrafficFilter {
+                    apps: query.filter.apps,
+                    hosts: query.filter.hosts,
+                    kinds: query.filter.kinds,
+                    scope: query.filter.scope.map(|s| match s {
+                        sluice_ipc::Scope::Internet => sluice_store::Scope::Internet,
+                        sluice_ipc::Scope::Local => sluice_store::Scope::Local,
+                    }),
+                },
+            };
+            // The minute in progress, copied out so the recorder is free again
+            // before the database is touched.
+            let open = {
+                let rec = history.recorder();
+                let usage = rec.usage.peek();
+                rec.traffic.peek(usage.as_ref())
+            };
+            let mut store = history.lock();
+            match open {
+                Some(open) => {
+                    let rows: Vec<TrafficRow<'_>> = open
+                        .rows
+                        .iter()
+                        .map(|r| TrafficRow {
+                            app: &r.app.0,
+                            app_name: &r.name,
+                            host: &r.host,
+                            kind: r.kind,
+                            scope: r.scope,
+                            up: r.up,
+                            down: r.down,
+                        })
+                        .collect();
+                    store.query_traffic_with_open(
+                        &q,
+                        &sluice_store::OpenMinute {
+                            unix_secs: open.minute * 60,
+                            utc_offset_secs: local_offset_secs(),
+                            rows: &rows,
+                        },
+                    )
+                }
+                None => store.query_traffic(&q),
+            }
+        })
+        .await;
+        match result {
+            Ok(Ok(usage)) => Ok(traffic_reply(usage)),
+            Ok(Err(sluice_store::Error::BadQuery(_))) => Err("bad traffic query"),
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "traffic query failed");
+                Err("history unavailable")
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "traffic query did not finish");
+                Err("history unavailable")
+            }
+        }
+    }
+
     /// Answer a client's query, or say why not. The error text goes to the
     /// client, so it never carries paths or internals.
     pub async fn query(&self, query: HistoryQuery) -> Result<HistoryReply, &'static str> {
@@ -203,6 +346,60 @@ impl History {
                 Err("history unavailable")
             }
         }
+    }
+}
+
+fn traffic_reply(usage: sluice_store::TrafficUsage) -> TrafficReply {
+    let totals = |t: sluice_store::Totals| ByteTotals {
+        up: t.up,
+        down: t.down,
+    };
+    TrafficReply {
+        bucket_secs: usage.bucket_secs,
+        buckets: usage
+            .buckets
+            .into_iter()
+            .map(|b| HistoryBucket {
+                start: b.start,
+                up: b.up,
+                down: b.down,
+            })
+            .collect(),
+        apps: usage
+            .apps
+            .into_iter()
+            .map(|a| HistoryApp {
+                app: a.path,
+                name: a.name,
+                up: a.up,
+                down: a.down,
+            })
+            .collect(),
+        hosts: usage
+            .hosts
+            .into_iter()
+            .map(|h| TrafficHost {
+                host: h.name,
+                top_app: h.top_app,
+                top_app_name: h.top_app_name,
+                up: h.up,
+                down: h.down,
+            })
+            .collect(),
+        kinds: usage
+            .kinds
+            .into_iter()
+            .map(|k| TrafficKind {
+                kind: k.name,
+                up: k.up,
+                down: k.down,
+            })
+            .collect(),
+        scopes: ScopeTotals {
+            internet: totals(usage.scopes.internet),
+            local: totals(usage.scopes.local),
+            unclassified: totals(usage.scopes.unclassified),
+        },
     }
 }
 
@@ -396,6 +593,118 @@ mod tests {
         assert_eq!(reply.buckets.len(), 2);
         assert_eq!((reply.buckets[0].up, reply.buckets[0].down), (3, 30));
         assert_eq!(reply.apps[0].name, "A");
+    }
+
+    #[tokio::test]
+    async fn written_traffic_can_be_queried() {
+        use crate::traffic::TrafficEntry;
+        let history = History::in_memory();
+        // Within the last day, so the minute tier answers.
+        let minute = unix_secs() / 60 - 30;
+        history
+            .write_traffic(ClosedTraffic {
+                minute,
+                rows: vec![TrafficEntry {
+                    app: AppId("a.exe".into()),
+                    name: "A".into(),
+                    host: "cdn.example.com".into(),
+                    kind: "HTTPS",
+                    scope: sluice_store::Scope::Internet,
+                    up: 3,
+                    down: 30,
+                }],
+            })
+            .await;
+
+        let reply = history
+            .traffic_query(TrafficQuery {
+                start: minute * 60,
+                end: minute * 60 + 120,
+                bucket_secs: 60,
+                utc_offset_secs: 0,
+                filter: Default::default(),
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(reply.bucket_secs, 60);
+        assert_eq!((reply.buckets[0].up, reply.buckets[0].down), (3, 30));
+        assert_eq!(reply.hosts[0].host, "cdn.example.com");
+        assert_eq!(reply.hosts[0].top_app, "a.exe");
+        assert_eq!(reply.kinds[0].kind, "HTTPS");
+        assert_eq!(reply.scopes.internet.down, 30);
+    }
+
+    #[tokio::test]
+    async fn the_minute_in_progress_is_in_a_traffic_query_and_not_stored() {
+        use sluice_core::{FlowKey, Protocol};
+        let history = History::in_memory();
+        let now = unix_secs();
+        let minute = now / 60;
+        let steam = info("steam.exe", "Steam");
+        {
+            let mut rec = history.recorder();
+            rec.usage.advance(minute);
+            rec.traffic.advance(minute, None);
+            rec.usage.record(&steam, Direction::Down, 1_000);
+            let key = FlowKey {
+                pid: 7,
+                protocol: Protocol::Tcp,
+                local_port: 50_000,
+                remote_ip: "203.0.113.9".parse().unwrap(),
+                remote_port: 443,
+            };
+            rec.traffic.record_flow(&steam, &key, 0, 600, |_, _| None);
+        }
+        let query = TrafficQuery {
+            start: now - 300,
+            end: now + 60,
+            bucket_secs: 60,
+            utc_offset_secs: 0,
+            filter: Default::default(),
+        };
+
+        let reply = history.traffic_query(query.clone()).await.unwrap();
+
+        // 600 bytes by flow to a host, 400 more that no flow accounted for.
+        let down: i64 = reply.buckets.iter().map(|b| b.down).sum();
+        assert_eq!(down, 1_000);
+        let host = |name: &str| reply.hosts.iter().find(|h| h.host == name).map(|h| h.down);
+        assert_eq!(host("203.0.113.9"), Some(600));
+        assert_eq!(host("(not attributed)"), Some(400));
+        assert_eq!(reply.scopes.unclassified.down, 400);
+
+        // Reading did not store it, and reading again gives the same answer
+        // (the buffer is not drained).
+        let stored = history
+            .lock()
+            .query_traffic(&sluice_store::TrafficQuery {
+                start: query.start,
+                end: query.end,
+                bucket_secs: 60,
+                utc_offset_secs: 0,
+                now_secs: now,
+                filter: Default::default(),
+            })
+            .unwrap();
+        assert_eq!(stored.buckets.iter().map(|b| b.down).sum::<i64>(), 0);
+        assert_eq!(history.traffic_query(query).await.unwrap(), reply);
+    }
+
+    #[tokio::test]
+    async fn a_bad_traffic_query_is_refused_without_detail() {
+        let history = History::in_memory();
+        let err = history
+            .traffic_query(TrafficQuery {
+                start: 10,
+                end: 5,
+                bucket_secs: 60,
+                utc_offset_secs: 0,
+                filter: Default::default(),
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(err, "bad traffic query");
     }
 
     #[tokio::test]

@@ -1,13 +1,19 @@
 // Reading history from the service, and saving exports. Talks to Tauri, or
 // to made-up data in a plain browser.
 import { invoke } from "@tauri-apps/api/core";
-import { demoHistory } from "./demo";
-import type { HistoryQuery, HistoryReply } from "./types";
+import { demoHistory, demoTraffic } from "./demo";
+import type { HistoryQuery, HistoryReply, TrafficQuery, TrafficReply } from "./types";
 
 /** The service's answer to `query`; in a plain browser, made-up history. Rejects when the service cannot answer. */
 export async function fetchHistory(query: HistoryQuery, inTauri: boolean): Promise<HistoryReply> {
   if (!inTauri) return demoHistory(query);
   return invoke<HistoryReply>("history_query", { query });
+}
+
+/** The service's traffic analytics for `query`; in a plain browser, made-up data. Rejects when the service cannot answer. */
+export async function fetchTraffic(query: TrafficQuery, inTauri: boolean): Promise<TrafficReply> {
+  if (!inTauri) return demoTraffic(query);
+  return invoke<TrafficReply>("traffic_query", { query });
 }
 
 /**

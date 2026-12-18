@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -63,6 +63,12 @@ pub enum Request {
     History {
         query: HistoryQuery,
     },
+    /// Traffic analytics: buckets plus per-app, per-host and per-type usage
+    /// for a window, optionally filtered. One request, one
+    /// [`Response::Traffic`]; the connection stays usable afterwards.
+    Traffic {
+        query: TrafficQuery,
+    },
     SetLimit {
         rule: LimitRule,
     },
@@ -92,6 +98,9 @@ pub enum Response {
     },
     History {
         reply: HistoryReply,
+    },
+    Traffic {
+        reply: TrafficReply,
     },
     Ok,
     Error {
@@ -160,6 +169,94 @@ pub struct HistoryReply {
     pub buckets: Vec<HistoryBucket>,
     /// Busiest first.
     pub apps: Vec<HistoryApp>,
+}
+
+/// Narrow a traffic query. Empty lists mean no filter; entries within a list
+/// are alternatives and the lists combine with AND. Each usage list in the
+/// reply leaves out its own dimension's filter, so more rows can be added.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TrafficFilter {
+    /// App ids (executable paths).
+    #[serde(default)]
+    pub apps: Vec<String>,
+    /// Host names as the reply lists them.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    /// Traffic type labels as the reply lists them.
+    #[serde(default)]
+    pub kinds: Vec<String>,
+    #[serde(default)]
+    pub scope: Option<Scope>,
+}
+
+/// What traffic to read. The daemon validates it and answers with an error,
+/// never a huge reply, for a query it will not run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficQuery {
+    /// Unix seconds.
+    pub start: i64,
+    /// Unix seconds.
+    pub end: i64,
+    /// Wanted bucket length in seconds: a multiple of 60. The daemon raises
+    /// it to the resolution of the data that holds the window (an hour, a
+    /// day) and says so in [`TrafficReply::bucket_secs`].
+    pub bucket_secs: i64,
+    /// The client's local time minus UTC, in seconds. Day buckets follow it.
+    pub utc_offset_secs: i64,
+    #[serde(default)]
+    pub filter: TrafficFilter,
+}
+
+/// Bytes in each direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ByteTotals {
+    pub up: i64,
+    pub down: i64,
+}
+
+/// WAN and LAN split of a window. `unclassified` is bytes no flow
+/// accounted for, so no address to judge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ScopeTotals {
+    pub internet: ByteTotals,
+    pub local: ByteTotals,
+    pub unclassified: ByteTotals,
+}
+
+/// Bytes moved to one remote host over the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficHost {
+    /// DNS name if one was seen, else the IP. "(not attributed)" and
+    /// "Other hosts" are not real hosts.
+    pub host: String,
+    /// The app that moved the most bytes to it (empty when unknown).
+    pub top_app: String,
+    pub top_app_name: String,
+    pub up: i64,
+    pub down: i64,
+}
+
+/// Bytes moved over one kind of traffic ("HTTPS", "DNS", "Other", ...).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficKind {
+    pub kind: String,
+    pub up: i64,
+    pub down: i64,
+}
+
+/// The answer to [`Request::Traffic`]. Every bucket from `start` on is
+/// present, empty ones as zeros. Without filters the buckets, each list and
+/// the scope totals add up to the same number.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TrafficReply {
+    /// The bucket length used, at least what was asked.
+    pub bucket_secs: i64,
+    pub buckets: Vec<HistoryBucket>,
+    /// Busiest first.
+    pub apps: Vec<HistoryApp>,
+    pub hosts: Vec<TrafficHost>,
+    pub kinds: Vec<TrafficKind>,
+    pub scopes: ScopeTotals,
 }
 
 /// Open connections now. Listeners are listed on the connection stream but
@@ -393,7 +490,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":4,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":5,"daemon_version":"1.2.3"}"#
         );
     }
 
@@ -488,6 +585,123 @@ mod tests {
         let got: Response = read_frame(&mut b).await.unwrap();
 
         assert_eq!(got, sent);
+    }
+
+    #[test]
+    fn traffic_json() {
+        let request = Request::Traffic {
+            query: TrafficQuery {
+                start: 100,
+                end: 200,
+                bucket_secs: 60,
+                utc_offset_secs: 0,
+                filter: TrafficFilter {
+                    hosts: vec!["cdn.example.com".into()],
+                    scope: Some(Scope::Local),
+                    ..TrafficFilter::default()
+                },
+            },
+        };
+        assert_eq!(
+            serde_json::to_string(&request).unwrap(),
+            r#"{"type":"traffic","query":{"start":100,"end":200,"bucket_secs":60,"utc_offset_secs":0,"filter":{"apps":[],"hosts":["cdn.example.com"],"kinds":[],"scope":"local"}}}"#
+        );
+        // The filter may be left out entirely.
+        let parsed: Request = serde_json::from_str(
+            r#"{"type":"traffic","query":{"start":1,"end":2,"bucket_secs":60,"utc_offset_secs":0}}"#,
+        )
+        .unwrap();
+        let Request::Traffic { query } = parsed else {
+            panic!("expected a traffic request");
+        };
+        assert_eq!(query.filter, TrafficFilter::default());
+    }
+
+    #[tokio::test]
+    async fn traffic_reply_round_trips_through_a_frame() {
+        let sent = Response::Traffic {
+            reply: TrafficReply {
+                bucket_secs: 3_600,
+                buckets: vec![HistoryBucket {
+                    start: 100,
+                    up: 1,
+                    down: 2,
+                }],
+                apps: vec![HistoryApp {
+                    app: "a.exe".into(),
+                    name: "A".into(),
+                    up: 1,
+                    down: 2,
+                }],
+                hosts: vec![TrafficHost {
+                    host: "cdn.example.com".into(),
+                    top_app: "a.exe".into(),
+                    top_app_name: "A".into(),
+                    up: 1,
+                    down: 2,
+                }],
+                kinds: vec![TrafficKind {
+                    kind: "HTTPS".into(),
+                    up: 1,
+                    down: 2,
+                }],
+                scopes: ScopeTotals {
+                    internet: ByteTotals { up: 1, down: 2 },
+                    ..ScopeTotals::default()
+                },
+            },
+        };
+        let (mut a, mut b) = tokio::io::duplex(2048);
+
+        write_frame(&mut a, &sent).await.unwrap();
+        let got: Response = read_frame(&mut b).await.unwrap();
+
+        assert_eq!(got, sent);
+    }
+
+    #[test]
+    fn a_worst_case_traffic_reply_fits_a_frame() {
+        // 2,000 buckets, 501 apps and 501 hosts with long names, and the
+        // kinds: far below MAX_FRAME.
+        let long = "x".repeat(1_024);
+        let reply = TrafficReply {
+            bucket_secs: 60,
+            buckets: vec![
+                HistoryBucket {
+                    start: i64::MAX,
+                    up: i64::MAX,
+                    down: i64::MAX
+                };
+                2_000
+            ],
+            apps: (0..501)
+                .map(|_| HistoryApp {
+                    app: long.clone(),
+                    name: long.clone(),
+                    up: i64::MAX,
+                    down: i64::MAX,
+                })
+                .collect(),
+            hosts: (0..501)
+                .map(|_| TrafficHost {
+                    host: long.clone(),
+                    top_app: long.clone(),
+                    top_app_name: long.clone(),
+                    up: i64::MAX,
+                    down: i64::MAX,
+                })
+                .collect(),
+            kinds: (0..64)
+                .map(|_| TrafficKind {
+                    kind: long.clone(),
+                    up: i64::MAX,
+                    down: i64::MAX,
+                })
+                .collect(),
+            scopes: ScopeTotals::default(),
+        };
+        let encoded = serde_json::to_vec(&Response::Traffic { reply }).unwrap();
+        assert!(encoded.len() <= MAX_FRAME, "{} bytes", encoded.len());
     }
 
     #[test]
