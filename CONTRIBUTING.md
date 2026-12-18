@@ -23,7 +23,10 @@ Thanks for helping. Sluice is licensed under GPL-3.0; by contributing you agree 
    cargo build
    cargo test
    pnpm app:dev          # run the GUI
+   pnpm dev:live         # build and start sluiced elevated (one UAC prompt), then run the GUI
    ```
+
+`pnpm dev:live` (or double-clicking `scripts\dev.cmd`) is the quick way to see live data: the service needs administrator rights, the GUI does not. The GUI runs as you; the service stops when the GUI closes. Its logs are in `target\dev\`.
 
 Linux backends are stubs for now; Linux contributors can work on `sluice-core`, `sluice-store`, `sluice-ipc` and the CLI.
 
