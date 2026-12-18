@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sluice_ipc::client::{
-    client_version, subscribe, subscribe_connections, ClientError, ConnectionStream,
+    client_version, query_history, subscribe, subscribe_connections, ClientError, ConnectionStream,
 };
-use sluice_ipc::ConnectionsFrame;
+use sluice_ipc::{ConnectionsFrame, HistoryQuery, HistoryReply};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::AsyncRead;
@@ -221,6 +221,19 @@ pub fn connections_start(app: AppHandle, task: State<'_, ConnectionsTask>) {
 #[tauri::command]
 pub fn connections_stop(task: State<'_, ConnectionsTask>) {
     task.stop();
+}
+
+/// How long one history query may take. Reading a month from disk is fast;
+/// this only catches a hung service.
+const HISTORY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Ask the service for usage history. The error is text for the screen to
+/// show; the screen decides how.
+#[tauri::command]
+pub async fn history_query(query: HistoryQuery) -> Result<HistoryReply, String> {
+    within(HISTORY_TIMEOUT, query_history(&query))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

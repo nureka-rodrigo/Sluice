@@ -3,12 +3,24 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import ActivityChart from "../ActivityChart";
 import { filterApps } from "../filter";
 import { formatBytes, formatRate } from "../format";
+import { bucketSecs, monthQuery, monthStartLabel, rangeLabel, rangeQuery, replySeries, totals, type RangeId } from "../historyData";
 import { CloseIcon, ConnectionsIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
 import { avatarLetter, connectionsCard, peakLine, topApps } from "../live";
-import type { Series } from "../store";
+import RangeButtons from "../RangeButtons";
+import { EMPTY_SERIES, type Series } from "../store";
 import type { AppStat, Snapshot } from "../types";
+import { createHistory } from "../useHistory";
 
 const TOP_N = 5;
+
+type ChartRange = "live" | Extract<RangeId, "1h" | "24h" | "7d">;
+
+const CHART_RANGES: { id: ChartRange; label: string }[] = [
+  { id: "live", label: "Live" },
+  { id: "1h", label: rangeLabel("1h") },
+  { id: "24h", label: rangeLabel("24h") },
+  { id: "7d", label: rangeLabel("7d") },
+];
 
 const CONNECTIONS_HINT =
   "Open TCP connections and UDP flows with traffic in the last 30 seconds. Listening sockets are not counted.";
@@ -18,6 +30,8 @@ interface Props {
   series: Series;
   query: string;
   connected: boolean;
+  /** False in a plain browser, where history is made up too. */
+  inTauri: boolean;
   /** App id -> PNG data URL, or null when the executable has no usable icon. */
   icons: Map<string, string | null>;
   onSeeAll: () => void;
@@ -65,6 +79,15 @@ function Legend() {
   );
 }
 
+/** The chart, or a line saying why there is nothing to draw. */
+function ChartOrNote(props: { chart: { series: Series; window?: [number, number]; note: string | null } }) {
+  return (
+    <Show when={props.chart.note === null} fallback={<p class="panel__empty chart-note">{props.chart.note}</p>}>
+      <ActivityChart series={props.chart.series} window={props.chart.window} />
+    </Show>
+  );
+}
+
 export default function Live(props: Props) {
   const total = (pick: (a: AppStat) => number) => props.snap.apps.reduce((n, a) => n + pick(a), 0);
   const down = () => split(formatRate(total((a) => a.rate.down_bps)));
@@ -72,6 +95,31 @@ export default function Live(props: Props) {
   const conn = () => connectionsCard(props.snap.connections, props.connected);
   const session = () => props.snap.session_total;
   const data = () => split(formatBytes(session().down + session().up));
+
+  // The 1 h, 24 h and 7 d ranges read history; Live follows the snapshots.
+  const [range, setRange] = createSignal<ChartRange>("live");
+  const past = createHistory(() => {
+    const id = range();
+    return id === "live" ? null : { key: id, build: (now) => rangeQuery(id, now) };
+  }, props.inTauri);
+  const chart = createMemo((): { series: Series; window?: [number, number]; note: string | null } => {
+    const id = range();
+    if (id === "live") return { series: props.series, note: null };
+    const reply = past.data();
+    if (!reply || reply.buckets.length === 0) {
+      return { series: EMPTY_SERIES, note: past.failed() ? "History is not available." : "Reading history…" };
+    }
+    const bucket = bucketSecs(id);
+    const series = replySeries(reply, bucket);
+    return { series, window: [series.t[0], series.t[series.t.length - 1] + bucket], note: null };
+  });
+
+  // Used this month: local days from the 1st to today.
+  const month = createHistory(() => ({ key: "month", build: monthQuery }), props.inTauri);
+  const monthTotal = createMemo(() => {
+    const reply = month.data();
+    return reply ? totals(reply) : null;
+  });
   const top = createMemo(() => topApps(filterApps(props.snap.apps, props.query), TOP_N));
   // Blank rows that keep the Top apps card TOP_N rows tall.
   const blanks = createMemo(() => Array.from({ length: TOP_N - top().length }));
@@ -128,14 +176,30 @@ export default function Live(props: Props) {
             note={conn().note}
           />
         </button>
-        <Stat
-          icon={<DataIcon size={24} />}
-          tone="primary"
-          label="Since sluiced started"
-          value={data()[0]}
-          unit={data()[1]}
-          note={`↓ ${formatBytes(session().down)} · ↑ ${formatBytes(session().up)}`}
-        />
+        <Show
+          when={monthTotal()}
+          fallback={
+            <Stat
+              icon={<DataIcon size={24} />}
+              tone="primary"
+              label="Since sluiced started"
+              value={data()[0]}
+              unit={data()[1]}
+              note={`↓ ${formatBytes(session().down)} · ↑ ${formatBytes(session().up)}`}
+            />
+          }
+        >
+          {(m) => (
+            <Stat
+              icon={<DataIcon size={24} />}
+              tone="primary"
+              label="Used this month"
+              value={split(formatBytes(m().down + m().up))[0]}
+              unit={split(formatBytes(m().down + m().up))[1]}
+              note={`↓ ${formatBytes(m().down)} · ↑ ${formatBytes(m().up)} · since ${monthStartLabel(new Date())}`}
+            />
+          )}
+        </Show>
       </section>
 
       <section class="live-row">
@@ -143,6 +207,7 @@ export default function Live(props: Props) {
           <div class="panel__head">
             <h2 class="panel__title">Network activity</h2>
             <Legend />
+            <RangeButtons ranges={CHART_RANGES} value={range()} onChange={setRange} label="Time range" />
             <button
               type="button"
               class="icon-btn icon-btn--small"
@@ -154,7 +219,7 @@ export default function Live(props: Props) {
               <ExpandIcon size={20} />
             </button>
           </div>
-          <ActivityChart series={props.series} />
+          <ChartOrNote chart={chart()} />
         </div>
 
         <div class="card panel">
@@ -233,7 +298,7 @@ export default function Live(props: Props) {
             </button>
           </div>
           <Show when={open()}>
-            <ActivityChart series={props.series} />
+            <ChartOrNote chart={chart()} />
           </Show>
         </div>
       </dialog>

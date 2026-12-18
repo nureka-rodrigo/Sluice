@@ -1,7 +1,7 @@
 import type { JSX } from "solid-js";
 import { Show } from "solid-js";
 import { collapsed, setCollapsed } from "./drawerStore";
-import { AppsIcon, ConnectionsIcon, HeartIcon, LiveIcon, LogoIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./icons";
+import { AppsIcon, ConnectionsIcon, HeartIcon, HistoryIcon, LiveIcon, LogoIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./icons";
 import type { View } from "./store";
 import { flipTheme, theme } from "./themeStore";
 
@@ -11,15 +11,17 @@ const NAV: { view: View; label: string; Icon: typeof LiveIcon }[] = [
   { view: "live", label: "Live", Icon: LiveIcon },
   { view: "apps", label: "Apps", Icon: AppsIcon },
   { view: "connections", label: "Connections", Icon: ConnectionsIcon },
+  { view: "history", label: "History", Icon: HistoryIcon },
 ];
 
-const TITLES: Record<View, string> = { live: "Dashboard", apps: "Apps", connections: "Connections" };
+const TITLES: Record<View, string> = { live: "Dashboard", apps: "Apps", connections: "Connections", history: "History" };
 
 /** What the top-bar search looks through on each screen. */
 const SEARCH: Record<View, string> = {
   live: "Search apps",
   apps: "Search apps",
   connections: "Search apps, hosts or IPs",
+  history: "Search apps",
 };
 
 interface Props {

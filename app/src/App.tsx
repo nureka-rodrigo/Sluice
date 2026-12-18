@@ -9,6 +9,7 @@ import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, type State, type View } from
 import type { DaemonStatus, Snapshot } from "./types";
 import Apps from "./views/Apps";
 import Connections from "./views/Connections";
+import History from "./views/History";
 import Live from "./views/Live";
 
 const PNG_DATA_URL = "data:image/png;base64,";
@@ -121,6 +122,7 @@ export default function App() {
             series={state().series}
             query={query()}
             connected={connected()}
+            inTauri={inTauri}
             icons={icons()}
             onSeeAll={() => setView("apps")}
             onOpenConnections={() => setView("connections")}
@@ -143,6 +145,15 @@ export default function App() {
             inTauri={inTauri}
             icons={icons()}
             onRows={(rows) => inTauri && requestIcons(rows)}
+          />
+        </Match>
+        <Match when={view() === "history"}>
+          <History
+            query={query()}
+            connected={!inTauri || connected()}
+            inTauri={inTauri}
+            icons={icons()}
+            onApps={(apps) => inTauri && requestIcons(apps)}
           />
         </Match>
       </Switch>

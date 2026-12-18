@@ -1,4 +1,4 @@
-import type { ConnState, Connection, ConnectionsFrame, Peak, Snapshot } from "./types";
+import type { ConnState, Connection, ConnectionsFrame, HistoryQuery, HistoryReply, Peak, Snapshot } from "./types";
 
 // Placeholder data until the GUI talks to sluiced over IPC.
 const APPS = [
@@ -126,4 +126,44 @@ export function demoConnections(now = Date.now()): ConnectionsFrame {
 function demoCounts(now: number) {
   const open = demoConnections(now).rows.filter((c) => c.state !== "listening" && c.state !== "closed");
   return { total: open.length, apps: new Set(open.map((c) => c.app)).size };
+}
+
+/**
+ * Bytes an app moved in the bucket starting at `start`: quiet at night, busy
+ * in the evening, with a ripple that never repeats exactly. Nothing is random,
+ * so a refresh does not make the chart jump.
+ */
+function demoBytes(app: (typeof APPS)[number], i: number, start: number, bucket: number, offset: number) {
+  const hour = ((start + offset) / 3600) % 24;
+  const rhythm = 0.25 + 0.75 * Math.max(0, Math.sin(((hour - 6) / 24) * Math.PI * 2 - 0.5)) ** 2;
+  const ripple = 0.7 + 0.3 * Math.sin(start / 977);
+  const k = Math.max(0.05, Math.sin(start / 3600 + i) ** 2) * rhythm * ripple;
+  const bytes = ((app.down + app.up) / 20) * k * bucket;
+  return { down: Math.round(bytes * 0.9), up: Math.round(bytes * 0.1) };
+}
+
+/** Made-up history for a plain browser, shaped like the service's answer. */
+export function demoHistory(q: HistoryQuery): HistoryReply {
+  const bucket = q.bucket_secs;
+  const first = Math.floor(q.start / bucket) * bucket;
+  const count = Math.max(1, Math.ceil((q.end - first) / bucket));
+  const buckets = [];
+  const apps = APPS.map((a) => ({ app: a.app, name: a.name, up: 0, down: 0 }));
+  for (let n = 0; n < count; n++) {
+    const start = first + n * bucket;
+    let up = 0;
+    let down = 0;
+    APPS.forEach((a, i) => {
+      const b = demoBytes(a, i, start, bucket, q.utc_offset_secs);
+      apps[i].up += b.up;
+      apps[i].down += b.down;
+      if (q.app === null || q.app === a.app) {
+        up += b.up;
+        down += b.down;
+      }
+    });
+    buckets.push({ start, up, down });
+  }
+  apps.sort((x, y) => y.up + y.down - (x.up + x.down));
+  return { buckets, apps };
 }
