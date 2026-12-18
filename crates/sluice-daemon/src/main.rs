@@ -10,7 +10,6 @@ mod cli;
 mod connections;
 mod datadir;
 mod history;
-#[allow(dead_code)] // used by `install` in Task 6
 mod installpath;
 #[allow(dead_code)] // used by the service mode in Task 7
 mod logfile;
@@ -18,6 +17,8 @@ mod peak;
 mod recent;
 mod selfstats;
 mod server;
+#[cfg(windows)]
+mod service;
 #[cfg(test)]
 mod testutil;
 mod traffic;
@@ -45,11 +46,12 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 fn main() -> ExitCode {
     match cli::parse(std::env::args().skip(1)) {
         Ok(cli::Command::Console) => {}
-        Ok(_) => {
-            // Replaced by the service commands in the next steps.
-            eprintln!("sluiced: that command is not built yet");
+        Ok(cli::Command::Service) => {
+            // Replaced by the service entry point in Task 7.
+            eprintln!("sluiced: service mode is not built yet");
             return ExitCode::from(cli::EXIT_FAILED);
         }
+        Ok(command) => return manage(command),
         Err(e) => {
             eprintln!("sluiced: {e}");
             return ExitCode::from(cli::EXIT_USAGE);
@@ -83,6 +85,18 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Run a service management command (`install`, `start`, ...).
+#[cfg(windows)]
+fn manage(command: cli::Command) -> ExitCode {
+    ExitCode::from(service::run(command))
+}
+
+#[cfg(not(windows))]
+fn manage(_command: cli::Command) -> ExitCode {
+    eprintln!("sluiced: service commands work on Windows only");
+    ExitCode::from(cli::EXIT_FAILED)
 }
 
 /// Run until `shutdown` resolves. `on_ready` runs once, after the endpoint is

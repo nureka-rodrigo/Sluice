@@ -63,7 +63,6 @@ pub fn secure(dir: &Path) -> io::Result<()> {
 }
 
 /// Delete `dir` and everything in it. Fine if it is already gone.
-#[allow(dead_code)] // used by `uninstall --purge-data` in Task 6
 pub fn purge(dir: &Path) -> io::Result<()> {
     match std::fs::remove_dir_all(dir) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),

@@ -4,14 +4,12 @@
 use std::fmt;
 
 /// The command finished.
-#[allow(dead_code)] // used by the service commands (Task 6)
 pub const EXIT_OK: u8 = 0;
 /// The command failed; the reason is on stderr.
 pub const EXIT_FAILED: u8 = 1;
 /// The arguments were not understood.
 pub const EXIT_USAGE: u8 = 2;
 /// The command needs administrator rights.
-#[allow(dead_code)] // used by the service commands (Task 6)
 pub const EXIT_NEEDS_ADMIN: u8 = 3;
 
 /// What this run of `sluiced` was asked to do.
