@@ -241,6 +241,21 @@ test("apps_and_connections_share_a_row_height", () => {
   );
 });
 
+test("connections_groups_fold", () => {
+  const view = read("./views/Connections.tsx");
+  assert.ok(/class="conn__group" onClick=/.test(view), "the group header row toggles on click");
+  assert.ok(/class="conn__toggle"[\s\S]*?aria-expanded=/.test(view), "the keyboard handle reports expanded or not");
+  assert.ok(/visibleRows\(g, collapsed\(\)\)/.test(view), "collapsed apps drop their rows from the table");
+  assert.ok(/Expand all/.test(view) && /Collapse all/.test(view), "a control folds or opens every app");
+  assert.ok(/createSignal\(false\)/.test(view.slice(view.indexOf("grouped, setGrouped"))), "grouping stays off until the user turns it on");
+  assert.ok(decls(styles, ".conn__group").some((r) => r.get("cursor") === "pointer"), "the header looks clickable");
+  assert.ok(
+    decls(styles, '.conn__toggle[aria-expanded="false"] .conn__chev').some((r) => /rotate/.test(r.get("transform") ?? "")),
+    "the chevron turns when folded",
+  );
+  assert.ok(decls(styles, ".conn__toggle:focus-visible").length > 0, "the toggle shows a focus ring");
+});
+
 test("number_columns_have_fixed_widths", () => {
   for (const [table, view] of [[".top-apps", "./views/Live.tsx"], [".apps", "./views/Apps.tsx"]] as const) {
     assert.ok(
@@ -380,7 +395,7 @@ test("connections_empty_row_keeps_the_column_count", () => {
   // Every row type: spans plus cells equal the eight header columns (the hideable ones included).
   const header = (view.match(/\{ key: "\w+", label:/g) ?? []).length;
   assert.equal(header, 8, "eight header columns");
-  const group = view.match(/<tr class="conn__group">([\s\S]*?)<\/tr>/)?.[1] ?? "";
+  const group = view.match(/<tr class="conn__group"[^>]*>([\s\S]*?)<\/tr>/)?.[1] ?? "";
   const width = (html: string) =>
     [...html.matchAll(/<td\b([^>]*)>/g)].reduce((n, m) => n + Number(/colSpan=\{(\d+)\}/.exec(m[1])?.[1] ?? 1), 0);
   assert.equal(width(empty), 8, "the empty row covers eight columns");

@@ -9,6 +9,8 @@ import {
   keyConnections,
   sortConnections,
   stateLabel,
+  toggleApp,
+  visibleRows,
 } from "./connections.ts";
 import { demoConnections } from "./demo.ts";
 import type { ConnState, Connection } from "./types.ts";
@@ -164,6 +166,24 @@ test("group_sums_counts_and_rates", () => {
   );
   assert.deepEqual(groups[0].rows, [rows[0], rows[2], rows[3]], "rows keep their order inside a group");
   assert.deepEqual(groupByApp([]), []);
+});
+
+test("collapsing_an_app_hides_only_its_rows", () => {
+  const rows = [conn({ app: "a", name: "A" }), conn({ app: "a", name: "A", pid: 11 }), conn({ app: "b", name: "B" })];
+  const [a, b] = groupByApp(rows);
+  assert.deepEqual(visibleRows(a, new Set()), a.rows, "open: every row shows");
+  assert.deepEqual(visibleRows(a, new Set(["a"])), [], "collapsed: none show");
+  assert.deepEqual(visibleRows(b, new Set(["a"])), b.rows, "another app's collapse does not touch this one");
+  assert.equal(a.count, 2, "the header still counts the hidden rows");
+});
+
+test("toggle_app_flips_membership_without_mutating", () => {
+  const empty: ReadonlySet<string> = new Set();
+  const one = toggleApp(empty, "a");
+  assert.deepEqual([...one], ["a"]);
+  assert.equal(empty.size, 0, "the input set is left alone");
+  assert.deepEqual([...toggleApp(one, "a")], []);
+  assert.deepEqual([...toggleApp(one, "b")].sort(), ["a", "b"]);
 });
 
 test("format_age_vectors", () => {

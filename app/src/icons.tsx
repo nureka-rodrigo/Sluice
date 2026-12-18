@@ -105,6 +105,9 @@ export const ExpandIcon = icon(() => <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21
 /** A tick: a filter chip that is on. */
 export const CheckIcon = icon(() => <path d="M5 12.5l4.5 4.5L19 7.5" />);
 
+/** A chevron pointing down: an open group. Turn it to point right for a closed one. */
+export const ChevronIcon = icon(() => <path d="M6 9l6 6 6-6" />);
+
 export const CloseIcon = icon(() => <path d="M6 6l12 12M18 6L6 18" />);
 
 /** Three lines: collapse or expand the sidebar. */

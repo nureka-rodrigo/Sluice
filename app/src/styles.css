@@ -629,6 +629,34 @@ col.col-num {
   font-weight: 400;
 }
 
+/* A group header folds and unfolds its connections. The click lands anywhere on the row;
+   the button is what the keyboard and screen readers reach. */
+.conn__group { cursor: pointer; }
+.conn__group:hover td {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) var(--md-sys-state-hover-state-layer-opacity), var(--md-sys-color-surface-container-high));
+}
+.conn__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.conn__toggle:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+  border-radius: var(--md-sys-shape-corner-extra-small);
+}
+.conn__chev { flex: none; }
+.conn__toggle[aria-expanded="false"] .conn__chev { transform: rotate(-90deg); }
+
 .conn tr.empty td {
   height: auto;
   padding: 32px 16px;

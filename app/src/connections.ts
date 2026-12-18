@@ -131,6 +131,18 @@ export function groupByApp(rows: Connection[]): AppGroup[] {
   return [...groups.values()];
 }
 
+/** A copy of `set` with `app` added when it is absent and removed when it is there. */
+export function toggleApp(set: ReadonlySet<string>, app: string): Set<string> {
+  const next = new Set(set);
+  if (!next.delete(app)) next.add(app);
+  return next;
+}
+
+/** The rows that show under a group: none while its app is collapsed. */
+export function visibleRows(group: AppGroup, collapsed: ReadonlySet<string>): Connection[] {
+  return collapsed.has(group.app) ? [] : group.rows;
+}
+
 /** "12s", "3m", "1h 4m", "2d 3h". */
 export function formatAge(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));

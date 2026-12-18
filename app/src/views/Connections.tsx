@@ -10,13 +10,15 @@ import {
   shownPort,
   sortConnections,
   stateLabel,
+  toggleApp,
+  visibleRows,
   type AppGroup,
   type SortKey,
 } from "../connections";
 import { connectionStream } from "../connectionsStream";
 import { demoConnections } from "../demo";
 import { formatRate } from "../format";
-import { CheckIcon } from "../icons";
+import { CheckIcon, ChevronIcon } from "../icons";
 import { avatarLetter } from "../live";
 import type { Connection, ConnectionsFrame } from "../types";
 
@@ -73,6 +75,8 @@ export default function Connections(props: Props) {
   const [internet, setInternet] = createSignal(true);
   const [local, setLocal] = createSignal(true);
   const [grouped, setGrouped] = createSignal(false);
+  // Apps whose connections are folded away under their header.
+  const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set());
 
   const accept = (f: ConnectionsFrame) => {
     if (!Array.isArray(f?.rows)) return;
@@ -123,9 +127,16 @@ export default function Connections(props: Props) {
     const ids = new Map(keyed.map((k) => [k.row, k.id]));
     return groupByApp(sorted()).flatMap<Entry>((g) => [
       { id: `g|${g.app}`, kind: "group", group: g },
-      ...g.rows.map((row): Entry => ({ id: ids.get(row)!, kind: "row", row })),
+      ...visibleRows(g, collapsed()).map((row): Entry => ({ id: ids.get(row)!, kind: "row", row })),
     ]);
   });
+  // "Collapse all" until every app showing is already folded, then "Expand all".
+  const everyAppCollapsed = createMemo(() => {
+    const apps = groupByApp(sorted()).map((g) => g.app);
+    return apps.length > 0 && apps.every((a) => collapsed().has(a));
+  });
+  const toggleAll = () =>
+    setCollapsed(everyAppCollapsed() ? new Set<string>() : new Set<string>(groupByApp(sorted()).map((g) => g.app)));
   const byId = createMemo(() => new Map(entries().map((e) => [e.id, e])));
   const ids = createMemo(() => entries().map((e) => e.id));
 
@@ -171,12 +182,24 @@ export default function Connections(props: Props) {
   };
 
   const GroupCells = (p: { group: AppGroup }) => (
-    <tr class="conn__group">
+    // The whole header toggles; the button in it is the keyboard and screen-reader handle,
+    // and its click bubbles up here, so one press flips the group once.
+    <tr class="conn__group" onClick={() => setCollapsed(toggleApp(collapsed(), p.group.app))}>
       <td class="conn__app">
-        <div class="conn__who">
-          <Avatar app={p.group.app} name={p.group.name} />
-          <span class="conn__name" title={p.group.app}>{p.group.name}</span>
-        </div>
+        <button
+          type="button"
+          class="conn__toggle"
+          aria-expanded={!collapsed().has(p.group.app)}
+          aria-label={`${collapsed().has(p.group.app) ? "Expand" : "Collapse"} ${p.group.name}, ${p.group.count} ${
+            p.group.count === 1 ? "connection" : "connections"
+          }`}
+        >
+          <ChevronIcon size={18} class="conn__chev" />
+          <span class="conn__who">
+            <Avatar app={p.group.app} name={p.group.name} />
+            <span class="conn__name" title={p.group.app}>{p.group.name}</span>
+          </span>
+        </button>
       </td>
       <td colSpan={2} class="conn__count">
         {p.group.count} {p.group.count === 1 ? "connection" : "connections"}
@@ -265,6 +288,11 @@ export default function Connections(props: Props) {
           <span class="switch__track"><span class="switch__thumb" /></span>
           Group by app
         </button>
+        <Show when={grouped()}>
+          <button type="button" class="filter-chip conn__all" onClick={toggleAll}>
+            {everyAppCollapsed() ? "Expand all" : "Collapse all"}
+          </button>
+        </Show>
       </div>
 
       <section class="card">
