@@ -19,7 +19,7 @@ Created with `gh api` (see "Recreate the rulesets" below).
 
 **`release tags` ruleset** (tags `v*`): no deletion, no update, no force push. Only release-please creates them.
 
-Repository settings: squash merge only, squash commit title = PR title, delete branches after merge, Discussions on, private vulnerability reporting on.
+Repository settings: squash merge only, squash commit title = PR title, squash commit message = PR description (one short paragraph, see CONTRIBUTING), delete branches after merge, Discussions on, private vulnerability reporting on.
 
 ### Recreate the rulesets
 
