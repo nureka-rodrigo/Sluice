@@ -6,6 +6,7 @@
   "scripts": {
     "prepare": "husky",
     "app:dev": "pnpm --filter sluice-app tauri dev",
+    "dev:live": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
     "app:build": "pnpm --filter sluice-app build"
   },
   "devDependencies": {

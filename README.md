@@ -52,7 +52,8 @@ cd Sluice
 pnpm install    # front-end packages and git hooks
 cargo build     # daemon, CLI, libraries
 cargo test
-pnpm app:dev    # GUI
+pnpm app:dev    # GUI only (no live data without the service)
+pnpm dev:live   # service + GUI in one step, one admin prompt
 ```
 
 ## Layout
