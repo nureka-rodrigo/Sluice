@@ -225,6 +225,20 @@ test("chart_lines_are_thin", () => {
   assert.ok(!/stroke: (down|up), width: \d/.test(chart), "no series sets its own width");
 });
 
+test("scrollbars_are_slim_and_themed", () => {
+  const bar = decls(styles, "::-webkit-scrollbar")[0];
+  assert.ok(bar, "the scrollbar is styled");
+  for (const side of ["width", "height"]) {
+    const px = Number(/^(\d+)px$/.exec(bar.get(side) ?? "")?.[1]);
+    assert.ok(px > 0 && px <= 10, `the ${side} is at most 10px (the Windows default is 17px)`);
+  }
+  const thumb = decls(styles, "::-webkit-scrollbar-thumb")[0];
+  assert.ok(thumb, "the thumb is styled");
+  assert.ok(/var\(--md-sys-color-/.test(thumb.get("background-color") ?? ""), "the thumb takes its colour from a theme token");
+  assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(/i.test(thumb.get("background-color") ?? ""), "no hard-coded colour");
+  assert.ok(decls(styles, "::-webkit-scrollbar-track").some((r) => r.get("background") === "transparent"), "the track is clear");
+});
+
 test("top_apps_keeps_its_height", () => {
   const live = read("./views/Live.tsx");
   assert.ok(/top-apps__pad/.test(live), "Top apps pads to a fixed number of rows");
@@ -255,6 +269,17 @@ test("connections_groups_fold", () => {
   assert.ok(/class="conn__toggle"[\s\S]*?aria-expanded=/.test(view), "the keyboard handle reports expanded or not");
   assert.ok(/visibleRows\(g, collapsed\(\)\)/.test(view), "collapsed apps drop their rows from the table");
   assert.ok(/Expand all/.test(view) && /Collapse all/.test(view), "a control folds or opens every app");
+  const end = view.slice(view.indexOf('class="conn-controls__end"'));
+  assert.ok(
+    end.indexOf("conn__all") > 0 && end.indexOf("conn__all") < end.indexOf('class="switch"'),
+    "Collapse all sits before the switch, so the switch does not move when it appears",
+  );
+  assert.ok(!/<Show when=\{grouped\(\)\}>\s*<button[^>]*conn__all/.test(view), "the chip is not added or removed with grouping");
+  assert.ok(
+    decls(styles, ".conn__all--off").some((r) => r.get("visibility") === "hidden"),
+    "off hides it but keeps its room",
+  );
+  assert.ok(decls(styles, ".conn-controls__end").some((r) => r.get("margin-left") === "auto"), "the pair hugs the right edge");
   assert.ok(/createSignal\(false\)/.test(view.slice(view.indexOf("grouped, setGrouped"))), "grouping stays off until the user turns it on");
   assert.ok(decls(styles, ".conn__group").some((r) => r.get("cursor") === "pointer"), "the header looks clickable");
   assert.ok(

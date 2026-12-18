@@ -278,21 +278,28 @@ export default function Connections(props: Props) {
           <Chip label="Internet" on={internet()} onToggle={() => setInternet(!internet())} />
           <Chip label="Local network" on={local()} onToggle={() => setLocal(!local())} />
         </div>
-        <button
-          type="button"
-          class="switch"
-          role="switch"
-          aria-checked={grouped()}
-          onClick={() => setGrouped(!grouped())}
-        >
-          <span class="switch__track"><span class="switch__thumb" /></span>
-          Group by app
-        </button>
-        <Show when={grouped()}>
-          <button type="button" class="filter-chip conn__all" onClick={toggleAll}>
+        {/* The switch is last, and Collapse all always takes its room (hidden, not removed),
+            so turning grouping on moves nothing at any window width. */}
+        <div class="conn-controls__end">
+          <button
+            type="button"
+            class="filter-chip conn__all"
+            classList={{ "conn__all--off": !grouped() }}
+            onClick={toggleAll}
+          >
             {everyAppCollapsed() ? "Expand all" : "Collapse all"}
           </button>
-        </Show>
+          <button
+            type="button"
+            class="switch"
+            role="switch"
+            aria-checked={grouped()}
+            onClick={() => setGrouped(!grouped())}
+          >
+            <span class="switch__track"><span class="switch__thumb" /></span>
+            Group by app
+          </button>
+        </div>
       </div>
 
       <section class="card">
