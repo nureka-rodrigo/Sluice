@@ -16,11 +16,12 @@ It aims to beat the incumbents on four things: **lighter**, **better looking**, 
 
 ## 2. Who it is for
 
-Gamers and home power users. Typical jobs:
+Standard PC users who use their PC regularly and want to see their real-time network usage, with extras on top: history, who each app talks to and, after v1, limits. They are not assumed to be gamers or network experts. Typical jobs:
 
-- "Something is eating my bandwidth while I play. What is it?"
-- "Stop Steam / Windows Update / OneDrive from hogging the line while I game or stream."
+- "Something is using my connection right now. Which app is it?"
 - "How much did each app use today and this month?", including people on data caps that reset at a fixed time.
+- "Which apps are talking to the internet, and to whom?"
+- After v1: "Stop Windows Update / OneDrive from hogging the line while I work, stream or video call."
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -44,7 +45,7 @@ Gamers and home power users. Typical jobs:
 
 ### Anti-goals (a failure even if it works)
 
-- Sluice raises ping or jitter in games.
+- Sluice adds latency or jitter to anyone's traffic, in games and video calls included.
 - A heavy background footprint (the main complaint about GlassWire).
 - A dated or cluttered UI.
 - Any hidden data collection.
@@ -419,7 +420,7 @@ Estimates assume part-time work.
 
 ## 15. Differentiators
 
-- Gamer-safe by design: no added latency for uncapped apps, anti-cheat-tested driver, Game mode (v1.x).
+- Safe for everyday use by design: no added latency for uncapped apps (calls and games included), anti-cheat-tested driver, Game mode (v1.x).
 - Light: tight footprint budget, the window fully closes.
 - Scriptable CLI with JSON output (`sluice info --json`, `sluice top --json`).
 - Fully local and open source: no telemetry, no account, clear permissions model.

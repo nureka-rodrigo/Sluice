@@ -6,7 +6,7 @@ Thanks for helping. Sluice is licensed under GPL-3.0; by contributing you agree 
 
 - **No telemetry, no network calls home.** Sluice is local-only.
 - **The daemon is privileged.** Validate every IPC message, never trust a client, keep least privilege.
-- **Never add latency to uncapped traffic.** Games must not pass through Sluice.
+- **Never add latency to uncapped traffic.** Uncapped apps, games and calls included, must not pass through Sluice.
 - **Stay light.** The daemon budget is under 30 MB RAM and under 1% CPU when idle.
 - **Security issues go through private reporting**, never public issues. See [SECURITY.md](SECURITY.md).
 

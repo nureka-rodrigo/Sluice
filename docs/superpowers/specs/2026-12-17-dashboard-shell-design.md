@@ -6,7 +6,7 @@ Visual target: [`docs/design/2026-12-17-dashboard-mockup.png`](../../design/2026
 
 ## Intent
 
-Turn the bare live table into the first version of the real Sluice app: the dashboard from the design, built only on data Sluice has today. It should look like the product a gamer would install, not a debug view.
+Turn the bare live table into the first version of the real Sluice app: the dashboard from the design, built only on data Sluice has today. It should look like the product a regular PC user would install, not a debug view.
 
 ## Goals
 
