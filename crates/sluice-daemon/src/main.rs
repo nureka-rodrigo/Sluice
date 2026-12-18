@@ -3,15 +3,24 @@
 //!
 //! Current state: captures per-process traffic, groups it into apps once a
 //! second, serves the snapshots over the IPC endpoint, and keeps a per-minute
-//! usage history on disk. Service registration and limits come later.
+//! usage history on disk. It runs in a console or as a Windows service
+//! (see `service.rs`). Limits come later.
 
 mod apps;
+mod cli;
 mod connections;
+mod datadir;
 mod history;
+mod installpath;
+mod logfile;
 mod peak;
 mod recent;
 mod selfstats;
 mod server;
+#[cfg(windows)]
+mod service;
+#[cfg(test)]
+mod testutil;
 mod traffic;
 
 use std::collections::HashMap;
@@ -35,20 +44,26 @@ use crate::selfstats::SelfStats;
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn main() -> ExitCode {
+    match cli::parse(std::env::args().skip(1)) {
+        Ok(cli::Command::Console) => {}
+        // Logging is set up inside, once the service manager is talking to
+        // us: a console run must not touch the data folder.
+        Ok(cli::Command::Service) => return service_mode(),
+        Ok(command) => return manage(command),
+        Err(e) => {
+            eprintln!("sluiced: {e}");
+            return ExitCode::from(cli::EXIT_USAGE);
+        }
+    }
+
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
+        .with_env_filter(env_filter())
         .init();
-    tracing::info!(
-        version = env!("CARGO_PKG_VERSION"),
-        protocol = sluice_ipc::PROTOCOL_VERSION,
-        "sluiced starting"
-    );
+    log_start();
 
     let result = match server::runtime() {
         Ok(runtime) => {
-            let result = runtime.block_on(serve());
+            let result = runtime.block_on(serve(shutdown_signal(), || {}));
             // Stray blocking work must not hold up exit.
             runtime.shutdown_timeout(SHUTDOWN_TIMEOUT);
             result
@@ -64,11 +79,56 @@ fn main() -> ExitCode {
     }
 }
 
-async fn serve() -> Result<()> {
+fn env_filter() -> EnvFilter {
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))
+}
+
+fn log_start() {
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        protocol = sluice_ipc::PROTOCOL_VERSION,
+        "sluiced starting"
+    );
+}
+
+/// Run under the service manager (the registered command line).
+#[cfg(windows)]
+fn service_mode() -> ExitCode {
+    ExitCode::from(service::run_as_service())
+}
+
+#[cfg(not(windows))]
+fn service_mode() -> ExitCode {
+    eprintln!("sluiced: service mode works on Windows only");
+    ExitCode::from(cli::EXIT_FAILED)
+}
+
+/// Run a service management command (`install`, `start`, ...).
+#[cfg(windows)]
+fn manage(command: cli::Command) -> ExitCode {
+    ExitCode::from(service::run(command))
+}
+
+#[cfg(not(windows))]
+fn manage(_command: cli::Command) -> ExitCode {
+    eprintln!("sluiced: service commands work on Windows only");
+    ExitCode::from(cli::EXIT_FAILED)
+}
+
+/// Run until `shutdown` resolves. `on_ready` runs once, after the endpoint is
+/// bound and capture is up, before the first tick: the service reports
+/// "running" from it. The console passes Ctrl+C as `shutdown`, the service
+/// passes the stop request, so both leave through the same path (the minute
+/// in progress is saved).
+async fn serve<S>(shutdown: S, on_ready: impl FnOnce()) -> Result<()>
+where
+    S: std::future::Future<Output = Result<()>>,
+{
     // Bind first: the endpoint admits one daemon, so a second instance stops
     // here instead of restarting the first one's capture session.
     let listener = Listener::bind().map_err(bind_error)?;
     let (mut capture, mut resolver, mut source) = platform()?;
+    on_ready();
 
     let (snapshots, rx) = watch::channel(Snapshot {
         unix_ms: unix_ms(),
@@ -110,7 +170,6 @@ async fn serve() -> Result<()> {
     // The last history write, so shutdown can wait for it.
     let mut writing: Option<tokio::task::JoinHandle<()>> = None;
 
-    let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
 
     loop {
