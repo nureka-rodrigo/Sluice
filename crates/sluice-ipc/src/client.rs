@@ -12,7 +12,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::transport::{self, ClientConnection};
 use crate::{
-    read_frame, write_frame, ConnectionsFrame, Request, Response, Snapshot, PROTOCOL_VERSION,
+    read_frame, write_frame, ConnectionsFrame, HistoryQuery, HistoryReply, Request, Response,
+    Snapshot, PROTOCOL_VERSION,
 };
 
 /// Why a client could not connect, subscribe or keep reading.
@@ -93,6 +94,32 @@ fn trust_verdict(check: io::Result<bool>) -> Result<(), ClientError> {
 pub async fn subscribe_connections() -> Result<ConnectionStream<ClientConnection>, ClientError> {
     let stream = transport::connect().await.map_err(connect_error)?;
     subscribe_connections_over(verified(stream)?).await
+}
+
+/// Connect to the daemon's default endpoint and ask for usage history: one
+/// request, one answer, then the connection closes.
+pub async fn query_history(query: &HistoryQuery) -> Result<HistoryReply, ClientError> {
+    let stream = transport::connect().await.map_err(connect_error)?;
+    query_history_over(verified(stream)?, query).await
+}
+
+/// Say hello over `stream`, ask for history, read the answer. Skips the
+/// owner check: tests and in-memory streams only.
+pub async fn query_history_over<S>(
+    stream: S,
+    query: &HistoryQuery,
+) -> Result<HistoryReply, ClientError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let request = Request::History {
+        query: query.clone(),
+    };
+    let mut stream = greet_and_send(stream, &request).await?;
+    match read_response(&mut stream).await? {
+        Response::History { reply } => Ok(reply),
+        other => Err(unexpected(other)),
+    }
 }
 
 /// Say hello over `stream`, check the daemon's answer, then subscribe.
@@ -387,6 +414,72 @@ mod tests {
                 client_version(),
                 PROTOCOL_VERSION
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn history_is_one_request_one_answer() {
+        let query = HistoryQuery {
+            start: 0,
+            end: 120,
+            bucket_secs: 60,
+            utc_offset_secs: 0,
+            app: None,
+        };
+        let (client, mut server) = duplex(4096);
+        let expected = Request::History {
+            query: query.clone(),
+        };
+        let daemon = tokio::spawn(async move {
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let hello = Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: "1.0.0".into(),
+            };
+            write_frame(&mut server, &hello).await.unwrap();
+            let got: Request = read_frame(&mut server).await.unwrap();
+            assert_eq!(got, expected);
+            let reply = Response::History {
+                reply: HistoryReply::default(),
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+        });
+
+        let reply = query_history_over(client, &query).await.unwrap();
+
+        assert_eq!(reply, HistoryReply::default());
+        daemon.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn history_error_is_rejected() {
+        let query = HistoryQuery {
+            start: 0,
+            end: 0,
+            bucket_secs: 60,
+            utc_offset_secs: 0,
+            app: None,
+        };
+        let (client, mut server) = duplex(4096);
+        tokio::spawn(async move {
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let hello = Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: "1.0.0".into(),
+            };
+            write_frame(&mut server, &hello).await.unwrap();
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let refusal = Response::Error {
+                message: "bad history query".into(),
+            };
+            write_frame(&mut server, &refusal).await.unwrap();
+        });
+
+        let err = query_history_over(client, &query).await.unwrap_err();
+
+        assert!(
+            matches!(err, ClientError::Rejected(ref m) if m == "bad history query"),
+            "{err:?}"
         );
     }
 

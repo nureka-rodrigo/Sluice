@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appsLine, avatarLetter, axisRate, connectionsCard, formatClockSeconds, peakLine, topApps, withAlpha, yScale } from "./live.ts";
+import { appsLine, avatarLetter, axisRate, connectionsCard, formatAxisTime, formatClockSeconds, peakLine, topApps, withAlpha, yScale } from "./live.ts";
 import type { AppStat } from "./types";
 
 const app = (name: string): AppStat => ({
@@ -103,4 +103,11 @@ test("connectionsCard shows the total and the apps behind it", () => {
 test("connectionsCard shows a placeholder, not a 0, when nothing is counted", () => {
   assert.deepEqual(connectionsCard({ total: 0, apps: 0 }, true), { value: "—", note: "No open connections" });
   assert.deepEqual(connectionsCard({ total: 0, apps: 0 }, false), { value: "—", note: "Service not running" });
+});
+
+test("axis labels are times of day up to two days and dates beyond", () => {
+  const unix = new Date(2026, 11, 18, 9, 5).getTime() / 1000;
+  assert.equal(formatAxisTime(unix, 3600), "09:05");
+  assert.equal(formatAxisTime(unix, 2 * 86400), "09:05");
+  assert.equal(formatAxisTime(unix, 7 * 86400), "Dec 18");
 });

@@ -56,6 +56,15 @@ export const ConnectionsIcon = icon(() => (
   </>
 ));
 
+/** The History screen: a clock face with its hand turned back. */
+export const HistoryIcon = icon(() => (
+  <>
+    <path d="M3 12a9 9 0 1 0 3-6.7" />
+    <path d="M3 4v4.5h4.5" />
+    <path d="M12 7.5V12l3 2" />
+  </>
+));
+
 export const SearchIcon = icon(() => (
   <>
     <circle cx="11" cy="11" r="7" />

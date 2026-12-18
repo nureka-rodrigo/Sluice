@@ -199,7 +199,7 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
 - **Top app bar:**
   - The page title.
   - A search field: "Search apps, hosts or IPs". It filters the current screen.
-  - Range segmented buttons: **Live · 1 h · 24 h · 7 d**. Only Live works until history (phase 3).
+  - Range segmented buttons: **Live · 1 h · 24 h · 7 d**. Live reads the snapshots; 1 h, 24 h and 7 d read history.
   - A notifications bell that opens the alerts.
   - The "Support Sluice" link (§8.1) sits in the drawer footer.
   - A **theme toggle** (sun/moon) at the far right. The theme follows Windows until the toggle is pressed. Then the choice is remembered. Settings will later offer "Follow Windows" to go back *(user decision, 2026-12-17)*.
@@ -366,7 +366,7 @@ Estimates assume part-time work.
 | 0. Spike | ETW capture on Windows | Per-process numbers match OS counters | Folded into phase 1 |
 | 1. Live monitor | `sluiced` with ETW capture, IPC, `sluice top` | Per-app rates within 10% of Task Manager; daemon within the footprint budget | Done |
 | 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Done, pending an elevated live check (see the connections design doc, Open items). Apps live table, dashboard shell and Connections (host names from Windows DNS events, no reverse DNS; IPC protocol 3). Still to come in this area: countries (opt-in GeoIP) and the per-host and traffic-type rollups (with History) |
-| 3. History | SQLite rollups, History screen, export | Data survives restart; retention works | |
+| 3. History | SQLite rollups, History screen, export | Data survives restart; retention works | Done, pending an elevated live check across a service restart (see the history design doc, Open items). Per-minute and per-day rollups, ranges 1 h / 24 h / 7 d on the dashboard, Used this month, History screen with CSV export; IPC protocol 4. JSON export and CLI export still to come |
 | Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; placement relative to the MVP to be decided |
 | 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | |
 | 5. Alerts | New-app prompts, spike alerts | Alerts fire reliably | |
