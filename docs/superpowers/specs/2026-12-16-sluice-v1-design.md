@@ -347,7 +347,7 @@ Principle: **ask for elevation once, in the setup wizard, explain why, and never
 - Settings shows service status with Repair and Uninstall.
 - Any later action that needs more privilege (for example adding the driver after skipping it) raises its own prompt that explains what it will do.
 
-Until the installer exists (roadmap phase 6), developers start `sluiced` by hand from an elevated terminal.
+The service itself is built (`sluiced install | uninstall | start | stop | status`, design `2026-12-18-service-plumbing-design.md`). Until the installer exists, developers start `sluiced` by hand from an elevated terminal, or run `pnpm dev:live`.
 
 ### Linux (later)
 
@@ -374,7 +374,7 @@ Estimates assume part-time work.
 | Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; design `2026-12-18-traffic-analytics-design.md`: PR 1 (rollups, lists, WAN/LAN) is merged; PR 2 (scrubber and filters) is in progress |
 | 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | Moved after v1: not in the v1 scope. Limiting must not use the remote address until the live check of the remote end and port byte order is done (connections design, open item (a)). |
 | 5. Alerts | New-app prompts, spike alerts | Alerts fire reliably | |
-| 6. Installer and release | Setup wizard with one admin prompt, portable first-run setup, release pipeline, signing, checksums, docs | A tagged release has every installer; clean install, repair and uninstall work; the GUI never needs elevation after setup | |
+| 6. Installer and release | Setup wizard with one admin prompt, portable first-run setup, release pipeline, signing, checksums, docs | A tagged release has every installer; clean install, repair and uninstall work; the GUI never needs elevation after setup | In progress. PR 1 (service plumbing: the `sluiced` service commands, service mode, locked data folder, log file) is built, pending the elevated live check; design `2026-12-18-service-plumbing-design.md`. Still to come: first-run flow in the GUI, Settings, the installer wizard and portable ZIP, the release pipeline |
 | v1.x | WinDivert download caps, Game mode, presets and schedules, ping/latency, data quotas | Per item; WinDivert gated on the anti-cheat test (rule 2) | |
 | Linux | Backends from section 6.2, packages | Linux parity with Windows monitoring | After Windows v1 |
 

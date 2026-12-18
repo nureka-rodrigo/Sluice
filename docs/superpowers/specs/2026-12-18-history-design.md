@@ -106,4 +106,4 @@ Audience: standard PC users (§2).
 ## Open items
 
 - Elevated live check of history across a service restart (needs an administrator terminal).
-- Database ACL and data-folder setup belong to the installer (phase 6).
+- Database ACL and data-folder setup: done by the daemon at every start and by `sluiced install` (service plumbing design). The installer only has to call `sluiced install`.

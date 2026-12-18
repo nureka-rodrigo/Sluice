@@ -1,6 +1,6 @@
 # Service plumbing: design
 
-Date: 2026-12-18. Status: awaiting approval. The user chose approach 1 (below). The service account, start type, data-folder rule and the `uninstall` default are my calls, marked as such.
+Date: 2026-12-18. Status: approved and built (PR 1 of phase 6), pending the elevated live check below. The user chose approach 1 (below). The service account, start type, data-folder rule and the `uninstall` default are my calls, marked as such.
 Parent spec: `2026-12-16-sluice-v1-design.md` §9 (installation), §11 (phase 6). Builds on `2026-12-18-history-design.md` (data folder, database).
 
 ## Intent
@@ -110,6 +110,7 @@ In `crates/sluice-daemon/src`, all `cfg(windows)` except where noted: `cli.rs` (
 
 ## Open items
 
-- Elevated live check of the whole chain (above). Not possible in an unelevated dev session.
+- Elevated live check of the whole chain (above). Not possible in an unelevated dev session, and not yet done. The elevated tests (`service::tests`, `datadir::tests::acl`, `tests/service_lifecycle.rs`) skipped in the unelevated dev session where this was built; they run on CI, which is elevated.
+- Built differently from the first draft: the `windows-service` crate quotes the registered command line itself, so there is no own quoting helper, and the log file and data-folder lock start inside the service thread, so a console run of `sluiced service` never touches the data folder.
 - The portable first-run copy into Program Files (PR 2) and the installer's own copy (PR 4) must meet the safe-location rule.
 - Letting standard users start and stop the service without UAC would need a service DACL change. Not planned.
