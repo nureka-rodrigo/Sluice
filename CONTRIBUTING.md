@@ -45,10 +45,12 @@ Keep PRs focused: one logical change each. Rebase on `main` when it moves; do no
 ```
 type(optional-scope)!: short summary in the imperative
 
-Optional body: what and why, wrapped at 72 characters.
-
-Optional footer: Closes #123, BREAKING CHANGE: ...
+One short paragraph of plain prose: what changed and why.
 ```
+
+The body is a single short paragraph. Do not use lists, headings or sections (no "What", "Testing" or "Checklist"), and do not add trailers such as `Co-authored-by`. If something was not verified, say so in the paragraph. The only allowed footers are `BREAKING CHANGE: ...` and `Release-As: x.y.z`, which release-please reads.
+
+The pull request description becomes the squash-merge commit body, so the same rule applies to it. Commits made by bots (Dependabot, release-please) are left as they are.
 
 | Type | Use for | Version effect |
 |---|---|---|
