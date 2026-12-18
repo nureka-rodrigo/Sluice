@@ -1,6 +1,6 @@
 # Connections screen: design
 
-Date: 2026-12-17. Status: approved by the user ("go ahead"), pending the builder check.
+Date: 2026-12-17. Status: approved by the user ("go ahead"); implemented; live elevated checks pending, see Open items.
 Parent spec: `2026-12-16-sluice-v1-design.md` §6.1, §8.0, §8.1 (Connections), §8.4 (traffic analytics).
 
 ## Intent
@@ -126,7 +126,7 @@ Dashboard: "Apps online" card → "Active connections", value = total, subline "
 4. **Which end is remote.**
    - The flow key is the local port plus the remote IP and port.
    - Expected for send events: `daddr`/`dport` is the remote end.
-   - The builder confirms the receive events against a live capture of a known connection before relying on them. The result is fixed in code with a test fixture taken from that capture.
+   - Receive events: pending. Implemented per the manifest meaning (`daddr`/`dport` = remote for all send and receive events), isolated in `remote_end` with synthetic test fixtures; to be confirmed on an elevated live capture (see Open items).
    - Inbound TCP and unconnected UDP use the same key. Each remote peer of a UDP socket is its own flow.
 5. **Code placement.**
    - `sluice-core` gets a `ConnectionSource` trait: per-tick flows plus the table.
@@ -143,3 +143,17 @@ Dashboard: "Apps online" card → "Active connections", value = total, subline "
     - `100.64.0.0/10` (carrier-grade NAT, Tailscale) counts as **Local network**.
     - Grouped counts and sums cover the rows in the frame. A footer says "N more not shown" when the 2,000-row cap cut some.
     - When the cap is hit, rows drop in this order: closed rows first, then listening rows, then the idlest open rows.
+
+## Open items (unverified live)
+
+The session that built this was not elevated, so nothing below has been checked against a live ETW capture. Until it is, the behaviour rests on the provider manifest and synthetic test fixtures.
+
+- (a) **Remote end and port byte order of receive events.** Compare the remote IP and port Sluice lists for a known connection (for example `curl` to a known host) with `netstat -ano`. Phase 4 (blocking and limiting) must not key on the remote end until this is verified.
+- (b) **DNS event 3008 version-0 layout and `QueryResults` format.** The layout was checked against this machine's provider manifest (`Get-WinEvent -ListProvider`), not a live captured event. Run `nslookup` while capturing and compare; the one-time "unexpected layout" warning logs the event version and user-data length for this.
+- (c) **Idle RAM and CPU, and tick time,** with the real `WinAppResolver` and the real owner tables.
+- (d) **Possible duplicate rows** if the PID in an ETW event differs from the PID in the owner table for the same connection.
+- (e) **Two client-limit pipe tests** (`seventeenth_client_rejected`, `clients_that_never_read_do_not_lock_out_others`) skip when not elevated; run them elevated.
+- (f) **WebView2 minimise or hide** actually stops the connection stream.
+- (g) **Render performance** at 2,000 rows.
+
+Privacy: the pipe grants read and write to Authenticated Users, so any local user can read per-process DNS host names and per-flow rates over it. Remote IPs, ports and PIDs are already visible to them via `netstat -ano`. No network egress is added.

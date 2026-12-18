@@ -313,9 +313,9 @@ What it needs underneath:
 | Graph and range picker | Stored per-minute totals | History (3) |
 | Time scrubber | Stored totals for the whole range | History (3) |
 | Apps list for a window | Per-app rollups (already planned, §10) | History (3) |
-| Hosts list | Remote address per packet from ETW (already parsed, not yet kept), host names from Windows DNS events (no reverse DNS), and per-host rollups | Connections (2), then History (3) |
+| Hosts list | Remote address per packet from ETW (now kept per flow), host names from Windows DNS events (no reverse DNS), and per-host rollups | Connections (2), then History (3) |
 | Traffic type list | Protocol and port per flow, mapped to a service name | Connections (2), then History (3) |
-| WAN/LAN split | Classify the remote address (private, link-local, multicast and loopback ranges count as LAN) | Connections (2) |
+| WAN/LAN split | Classify the remote address. Loopback flows are dropped and never listed; Local means RFC 1918 private, link-local, multicast, broadcast, CGNAT `100.64.0.0/10`, IPv6 unique-local `fc00::/7` and IPv6 link-local `fe80::/10`; everything else is Internet | Connections (2) |
 | Filters | The same rollups, keyed by app, host and type | History (3) |
 | Countries | Opt-in GeoIP | After History |
 
@@ -365,7 +365,7 @@ Estimates assume part-time work.
 |---|---|---|---|
 | 0. Spike | ETW capture on Windows | Per-process numbers match OS counters | Folded into phase 1 |
 | 1. Live monitor | `sluiced` with ETW capture, IPC, `sluice top` | Per-app rates within 10% of Task Manager; daemon within the footprint budget | Done |
-| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Done. Apps live table, dashboard shell and Connections (host names from Windows DNS events, no reverse DNS; IPC protocol 3). Still to come in this area: countries (opt-in GeoIP) and the per-host and traffic-type rollups (with History) |
+| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Done, pending an elevated live check (see the connections design doc, Open items). Apps live table, dashboard shell and Connections (host names from Windows DNS events, no reverse DNS; IPC protocol 3). Still to come in this area: countries (opt-in GeoIP) and the per-host and traffic-type rollups (with History) |
 | 3. History | SQLite rollups, History screen, export | Data survives restart; retention works | |
 | Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; placement relative to the MVP to be decided |
 | 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | |
