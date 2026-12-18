@@ -222,8 +222,9 @@ pub struct ConnectionsFrame {
     /// Rows left out of this frame: those cut by the [`MAX_CONNECTION_ROWS`]
     /// cap, and those the daemon drops to keep the frame within `MAX_FRAME`.
     pub omitted: u32,
-    /// Packets of flows the full flow table could not hold this tick (a
-    /// count of packets, not of distinct flows).
+    /// Packets of flows the full flow table could not hold this tick, plus
+    /// rows the tracker had no room for: a full-table signal, not a count of
+    /// flows.
     pub untracked: u32,
 }
 

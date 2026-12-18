@@ -91,7 +91,7 @@ export interface ConnectionsFrame {
   rows: Connection[];
   /** Rows left out by the 2,000-row cap or the frame size guard. */
   omitted: number;
-  /** Packets of flows the full flow table could not hold. */
+  /** Packets of flows the full flow table could not hold, plus rows the tracker had no room for: a full-table signal, not a count of flows. */
   untracked: number;
 }
 

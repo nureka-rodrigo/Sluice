@@ -14,7 +14,8 @@ struct Inner {
     /// `(down, up)` bytes per flow. Created with [`FLOW_CAPACITY`] slots and
     /// never inserted into once `len` reaches it, so it never reallocates.
     flows: HashMap<FlowKey, (u64, u64)>,
-    /// Packets of flows that did not fit since the last drain.
+    /// Packets of flows that did not fit since the last drain. The daemon
+    /// reports this, plus rows its tracker had no room for, as `untracked`.
     untracked: u32,
 }
 
