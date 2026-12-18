@@ -8,6 +8,7 @@
 mod apps;
 mod cli;
 mod connections;
+mod datadir;
 mod history;
 #[allow(dead_code)] // used by `install` in Task 6
 mod installpath;

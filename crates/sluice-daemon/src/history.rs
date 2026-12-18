@@ -5,7 +5,6 @@
 //! blocking threads so a slow disk cannot hold up a tick.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
@@ -16,12 +15,9 @@ use sluice_ipc::{
 };
 use sluice_store::{Query, Store, TrafficFilter, TrafficRow, UsageRow};
 
+use crate::datadir;
 use crate::recent::RecentRing;
 use crate::traffic::{ClosedTraffic, TrafficBuffer};
-
-/// The environment variable that moves the data folder (tests, portable
-/// use).
-pub const DATA_DIR_ENV: &str = "SLUICE_DATA_DIR";
 
 /// Old rows are pruned when the hour changes, and once at start.
 const PRUNE_EVERY_MINUTES: i64 = 60;
@@ -142,9 +138,16 @@ pub struct History {
 impl History {
     /// Open (or create) the database in the data folder.
     pub fn open_default() -> anyhow::Result<Self> {
-        let dir = data_dir();
+        let dir = datadir::data_dir();
         std::fs::create_dir_all(&dir)
             .with_context(|| format!("could not create {}", dir.display()))?;
+        // Lock the folder before the database goes in. A failure is not
+        // fatal: monitoring matters more, and the next start tries again.
+        if datadir::is_default() {
+            if let Err(e) = datadir::secure(&dir) {
+                tracing::warn!(error = %e, "could not lock down the data folder");
+            }
+        }
         let path = dir.join("history.db");
         let store =
             Store::open(&path).with_context(|| format!("could not open {}", path.display()))?;
@@ -435,25 +438,6 @@ fn reply(usage: sluice_store::Usage) -> HistoryReply {
                 down: a.down,
             })
             .collect(),
-    }
-}
-
-/// Where the database lives: `SLUICE_DATA_DIR`, else the machine-wide app
-/// data folder.
-fn data_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os(DATA_DIR_ENV).filter(|d| !d.is_empty()) {
-        return PathBuf::from(dir);
-    }
-    #[cfg(windows)]
-    {
-        let base = std::env::var_os("ProgramData")
-            .filter(|d| !d.is_empty())
-            .map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from);
-        base.join("Sluice")
-    }
-    #[cfg(not(windows))]
-    {
-        PathBuf::from("/var/lib/sluice")
     }
 }
 
