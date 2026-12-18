@@ -543,3 +543,9 @@ test("rows, chips and scope bars are buttons that say whether they are on", () =
   assert.ok(bar.includes('aria-label={`Remove filter'), "chips say what they remove");
   assert.ok(bar.includes('aria-label="Active filters"'), "the chip bar is a named group");
 });
+
+test("the activity chart draws smooth curves, not straight segments", () => {
+  const chart = readFileSync(new URL("./ActivityChart.tsx", import.meta.url), "utf8");
+  assert.ok(chart.includes("uPlot.paths.spline"), "uses uPlot's monotone spline");
+  assert.equal((chart.match(/paths: smooth/g) ?? []).length, 2, "both the download and the upload line");
+});

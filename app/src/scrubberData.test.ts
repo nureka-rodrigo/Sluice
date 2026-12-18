@@ -65,15 +65,27 @@ test("a selection that the overview has slid past is not visible", () => {
   assert.equal(visible({ from: LO - 900, to: LO - 100 }, LO, B), false);
 });
 
-test("the area path scales to the largest value and closes on the baseline", () => {
+test("the area path is a closed curve scaled to the largest value", () => {
   assert.equal(areaPath([], 100, 20), "");
   const path = areaPath([0, 5, 10], 90, 20);
-  assert.ok(path.startsWith("M0,20 "));
-  assert.ok(path.endsWith("L90,20 Z"));
-  assert.ok(path.includes("L75.0,2.0"), "the peak is 2px under the top");
-  assert.ok(path.includes("L15.0,20.0"), "zero is on the baseline");
-  // All zeros stay flat instead of dividing by zero.
+  assert.ok(path.startsWith("M0,20.0 "), "starts on the baseline");
+  assert.ok(path.endsWith("L90.0,20.0 Z"), "closes on the baseline");
+  assert.ok(path.includes(" C"), "joins the points with curves, not straight segments");
+  assert.ok(path.includes("75.0,2.0"), "the peak is 2px under the top");
+  assert.ok(path.includes("15.0,20.0"), "zero is on the baseline");
+  // All zeros stay flat instead of dividing by zero, and one value is fine.
   assert.ok(!areaPath([0, 0], 10, 10).includes("NaN"));
+  assert.ok(!areaPath([7], 10, 10).includes("NaN"));
+});
+
+test("the curve never rises above a peak or dips below the baseline", () => {
+  const h = 20;
+  // Sharp spikes with silence between them: the case that makes a naive spline overshoot.
+  const path = areaPath([0, 0, 10, 0, 0, 9, 1, 10, 0], 90, h);
+  const ys = [...path.matchAll(/(-?\d+\.\d),(-?\d+\.\d)/g)].map((m) => Number(m[2]));
+  assert.ok(ys.length > 10);
+  assert.ok(Math.min(...ys) >= 2 - 1e-9, `highest point ${Math.min(...ys)} is no higher than the tallest value`);
+  assert.ok(Math.max(...ys) <= h + 1e-9, `lowest point ${Math.max(...ys)} is no lower than the baseline`);
 });
 
 test("a window slides as a whole, snapped, keeping its length", () => {

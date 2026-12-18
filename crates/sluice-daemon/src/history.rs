@@ -11,11 +11,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::Context;
 use sluice_core::{AppId, AppInfo, Direction};
 use sluice_ipc::{
-    ByteTotals, HistoryApp, HistoryBucket, HistoryQuery, HistoryReply, ScopeTotals, TrafficHost,
-    TrafficKind, TrafficQuery, TrafficReply,
+    ByteTotals, HistoryApp, HistoryBucket, HistoryQuery, HistoryReply, RecentReply, ScopeTotals,
+    TrafficHost, TrafficKind, TrafficQuery, TrafficReply,
 };
 use sluice_store::{Query, Store, TrafficFilter, TrafficRow, UsageRow};
 
+use crate::recent::RecentRing;
 use crate::traffic::{ClosedTraffic, TrafficBuffer};
 
 /// The environment variable that moves the data folder (tests, portable
@@ -127,6 +128,7 @@ impl UsageBuffer {
 pub struct Recorder {
     pub usage: UsageBuffer,
     pub traffic: TrafficBuffer,
+    pub recent: RecentRing,
 }
 
 /// The history database, shared between the tick loop (writes) and the
@@ -247,6 +249,15 @@ impl History {
         {
             tracing::warn!(error = %e, "could not write traffic detail");
         }
+    }
+
+    /// The last few minutes of total traffic in five-second buckets. Memory
+    /// only, so it never waits for the database.
+    pub fn recent_reply(&self) -> RecentReply {
+        let now_ms = unix_secs().saturating_mul(1000);
+        self.recorder()
+            .recent
+            .reply(u64::try_from(now_ms).unwrap_or(0))
     }
 
     /// Answer a traffic query, or say why not. Errors carry no internals.

@@ -8,6 +8,8 @@ import {
   hostsCsv,
   kindsCsv,
   rangeLabel,
+  rangeSecs,
+  recentWindow,
   replySeries,
   totals,
   trafficQuery,
@@ -39,7 +41,7 @@ import {
 } from "../trafficData";
 import type { ScopeTotals } from "../types";
 import UsageList from "../UsageList";
-import { createTraffic } from "../useHistory";
+import { createRecent, createTraffic } from "../useHistory";
 
 const RANGES: { id: RangeId; label: string }[] = (["5m", "1h", "24h", "7d", "30d", "1y"] as const).map((id) => ({
   id,
@@ -124,13 +126,27 @@ export default function Traffic(props: Props) {
   const traffic = createMemo(() => (sel() !== null && part.data() !== null ? part : whole));
   const fresh = () => (sel() !== null ? part.data() !== null && part.fresh() : whole.fresh());
 
-  // The reply brings its own bucket: while the next range loads, the old one stays up.
-  const chart = createMemo(() => {
+  // The 5 m graph is drawn from the service's five-second totals, which are kept in memory and have no
+  // app, host or type, so it falls back to minute buckets once a filter or a window narrows the view.
+  const fine = () => range() === "5m" && chips().length === 0 && sel() === null;
+  const recent = createRecent(() => (fine() ? { key: "recent", build: () => null } : null), props.inTauri);
+
+  // What the graph draws, and what the chart export saves: fine buckets when there are any, else the reply's.
+  const graph = createMemo(() => {
+    const r = recent.data();
+    const fineWindow = fine() && r ? recentWindow(r, rangeSecs("5m")) : null;
+    if (fineWindow && r) return { buckets: fineWindow.buckets, bucket: r.bucket_secs, window: fineWindow.window };
     const reply = traffic().data();
     if (!reply || reply.buckets.length === 0) return null;
-    const bucket = traffic().bucket();
-    const series = replySeries(reply, bucket, Date.now() / 1000);
-    return { series, window: [series.t[0], series.t[series.t.length - 1] + bucket] as [number, number] };
+    return { buckets: reply.buckets, bucket: traffic().bucket(), window: null };
+  });
+
+  // The reply brings its own bucket: while the next range loads, the old one stays up.
+  const chart = createMemo(() => {
+    const g = graph();
+    if (!g) return null;
+    const series = replySeries({ buckets: g.buckets }, g.bucket, Date.now() / 1000);
+    return { series, window: g.window ?? ([series.t[0], series.t[series.t.length - 1] + g.bucket] as [number, number]) };
   });
   const sum = createMemo(() => {
     const reply = traffic().data();
@@ -167,7 +183,7 @@ export default function Traffic(props: Props) {
     const reply = traffic().data();
     if (!reply || !fresh()) return;
     const text = {
-      usage: () => bucketsCsv(reply, traffic().bucket()),
+      usage: () => bucketsCsv({ buckets: graph()?.buckets ?? reply.buckets }, graph()?.bucket ?? traffic().bucket()),
       apps: () => appsCsv(reply),
       hosts: () => hostsCsv(reply),
       types: () => kindsCsv(reply),

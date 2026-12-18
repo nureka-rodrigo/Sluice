@@ -18,7 +18,7 @@ Audience: standard PC users (§2).
 ## Non-goals
 
 - Countries and a map (need the opt-in offline GeoIP database, rule 3).
-- Smooth per-second graphs for the shortest ranges (the 5 m range is five one-minute buckets).
+- Per-second graphs. The 5 m range uses five-second buckets (see "Smooth 5 m graph"). Longer ranges keep their buckets.
 - Host detail for usage recorded before this ships.
 - JSON export, CLI export, a Settings screen for retention.
 
@@ -66,7 +66,7 @@ Audience: standard PC users (§2).
 - At most 300 rows per minute; the rest fold into host "Other hosts". Written with the usage rows in the same minute flush; shutdown flushes the open minute.
 - `History::traffic_query` runs on a blocking thread and reports errors without internals, like history queries.
 
-### IPC (protocol 5)
+### IPC (protocol 5, then 6 for `Recent`)
 
 - `Request::Traffic { query }` → `Response::Traffic { reply }`.
 - `TrafficQuery`: start, end, bucket_secs, utc_offset_secs, and a `TrafficFilter` (apps, hosts, kinds, scope), each list at most 32 entries.
@@ -86,6 +86,13 @@ Audience: standard PC users (§2).
 - **Following now.** A window whose end handle sits at the right edge keeps following now instead of ending at the moment it was picked (`to: null`). A window covering the whole range is no selection. The overview slides on as time passes; a window it has slid past is dropped. Changing the range clears the window.
 - **Cost.** While a window is picked the whole-range query is read every 10 s instead of 2 s, since it only backs the strip.
 - **Exports** follow what is on screen, and a picked window is named `selection` in the file name.
+
+### Smooth 5 m graph
+
+- Approaches: (1) a RAM ring of totals only in the daemon (chosen), (2) the same ring with the full app, host and type rows so the lists match the graph exactly (more RAM and work per tick, pushes on the footprint budget), (3) the app's own once-a-second samples (no daemon work, but only data since the window was opened, and it disagrees with the lists more). Resolution 5 s (60 points for 5 minutes), chosen by the maintainer over 1 s and 10 s.
+- `RecentRing` in the daemon (`recent.rs`) keeps total up and down per 5-second bucket for the last 360 s, in memory only and empty after a restart. It is filled in the tick next to the usage buffer, under the same `Recorder` lock, and costs a few kilobytes. `Request::Recent` / `Response::Recent` (protocol 6) return every bucket of the last 360 s up to the one filling, quiet ones as zeros, plus `from`, the time the service began to count: nothing is reported from before it, since that time was not watched.
+- The 5 m graph draws the last 300 s of those buckets, on an axis that is always five minutes long. Right after a restart the left part is empty, as that time was not watched, and it fills in as the service runs. Because the ring has no app, host or type, the graph goes back to minute buckets once a filter is on or a window is picked on the scrubber. The totals above the graph, the lists and the scrubber strip still come from the minute rows, so for 5 m the totals can differ from the graph by up to a minute at the edges.
+- A bucket still filling is averaged over the time elapsed in it, over at least half a bucket (2.5 s) for fine buckets and 10 s for minute buckets. The chart CSV export saves the buckets that are on screen.
 
 ### Real time
 

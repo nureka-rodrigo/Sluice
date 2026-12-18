@@ -163,6 +163,16 @@ export interface TrafficQuery {
   filter: TrafficFilter;
 }
 
+// Mirrors sluice-ipc's RecentReply (the Tauri command `recent_query`): total
+// traffic of the last few minutes in fine buckets, kept in memory by the service.
+export interface RecentReply {
+  /** Length of every bucket, in seconds. */
+  bucket_secs: number;
+  /** When the service began to count, in unix seconds. Earlier time is unknown, not quiet. */
+  from: number;
+  buckets: HistoryBucket[];
+}
+
 export interface ByteTotals {
   up: number;
   down: number;

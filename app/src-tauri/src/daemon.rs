@@ -7,10 +7,12 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sluice_ipc::client::{
-    client_version, query_history, query_traffic, subscribe, subscribe_connections, ClientError,
-    ConnectionStream,
+    client_version, query_history, query_recent, query_traffic, subscribe, subscribe_connections,
+    ClientError, ConnectionStream,
 };
-use sluice_ipc::{ConnectionsFrame, HistoryQuery, HistoryReply, TrafficQuery, TrafficReply};
+use sluice_ipc::{
+    ConnectionsFrame, HistoryQuery, HistoryReply, RecentReply, TrafficQuery, TrafficReply,
+};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::AsyncRead;
@@ -242,6 +244,15 @@ pub async fn history_query(query: HistoryQuery) -> Result<HistoryReply, String> 
 #[tauri::command]
 pub async fn traffic_query(query: TrafficQuery) -> Result<TrafficReply, String> {
     within(HISTORY_TIMEOUT, query_traffic(&query))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Ask the service for the last few minutes of total traffic in five-second
+/// buckets. Same timeout and error handling as [`history_query`].
+#[tauri::command]
+pub async fn recent_query() -> Result<RecentReply, String> {
+    within(HISTORY_TIMEOUT, query_recent())
         .await
         .map_err(|e| e.to_string())
 }

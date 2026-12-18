@@ -11,6 +11,10 @@ const LINE_WIDTH = 1.5;
 
 const MIN_SPAN_S = 60;
 
+// Lines are drawn as monotone curves through the points: no sharp corners, and a curve never rises above
+// or dips below the points it joins, so it cannot invent a peak or go under zero.
+const smooth = uPlot.paths.spline?.();
+
 interface Props {
   series: Series;
   /** A fixed time window, `[from, to]` in unix seconds, for history. Without it the chart follows live samples. */
@@ -101,8 +105,8 @@ export default function ActivityChart(props: Props) {
         ],
         series: [
           {},
-          { label: "Download", stroke: down, width: LINE_WIDTH, fill: withAlpha(down, 0.2), points: { show: false } },
-          { label: "Upload", stroke: up, width: LINE_WIDTH, points: { show: false } },
+          { label: "Download", stroke: down, width: LINE_WIDTH, fill: withAlpha(down, 0.2), paths: smooth, points: { show: false } },
+          { label: "Upload", stroke: up, width: LINE_WIDTH, paths: smooth, points: { show: false } },
         ],
       },
       data(),

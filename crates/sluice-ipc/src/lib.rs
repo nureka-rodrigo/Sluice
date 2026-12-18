@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -69,6 +69,10 @@ pub enum Request {
     Traffic {
         query: TrafficQuery,
     },
+    /// Total traffic of the last few minutes in five-second buckets, from
+    /// memory. One request, one [`Response::Recent`]; the connection stays
+    /// usable afterwards.
+    Recent,
     SetLimit {
         rule: LimitRule,
     },
@@ -101,6 +105,9 @@ pub enum Response {
     },
     Traffic {
         reply: TrafficReply,
+    },
+    Recent {
+        reply: RecentReply,
     },
     Ok,
     Error {
@@ -257,6 +264,18 @@ pub struct TrafficReply {
     pub hosts: Vec<TrafficHost>,
     pub kinds: Vec<TrafficKind>,
     pub scopes: ScopeTotals,
+}
+
+/// The answer to [`Request::Recent`]: total traffic in fine buckets, up to
+/// and including the one still filling. Quiet buckets are present as zeros.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RecentReply {
+    /// Length of every bucket, in seconds.
+    pub bucket_secs: i64,
+    /// When the service began to count, in unix seconds. No bucket ends
+    /// before it: earlier time was not watched, which is not the same as quiet.
+    pub from: i64,
+    pub buckets: Vec<HistoryBucket>,
 }
 
 /// Open connections now. Listeners are listed on the connection stream but
@@ -490,7 +509,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":5,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":6,"daemon_version":"1.2.3"}"#
         );
     }
 
