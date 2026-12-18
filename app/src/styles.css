@@ -288,6 +288,12 @@ col.col-num {
 }
 .apps col.col-num { width: calc(9ch + 4px + 32px); }
 
+/* One row height for every data table, so Apps and Connections line up. The
+   Connections host cell holds two lines (name over IP), which sets the size. */
+.apps, .conn { --table-row-height: 56px; }
+
+.apps tbody tr:not(.empty) td { height: var(--table-row-height); }
+
 .apps th,
 .apps td {
   padding: 10px 16px;
@@ -509,7 +515,7 @@ col.col-num {
   vertical-align: middle;
   white-space: nowrap;
 }
-.conn td { height: 56px; }
+.conn td { height: var(--table-row-height); }
 
 .conn th {
   padding-top: 8px;

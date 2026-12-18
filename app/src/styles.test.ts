@@ -226,6 +226,21 @@ test("top_apps_keeps_its_height", () => {
   );
 });
 
+test("apps_and_connections_share_a_row_height", () => {
+  assert.ok(
+    decls(styles, ".apps, .conn").length === 0 && /\.apps, \.conn \{ --table-row-height: 56px; \}/.test(styles),
+    "one variable sets the row height for both tables",
+  );
+  assert.ok(
+    decls(styles, ".apps tbody tr:not(.empty) td").some((r) => r.get("height") === "var(--table-row-height)"),
+    "Apps rows use the shared height",
+  );
+  assert.ok(
+    decls(styles, ".conn td").some((r) => r.get("height") === "var(--table-row-height)"),
+    "Connections rows use the shared height",
+  );
+});
+
 test("number_columns_have_fixed_widths", () => {
   for (const [table, view] of [[".top-apps", "./views/Live.tsx"], [".apps", "./views/Apps.tsx"]] as const) {
     assert.ok(
