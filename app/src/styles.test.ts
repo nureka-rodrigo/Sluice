@@ -510,3 +510,36 @@ test("the usage lists show every row in a scrolling dialog, not on the page", ()
   );
   assert.ok(decls(styles, ".usage-dialog::backdrop").some((r) => r.has("background")), "scrim backdrop");
 });
+
+test("a picked row and an active chip keep AA contrast in both schemes", () => {
+  for (const light of [false, true]) {
+    const t = scheme(light);
+    const bg = t.get("--md-sys-color-secondary-container")!;
+    const ratio = contrast(t.get("--md-sys-color-on-secondary-container")!, bg);
+    assert.ok(ratio >= 4.5, `${light ? "light" : "dark"}: on-secondary-container on secondary-container is ${ratio.toFixed(2)}:1`);
+    // The bars inside a picked row are graphics: 3:1.
+    for (const role of ["--sluice-down", "--sluice-up"]) {
+      const g = contrast(t.get(role)!, bg);
+      assert.ok(g >= 3, `${light ? "light" : "dark"}: ${role} on a picked row is ${g.toFixed(2)}:1`);
+    }
+  }
+});
+
+test("the scrubber handles are real sliders with a target of at least 24px", () => {
+  const scrubber = readFileSync(new URL("./Scrubber.tsx", import.meta.url), "utf8");
+  for (const attr of ['role="slider"', "aria-valuenow", "aria-valuetext", "onKeyDown", "setPointerCapture", "scrubber__grip"]) {
+    assert.ok(scrubber.includes(attr), `Scrubber uses ${attr}`);
+  }
+  assert.ok(decls(styles, ".scrubber__handle").some((r) => r.get("width") === "24px"), "24px wide hit area");
+  assert.ok(decls(styles, ".scrubber__track").some((r) => r.get("touch-action") === "none"), "a drag does not scroll the page");
+});
+
+test("rows, chips and scope bars are buttons that say whether they are on", () => {
+  const list = readFileSync(new URL("./UsageList.tsx", import.meta.url), "utf8");
+  const summary = readFileSync(new URL("./SummaryBar.tsx", import.meta.url), "utf8");
+  const bar = readFileSync(new URL("./FilterBar.tsx", import.meta.url), "utf8");
+  assert.ok(/<button[^>]*\n?[^>]*class="usage__row"/.test(list) && list.includes("aria-pressed"), "usage rows toggle");
+  assert.ok(summary.includes("aria-pressed"), "scope bars toggle");
+  assert.ok(bar.includes('aria-label={`Remove filter'), "chips say what they remove");
+  assert.ok(bar.includes('aria-label="Active filters"'), "the chip bar is a named group");
+});

@@ -11,16 +11,32 @@ import {
   replySeries,
   totals,
   trafficQuery,
+  windowQuery,
   type ExportKind,
   type RangeId,
 } from "../historyData";
 import { saveExport } from "../historyApi";
 import { exportToast } from "../toastText";
 import { showToast } from "../toastStore";
+import FilterBar from "../FilterBar";
 import Loading from "../Loading";
 import RangeButtons from "../RangeButtons";
+import Scrubber from "../Scrubber";
+import { visible, type Selection } from "../scrubberData";
 import SummaryBar from "../SummaryBar";
-import { appItems, hostItems, kindItems, matching } from "../trafficData";
+import {
+  appItems,
+  chipsKey,
+  filterOf,
+  hostItems,
+  kindItems,
+  matching,
+  selectedKeys,
+  toggleChip,
+  type Chip,
+  type ChipDim,
+  type UsageItem,
+} from "../trafficData";
 import type { ScopeTotals } from "../types";
 import UsageList from "../UsageList";
 import { createTraffic } from "../useHistory";
@@ -53,51 +69,111 @@ interface Props {
  */
 export default function Traffic(props: Props) {
   const [range, setRange] = createSignal<RangeId>("1h");
+  const [chips, setChips] = createSignal<Chip[]>([]);
+  // The part of the range picked on the scrubber, if any.
+  const [picked, setPicked] = createSignal<Selection | null>(null);
+  const filter = createMemo(() => filterOf(chips()));
 
-  const traffic = createTraffic(() => {
-    const id = range();
-    return { key: id, build: (now) => trafficQuery(id, now) };
-  }, props.inTauri);
+  // The whole range: the graph when nothing is picked, and always the scrubber's strip.
+  // With a part picked it is read less often, as it only backs the strip.
+  const whole = createTraffic(
+    () => {
+      const id = range();
+      const f = filter();
+      return { key: `${id}|${chipsKey(chips())}`, build: (now) => trafficQuery(id, now, f) };
+    },
+    props.inTauri,
+    () => (picked() === null ? 2_000 : 10_000),
+  );
+
+  const overview = createMemo(() => {
+    const reply = whole.data();
+    if (!reply || reply.buckets.length === 0) return null;
+    const bucket = whole.bucket();
+    const first = reply.buckets[0].start;
+    const last = reply.buckets[reply.buckets.length - 1].start;
+    return {
+      bucket,
+      window: [first, last + bucket] as [number, number],
+      values: reply.buckets.map((b) => b.up + b.down),
+    };
+  });
+
+  // The picked part, unless the overview has moved past it.
+  const sel = createMemo(() => {
+    const o = overview();
+    const p = picked();
+    return o !== null && visible(p, o.window[0], o.bucket) ? p : null;
+  });
+
+  // The picked part, read at a resolution of its own.
+  const part = createTraffic(
+    () => {
+      const s = sel();
+      if (s === null) return null;
+      const f = filter();
+      return {
+        key: `${range()}|${chipsKey(chips())}|${s.from}|${s.to ?? "now"}`,
+        build: (now) => windowQuery(s.from, s.to, now, f),
+      };
+    },
+    props.inTauri,
+  );
+
+  // What the screen shows: the picked part once it has arrived, until then the whole range.
+  const traffic = createMemo(() => (sel() !== null && part.data() !== null ? part : whole));
+  const fresh = () => (sel() !== null ? part.data() !== null && part.fresh() : whole.fresh());
 
   // The reply brings its own bucket: while the next range loads, the old one stays up.
   const chart = createMemo(() => {
-    const reply = traffic.data();
+    const reply = traffic().data();
     if (!reply || reply.buckets.length === 0) return null;
-    const bucket = traffic.bucket();
+    const bucket = traffic().bucket();
     const series = replySeries(reply, bucket, Date.now() / 1000);
     return { series, window: [series.t[0], series.t[series.t.length - 1] + bucket] as [number, number] };
   });
   const sum = createMemo(() => {
-    const reply = traffic.data();
+    const reply = traffic().data();
     return reply ? totals(reply) : { up: 0, down: 0 };
   });
   const grand = () => sum().up + sum().down;
 
-  const apps = createMemo(() => matching(appItems(traffic.data() ?? { apps: [] }), props.query));
-  const hosts = createMemo(() => matching(hostItems(traffic.data() ?? { hosts: [] }), props.query));
-  const kinds = createMemo(() => matching(kindItems(traffic.data() ?? { kinds: [] }), props.query));
+  const apps = createMemo(() => matching(appItems(traffic().data() ?? { apps: [] }), props.query));
+  const hosts = createMemo(() => matching(hostItems(traffic().data() ?? { hosts: [] }), props.query));
+  const kinds = createMemo(() => matching(kindItems(traffic().data() ?? { kinds: [] }), props.query));
 
-  const unavailable = () => traffic.failed() || !props.connected;
-  const loading = () => !unavailable() && traffic.data() === null;
+  const toggle = (chip: Chip) => setChips((c) => toggleChip(c, chip));
+  const toggleRow = (dim: ChipDim) => (item: UsageItem) => toggle({ dim, key: item.key, label: item.name });
+  const toggleScope = (scope: "internet" | "local") =>
+    toggle({ dim: "scope", key: scope, label: scope === "internet" ? "Internet" : "Local network" });
+
+  const unavailable = () => whole.failed() || !props.connected;
+  const loading = () => !unavailable() && traffic().data() === null;
   const emptyText = () => {
     if (unavailable()) return "Traffic is not available. It shows here once the Sluice service is running.";
     const q = props.query.trim();
-    return q === "" ? "No traffic recorded in this range yet." : `Nothing matches “${q}”`;
+    if (q !== "") return `Nothing matches “${q}”`;
+    if (chips().length > 0) return "No traffic matches the filters.";
+    return sel() !== null ? "No traffic recorded in the selected time." : "No traffic recorded in this range yet.";
   };
 
-  const pickRange = (id: RangeId) => setRange(id);
+  // A picked part belongs to one range; the filters carry over.
+  const pickRange = (id: RangeId) => {
+    setPicked(null);
+    setRange(id);
+  };
 
   const save = async (what: ExportKind) => {
-    const reply = traffic.data();
-    if (!reply || !traffic.fresh()) return;
+    const reply = traffic().data();
+    if (!reply || !fresh()) return;
     const text = {
-      usage: () => bucketsCsv(reply, traffic.bucket()),
+      usage: () => bucketsCsv(reply, traffic().bucket()),
       apps: () => appsCsv(reply),
       hosts: () => hostsCsv(reply),
       types: () => kindsCsv(reply),
     }[what]();
     try {
-      const where = await saveExport(exportName(what, range(), new Date()), text, props.inTauri);
+      const where = await saveExport(exportName(what, sel() !== null ? "selection" : range(), new Date()), text, props.inTauri);
       const t = exportToast({ where });
       showToast(t.message, t.tone);
     } catch (error) {
@@ -124,13 +200,14 @@ export default function Traffic(props: Props) {
           </div>
           <RangeButtons ranges={RANGES} value={range()} onChange={pickRange} label="Time range" />
         </div>
+        <FilterBar chips={chips()} onRemove={toggle} onClear={() => setChips([])} />
         <div class="history-totals">
           <span class="down">↓ {formatBytes(sum().down)}</span>
           <span class="up">↑ {formatBytes(sum().up)}</span>
           <span class="traffic-exports">
             <span class="traffic-exports__label">Export CSV</span>
             {exports.map((e) => (
-              <button type="button" class="text-btn" disabled={!traffic.fresh()} onClick={() => save(e.what)}>
+              <button type="button" class="text-btn" disabled={!fresh()} onClick={() => save(e.what)}>
                 {e.label}
               </button>
             ))}
@@ -146,7 +223,19 @@ export default function Traffic(props: Props) {
             </div>
           }
         >
-          {(c) => <ActivityChart series={c().series} window={c().window} stale={!traffic.fresh()} />}
+          {(c) => <ActivityChart series={c().series} window={c().window} stale={!fresh()} />}
+        </Show>
+        <Show when={overview()}>
+          {(o) => (
+            <Scrubber
+              values={o().values}
+              window={o().window}
+              bucket={o().bucket}
+              value={sel()}
+              onChange={setPicked}
+              disabled={unavailable()}
+            />
+          )}
         </Show>
       </section>
 
@@ -160,6 +249,8 @@ export default function Traffic(props: Props) {
           onApps={props.onApps}
           loading={loading()}
           empty={emptyText()}
+          selected={selectedKeys(chips(), "app")}
+          onToggle={toggleRow("app")}
         />
         <UsageList
           title="Hosts"
@@ -170,6 +261,8 @@ export default function Traffic(props: Props) {
           onApps={props.onApps}
           loading={loading()}
           empty={emptyText()}
+          selected={selectedKeys(chips(), "host")}
+          onToggle={toggleRow("host")}
         />
         <UsageList
           title="Traffic type"
@@ -180,10 +273,18 @@ export default function Traffic(props: Props) {
           onApps={props.onApps}
           loading={loading()}
           empty={emptyText()}
+          selected={selectedKeys(chips(), "kind")}
+          onToggle={toggleRow("kind")}
         />
       </div>
 
-      <SummaryBar down={sum().down} up={sum().up} scopes={traffic.data()?.scopes ?? NO_SCOPES} />
+      <SummaryBar
+        down={sum().down}
+        up={sum().up}
+        scopes={traffic().data()?.scopes ?? NO_SCOPES}
+        scope={filter().scope}
+        onScope={toggleScope}
+      />
     </>
   );
 }

@@ -5,7 +5,7 @@ Parent spec: `2026-12-16-sluice-v1-design.md` §8.4, §10, §11 (Traffic analyti
 
 ## Intent
 
-Meet the bar of GlassWire's Traffic Monitor tab in Sluice's own look: a big graph of download and upload for a chosen window, usage lists for that window (Apps, Hosts, Traffic type), a WAN/LAN split, and later a time scrubber and filters. It answers "what used my connection, and who did it talk to" for any window from five minutes to the longest history.
+Meet the bar of GlassWire's Traffic Monitor tab in Sluice's own look: a big graph of download and upload for a chosen window, usage lists for that window (Apps, Hosts, Traffic type), a WAN/LAN split, a time scrubber and filters. It answers "what used my connection, and who did it talk to" for any window from five minutes to the longest history.
 
 Audience: standard PC users (§2).
 
@@ -79,6 +79,14 @@ Audience: standard PC users (§2).
 - Graph (existing `ActivityChart`), range buttons, window totals, three lists (`UsageList`), bottom `SummaryBar` (download, upload, total; WAN and LAN bars each split download/upload).
 - Demo mode gets made-up hosts and types.
 
+### Scrubber and filters (PR 2)
+
+- **Filters.** Clicking a row in Apps, Hosts or Traffic type, or the Internet or Local network bar, turns a filter on or off (a row is a toggle button, `aria-pressed`). Several rows of one list can be on; a scope replaces the other scope. Each active filter is a chip above the graph (`FilterBar`) that removes itself when pressed, with "Clear all". The filter goes in `TrafficQuery`, so the graph, totals, all three lists and the scope bars narrow together; each list ignores its own dimension's filter, so more of its rows can be added. The "Other" app row has no executable and cannot be picked. A list takes at most 32 entries, as the service does. Filters stay when the range changes.
+- **Scrubber.** A strip under the graph draws the whole range as a small area and has two handles (`role="slider"`, 24 px hit area): drag them, or use the arrow keys (one bucket, Shift for ten), Home and End. Handles snap to the overview's bucket edges and stay two buckets apart. The graph, totals and lists follow the picked window, read by a second query at a resolution that fits its length (`windowBucket`, at most about 180 buckets); until it arrives the whole range stays up, dimmed. A drag asks the service once, on release.
+- **Following now.** A window whose end handle sits at the right edge keeps following now instead of ending at the moment it was picked (`to: null`). A window covering the whole range is no selection. The overview slides on as time passes; a window it has slid past is dropped. Changing the range clears the window.
+- **Cost.** While a window is picked the whole-range query is read every 10 s instead of 2 s, since it only backs the strip.
+- **Exports** follow what is on screen, and a picked window is named `selection` in the file name.
+
 ### Real time
 
 - The Traffic screen reads again every 2 seconds (one read at a time), and a still-filling bucket is averaged over the time that has passed in it.
@@ -94,6 +102,8 @@ A table in `sluice-core` maps protocol and port to a short label (HTTPS, HTTP, Q
 
 ## Open items
 
-- Elevated live check (gate for PR 1): `curl` a known host and compare the Hosts row and port with `netstat -ano`; `nslookup` to confirm names; restart the service and confirm history persists.
+- Elevated live check (gate for PR 1; its result was not recorded here): `curl` a known host and compare the Hosts row and port with `netstat -ano`; `nslookup` to confirm names; restart the service and confirm history persists.
 - No host detail for usage recorded before this ships.
 - Countries and a map need the opt-in GeoIP database.
+- Idle footprint, read on 2026-12-18 on the maintainer's dev machine after PR 1: `sluiced` 14.4 MB working set (4.4 MB private), 0.16% of one core over 10 s, 136 handles. The budget is under 30 MB and under 1%. The app window (the Tauri process plus its WebView2 processes) was reported at about 140 MB and 0.3% CPU at most.
+- Not checked by eye: the scrubber and chips have not been seen on screen (no browser was available); only the pure logic, the markup contract and the contrast of the colours are tested.

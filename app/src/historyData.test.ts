@@ -14,6 +14,7 @@ import {
   replySeries,
   totals,
   trafficQuery,
+  windowQuery,
   utcOffsetSecs,
   NO_FILTER,
 } from "./historyData.ts";
@@ -182,4 +183,19 @@ test("the bucket still filling is averaged over the time that has passed in it",
   // A bucket that is over keeps its full length; so does any when no time is given.
   assert.equal(replySeries(reply, 60, 500).down[1], (600 * 8) / 60);
   assert.equal(replySeries(reply, 60).down[1], (600 * 8) / 60);
+});
+
+test("a picked window asks for its own span with a bucket that fits", () => {
+  const now = new Date(2026, 11, 18, 12, 0, 0);
+  const nowS = Math.floor(now.getTime() / 1000);
+  const closed = windowQuery(nowS - 7_200, nowS - 3_600, now);
+  assert.deepEqual([closed.start, closed.end, closed.bucket_secs], [nowS - 7_200, nowS - 3_600, 60]);
+  // An open window ends now, and a long one gets coarser buckets.
+  const open = windowQuery(nowS - 3 * 86_400, null, now, { apps: ["a"], hosts: [], kinds: [], scope: null });
+  assert.equal(open.end, nowS);
+  assert.equal(open.bucket_secs, 1_800);
+  assert.deepEqual(open.filter.apps, ["a"]);
+  // Never an empty window.
+  assert.equal(windowQuery(nowS, null, now).end, nowS + 60);
+  assert.equal(exportName("usage", "selection", now), "sluice-usage-selection-2026-12-18.csv");
 });

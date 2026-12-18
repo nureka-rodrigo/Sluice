@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appItems, barPct, downPct, hostItems, kindItems, largest, matching, scopeBars, sharePct } from "./trafficData.ts";
+import {
+  appItems,
+  barPct,
+  chipText,
+  chipsKey,
+  downPct,
+  filterOf,
+  hostItems,
+  kindItems,
+  largest,
+  matching,
+  scopeBars,
+  selectedKeys,
+  sharePct,
+  toggleChip,
+  type Chip,
+} from "./trafficData.ts";
 import type { TrafficReply } from "./types";
 
 const REPLY: TrafficReply = {
@@ -58,4 +74,53 @@ test("the scope bars share one scale", () => {
   const bars = scopeBars(REPLY.scopes);
   assert.equal(bars.max, 910);
   assert.equal(barPct(bars.local, bars.max), (90 / 910) * 100);
+});
+
+const chip = (dim: Chip["dim"], key: string, label = key): Chip => ({ dim, key, label });
+
+test("clicking a row twice adds then removes its chip", () => {
+  const a = chip("app", "C:\\a.exe", "A");
+  const once = toggleChip([], a);
+  assert.deepEqual(once, [a]);
+  assert.deepEqual(toggleChip(once, a), []);
+  // The same key in another list is a different chip.
+  assert.equal(toggleChip(once, chip("host", "C:\\a.exe")).length, 2);
+});
+
+test("a scope replaces the other scope; the others add up", () => {
+  let chips = toggleChip([], chip("scope", "internet", "Internet"));
+  chips = toggleChip(chips, chip("host", "example.com"));
+  chips = toggleChip(chips, chip("scope", "local", "Local network"));
+  assert.deepEqual(chips.map((c) => c.key), ["example.com", "local"]);
+});
+
+test("a list stops taking chips at the service's cap", () => {
+  let chips: Chip[] = [];
+  for (let i = 0; i < 40; i++) chips = toggleChip(chips, chip("host", `h${i}`));
+  assert.equal(chips.length, 32);
+  // A chip of another list still goes in, and a full list can still drop one.
+  assert.equal(toggleChip(chips, chip("app", "x")).length, 33);
+  assert.equal(toggleChip(chips, chip("host", "h0")).length, 31);
+});
+
+test("chips become the request filter", () => {
+  const chips = [chip("app", "a"), chip("host", "h1"), chip("host", "h2"), chip("kind", "HTTPS"), chip("scope", "local")];
+  assert.deepEqual(filterOf(chips), { apps: ["a"], hosts: ["h1", "h2"], kinds: ["HTTPS"], scope: "local" });
+  assert.deepEqual(filterOf([]), { apps: [], hosts: [], kinds: [], scope: null });
+});
+
+test("the chips' key changes with the filter and not with the order", () => {
+  const a = chip("app", "a");
+  const h = chip("host", "h");
+  assert.equal(chipsKey([a, h]), chipsKey([h, a]));
+  assert.notEqual(chipsKey([a]), chipsKey([a, h]));
+  assert.equal(chipsKey([]), "");
+});
+
+test("a list marks its own chips only, and a chip says what it filters", () => {
+  const chips = [chip("app", "a"), chip("host", "h")];
+  assert.deepEqual([...selectedKeys(chips, "host")], ["h"]);
+  assert.deepEqual([...selectedKeys(chips, "kind")], []);
+  assert.equal(chipText(chip("host", "h", "example.com")), "Host: example.com");
+  assert.equal(chipText(chip("scope", "local", "Local network")), "Network: Local network");
 });
