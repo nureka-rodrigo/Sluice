@@ -1,6 +1,6 @@
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js";
-import { fetchHistory, fetchTraffic } from "./historyApi";
-import type { HistoryQuery, TrafficQuery, TrafficReply } from "./types";
+import { fetchHistory, fetchRecent, fetchTraffic } from "./historyApi";
+import type { HistoryQuery, RecentReply, TrafficQuery, TrafficReply } from "./types";
 
 /** How often an open range is read again, so its newest bucket fills in. */
 const REFRESH_MS = 30_000;
@@ -43,6 +43,16 @@ export function createHistory(spec: Accessor<HistorySpec | null>, inTauri: boole
 }
 
 /** The traffic analytics for `spec`, read the same way. The bucket is the one the service used, which may be coarser than asked. */
+/** The last few minutes in fine buckets, read at the live rate. `spec` gives the key only: there is no query. */
+export function createRecent(spec: Accessor<Spec<null> | null>, inTauri: boolean) {
+  return createReading(
+    spec,
+    () => fetchRecent(inTauri),
+    (_query, reply: RecentReply) => reply.bucket_secs,
+    () => TRAFFIC_REFRESH_MS,
+  );
+}
+
 export function createTraffic(
   spec: Accessor<Spec<TrafficQuery> | null>,
   inTauri: boolean,

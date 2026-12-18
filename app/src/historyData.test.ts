@@ -14,6 +14,8 @@ import {
   replySeries,
   totals,
   trafficQuery,
+  recentWindow,
+  rangeSecs,
   windowQuery,
   utcOffsetSecs,
   NO_FILTER,
@@ -198,4 +200,41 @@ test("a picked window asks for its own span with a bucket that fits", () => {
   // Never an empty window.
   assert.equal(windowQuery(nowS, null, now).end, nowS + 60);
   assert.equal(exportName("usage", "selection", now), "sluice-usage-selection-2026-12-18.csv");
+});
+
+test("the fine graph covers the last five minutes of five-second buckets", () => {
+  const reply = {
+    bucket_secs: 5,
+    buckets: Array.from({ length: 72 }, (_, i) => ({ start: 1_000 + i * 5, up: 1, down: 2 })),
+  };
+  const w = recentWindow(reply, rangeSecs("5m"))!;
+  assert.equal(rangeSecs("5m"), 300);
+  // The window ends where the newest bucket ends and is exactly five minutes long.
+  assert.deepEqual(w.window, [1_060, 1_360]);
+  assert.equal(w.buckets.length, 60);
+  assert.equal(w.buckets[0].start, 1_060);
+  assert.equal(w.buckets[59].start, 1_355);
+  assert.equal(recentWindow({ bucket_secs: 5, buckets: [] }, 300), null);
+});
+
+test("a service that began counting a moment ago still gets the full five-minute axis", () => {
+  const reply = {
+    bucket_secs: 5,
+    buckets: Array.from({ length: 24 }, (_, i) => ({ start: 10_000 + i * 5, up: 0, down: 1 })),
+  };
+  const w = recentWindow(reply, 300)!;
+  // Two minutes of data, five minutes of axis: the left part stays empty.
+  assert.equal(w.buckets.length, 24);
+  assert.equal(w.window[1] - w.window[0], 300);
+  assert.equal(w.window[0], 10_000 + 24 * 5 - 300);
+});
+
+test("a fine bucket still filling is not stretched over its whole length", () => {
+  const reply = { buckets: [{ start: 100, up: 0, down: 500 }] };
+  // 3 s into a 5 s bucket: averaged over 3 s.
+  assert.equal(replySeries(reply, 5, 103).down[0], (500 * 8) / 3);
+  // Right at its start: floored at half a bucket (2.5 s), not 10 s.
+  assert.equal(replySeries(reply, 5, 100.5).down[0], (500 * 8) / 2.5);
+  // A minute bucket keeps the 10 s floor.
+  assert.equal(replySeries({ buckets: [{ start: 100, up: 0, down: 600 }] }, 60, 101).down[0], (600 * 8) / 10);
 });

@@ -9,6 +9,7 @@ mod apps;
 mod connections;
 mod history;
 mod peak;
+mod recent;
 mod selfstats;
 mod server;
 mod traffic;
@@ -131,6 +132,7 @@ async fn serve() -> Result<()> {
                 if let (Some(history), Some(rec)) = (&history, recorder.as_mut()) {
                     // A new minute: store the one that just ended.
                     let minute = i64::try_from(ms / 60_000).unwrap_or(0);
+                    rec.recent.advance(ms);
                     let closed = rec.usage.advance(minute);
                     let closed_traffic = rec.traffic.advance(minute, closed.as_ref());
                     if closed.is_some() || closed_traffic.is_some() {
@@ -153,6 +155,7 @@ async fn serve() -> Result<()> {
                     table.record(info, d.pid, d.direction, d.bytes, now);
                     if let Some(rec) = recorder.as_mut() {
                         rec.usage.record(info, d.direction, d.bytes);
+                        rec.recent.record(ms, d.direction, d.bytes);
                     }
                 }
                 let elapsed = tick_elapsed(now, last);

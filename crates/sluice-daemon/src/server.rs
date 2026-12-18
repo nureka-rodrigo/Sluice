@@ -142,6 +142,17 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
                 });
                 send(&mut stream, &response).await?;
             }
+            Request::Recent => {
+                let response = match &history {
+                    Some(history) => Response::Recent {
+                        reply: history.recent_reply(),
+                    },
+                    None => Response::Error {
+                        message: HISTORY_UNAVAILABLE.into(),
+                    },
+                };
+                send(&mut stream, &response).await?;
+            }
             Request::SetLimit { .. } | Request::RemoveLimit { .. } => {
                 send(
                     &mut stream,
@@ -251,6 +262,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::SubscribeConnections => "SubscribeConnections",
         Request::History { .. } => "History",
         Request::Traffic { .. } => "Traffic",
+        Request::Recent => "Recent",
         Request::SetLimit { .. } => "SetLimit",
         Request::RemoveLimit { .. } => "RemoveLimit",
     }
@@ -690,6 +702,53 @@ mod tests {
                 filter: Default::default(),
             },
         }
+    }
+
+    #[tokio::test]
+    async fn recent_without_a_database_says_so() {
+        let (mut client, _tx, _served) = connect(snap(0));
+        handshake(&mut client).await;
+
+        write_frame(&mut client, &Request::Recent).await.unwrap();
+
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            Response::Error {
+                message: "history unavailable".into()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn recent_is_answered_from_memory_and_the_connection_stays_usable() {
+        let history = History::in_memory();
+        {
+            let mut rec = history.recorder();
+            let now = crate::history::unix_secs() as u64 * 1000;
+            rec.recent.advance(now);
+            rec.recent.record(now, sluice_core::Direction::Down, 123);
+        }
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (_tx, rx) = watch::channel(snap(0));
+        let (_frames, frames_rx) = watch::channel(conns(0));
+        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history)));
+        let mut client = client;
+        handshake(&mut client).await;
+
+        write_frame(&mut client, &Request::Recent).await.unwrap();
+
+        let Response::Recent { reply } = read_frame::<_, Response>(&mut client).await.unwrap()
+        else {
+            panic!("not a recent reply");
+        };
+        assert_eq!(reply.bucket_secs, 5);
+        assert_eq!(reply.buckets.iter().map(|b| b.down).sum::<i64>(), 123);
+
+        write_frame(&mut client, &Request::Snapshot).await.unwrap();
+        assert_eq!(
+            read_frame::<_, Response>(&mut client).await.unwrap(),
+            Response::Snapshot { snapshot: snap(0) }
+        );
     }
 
     #[tokio::test]

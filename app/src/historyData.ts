@@ -2,7 +2,7 @@
 // Solid, Tauri or uPlot imports, so Node's type stripping can run the tests
 // without a bundler.
 import { windowBucket } from "./scrubberData.ts";
-import type { HistoryBucket, HistoryQuery, HistoryReply, TrafficFilter, TrafficQuery, TrafficReply } from "./types";
+import type { HistoryBucket, HistoryQuery, HistoryReply, RecentReply, TrafficFilter, TrafficQuery, TrafficReply } from "./types";
 
 const MINUTE = 60;
 const HOUR = 3600;
@@ -29,6 +29,11 @@ const RANGES: Record<RangeId, RangeSpec> = {
 
 export function rangeLabel(id: RangeId): string {
   return RANGES[id].label;
+}
+
+/** How far back a range reaches, in seconds. */
+export function rangeSecs(id: RangeId): number {
+  return RANGES[id].seconds;
 }
 
 /** Bucket length of a range, in seconds. */
@@ -122,12 +127,32 @@ export function replySeries(
   bucket: number,
   nowS: number = Number.POSITIVE_INFINITY,
 ): { t: number[]; down: number[]; up: number[] } {
-  const span = (start: number) => (start + bucket > nowS ? Math.min(bucket, Math.max(MIN_PARTIAL_SPAN, nowS - start)) : bucket);
+  // Never more than half a bucket, so a fine bucket's first seconds are not stretched over its whole length.
+  const floor = Math.min(MIN_PARTIAL_SPAN, bucket / 2);
+  const span = (start: number) => (start + bucket > nowS ? Math.min(bucket, Math.max(floor, nowS - start)) : bucket);
   return {
     t: reply.buckets.map((b) => b.start),
     down: reply.buckets.map((b) => (b.down * 8) / span(b.start)),
     up: reply.buckets.map((b) => (b.up * 8) / span(b.start)),
   };
+}
+
+/**
+ * The window of the fine graph and the buckets in it: the last `seconds`
+ * ending where the newest bucket ends, whole buckets only. The window is
+ * fixed to that length even when the service has not been counting that long,
+ * so the axis always shows the same stretch of time and the unwatched part
+ * stays empty. Null when there is no bucket.
+ */
+export function recentWindow(
+  reply: Pick<RecentReply, "bucket_secs" | "buckets">,
+  seconds: number,
+): { buckets: HistoryBucket[]; window: [number, number] } | null {
+  const last = reply.buckets[reply.buckets.length - 1];
+  if (!last) return null;
+  const end = last.start + reply.bucket_secs;
+  const start = end - seconds;
+  return { buckets: reply.buckets.filter((b) => b.start >= start), window: [start, end] };
 }
 
 /** The shortest stretch a still-filling bucket is averaged over, in seconds. */

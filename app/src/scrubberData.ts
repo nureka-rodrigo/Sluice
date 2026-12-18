@@ -85,13 +85,33 @@ export function visible(sel: Selection | null, lo: number, bucket: number): bool
   return sel !== null && (sel.to === null || sel.to - Math.max(lo, sel.from) >= minSpan(bucket));
 }
 
-/** A closed SVG path for an area chart of `values` over a `w` x `h` box, scaled to the largest value. */
+/**
+ * A closed SVG path for an area chart of `values` over a `w` x `h` box, scaled
+ * to the largest value. The top edge is a smooth curve through the points
+ * (a monotone cubic, so it never rises above or dips below the points it
+ * joins) and runs flat out to both sides.
+ */
 export function areaPath(values: number[], w: number, h: number): string {
   const n = values.length;
   if (n === 0) return "";
   const max = Math.max(...values, 1);
   const step = w / n;
-  const y = (v: number) => (h - (v / max) * (h - 2)).toFixed(1);
-  const pts = values.map((v, i) => `L${((i + 0.5) * step).toFixed(1)},${y(v)}`);
-  return `M0,${h} ${pts.join(" ")} L${w},${h} Z`;
+  const xs = values.map((_, i) => (i + 0.5) * step);
+  const ys = values.map((v) => h - (v / max) * (h - 2));
+  const f = (v: number) => v.toFixed(1);
+
+  // Slopes at the points: zero at a peak or a dip, else the harmonic mean of the slopes either side.
+  const d = values.slice(1).map((_, i) => (ys[i + 1] - ys[i]) / step);
+  const m = values.map((_, i) => {
+    if (i === 0) return d[0] ?? 0;
+    if (i === n - 1) return d[n - 2];
+    return d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]);
+  });
+
+  let path = `M0,${f(h)} L0,${f(ys[0])} L${f(xs[0])},${f(ys[0])}`;
+  for (let i = 0; i < n - 1; i++) {
+    const third = step / 3;
+    path += ` C${f(xs[i] + third)},${f(ys[i] + m[i] * third)} ${f(xs[i + 1] - third)},${f(ys[i + 1] - m[i + 1] * third)} ${f(xs[i + 1])},${f(ys[i + 1])}`;
+  }
+  return `${path} L${f(w)},${f(ys[n - 1])} L${f(w)},${f(h)} Z`;
 }

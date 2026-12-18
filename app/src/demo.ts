@@ -5,6 +5,7 @@ import type {
   HistoryQuery,
   HistoryReply,
   Peak,
+  RecentReply,
   Snapshot,
   TrafficQuery,
   TrafficReply,
@@ -176,6 +177,26 @@ export function demoHistory(q: HistoryQuery): HistoryReply {
   }
   apps.sort((x, y) => y.up + y.down - (x.up + x.down));
   return { buckets, apps };
+}
+
+/** Made-up last six minutes in five-second buckets, shaped like the service's answer. */
+export function demoRecent(): RecentReply {
+  const bucket = 5;
+  const last = Math.floor(Date.now() / 1000 / bucket) * bucket;
+  const buckets = [];
+  for (let start = last - 360 + bucket; start <= last; start += bucket) {
+    let up = 0;
+    let down = 0;
+    APPS.forEach((a, i) => {
+      const b = demoBytes(a, i, start, bucket, 0);
+      up += b.up;
+      down += b.down;
+    });
+    // Short-lived bursts, so the fine graph looks like traffic and not a line.
+    const burst = 0.6 + 0.4 * Math.sin(start / 7) * Math.sin(start / 23) + 0.5 * Math.max(0, Math.sin(start / 41)) ** 4;
+    buckets.push({ start, up: Math.round(up * burst), down: Math.round(down * burst) });
+  }
+  return { bucket_secs: bucket, from: last - 360, buckets };
 }
 
 /** Where each demo app sends its bytes: a host, a traffic type, a side of the router, and a share of the app's traffic. */

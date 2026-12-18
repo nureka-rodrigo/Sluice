@@ -12,8 +12,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::transport::{self, ClientConnection};
 use crate::{
-    read_frame, write_frame, ConnectionsFrame, HistoryQuery, HistoryReply, Request, Response,
-    Snapshot, TrafficQuery, TrafficReply, PROTOCOL_VERSION,
+    read_frame, write_frame, ConnectionsFrame, HistoryQuery, HistoryReply, RecentReply, Request,
+    Response, Snapshot, TrafficQuery, TrafficReply, PROTOCOL_VERSION,
 };
 
 /// Why a client could not connect, subscribe or keep reading.
@@ -127,6 +127,26 @@ where
 pub async fn query_traffic(query: &TrafficQuery) -> Result<TrafficReply, ClientError> {
     let stream = transport::connect().await.map_err(connect_error)?;
     query_traffic_over(verified(stream)?, query).await
+}
+
+/// Connect to the daemon's default endpoint and ask for the last few minutes
+/// in five-second buckets: one request, one answer, then the connection closes.
+pub async fn query_recent() -> Result<RecentReply, ClientError> {
+    let stream = transport::connect().await.map_err(connect_error)?;
+    query_recent_over(verified(stream)?).await
+}
+
+/// Say hello over `stream`, ask for the recent buckets, read the answer. Skips
+/// the owner check: tests and in-memory streams only.
+pub async fn query_recent_over<S>(stream: S) -> Result<RecentReply, ClientError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut stream = greet_and_send(stream, &Request::Recent).await?;
+    match read_response(&mut stream).await? {
+        Response::Recent { reply } => Ok(reply),
+        other => Err(unexpected(other)),
+    }
 }
 
 /// Say hello over `stream`, ask for traffic, read the answer. Skips the owner
@@ -508,6 +528,34 @@ mod tests {
         let reply = query_traffic_over(client, &query).await.unwrap();
 
         assert_eq!(reply, TrafficReply::default());
+        daemon.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn recent_buckets_are_asked_for_and_returned() {
+        let (client, mut server) = duplex(4096);
+        let daemon = tokio::spawn(async move {
+            let _: Request = read_frame(&mut server).await.unwrap();
+            let hello = Response::Hello {
+                protocol: PROTOCOL_VERSION,
+                daemon_version: "1.0.0".into(),
+            };
+            write_frame(&mut server, &hello).await.unwrap();
+            let got: Request = read_frame(&mut server).await.unwrap();
+            assert_eq!(got, Request::Recent);
+            let reply = Response::Recent {
+                reply: RecentReply {
+                    bucket_secs: 5,
+                    from: 100,
+                    buckets: vec![],
+                },
+            };
+            write_frame(&mut server, &reply).await.unwrap();
+        });
+
+        let reply = query_recent_over(client).await.unwrap();
+
+        assert_eq!((reply.bucket_secs, reply.from), (5, 100));
         daemon.await.unwrap();
     }
 
