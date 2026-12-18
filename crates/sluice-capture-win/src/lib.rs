@@ -254,12 +254,16 @@ impl Shared {
         if record.event_id() != DNS_QUERY_COMPLETED {
             return;
         }
+        let data = user_data(record);
         let decoded = (record.version() == dns::QUERY_COMPLETED_VERSION)
-            .then(|| dns::decode_query_completed(user_data(record)))
+            .then(|| dns::decode_query_completed(data))
             .flatten();
         let Some((name, status, results)) = decoded else {
             if !self.dns_parse_warned.swap(true, Ordering::Relaxed) {
                 tracing::warn!(
+                    version = record.version(),
+                    expected_version = dns::QUERY_COMPLETED_VERSION,
+                    user_data_len = data.len(),
                     "DNS-Client query event has an unexpected layout; host names may be missing"
                 );
             }

@@ -86,7 +86,7 @@ async fn serve() -> Result<()> {
     let mut flow_deltas: Vec<FlowDelta> = Vec::with_capacity(FLOW_BUFFER);
     let mut flows_ok = true;
     let mut tables = TableCache::new();
-    let mut tracker = ConnectionTracker::new(Instant::now());
+    let mut tracker = ConnectionTracker::new();
     let mut resolved: HashMap<Pid, AppInfo> = HashMap::new();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     // After a stall, carry on a second later instead of firing a burst.

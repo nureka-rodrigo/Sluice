@@ -42,8 +42,9 @@ pub const FLOW_BUFFER: usize = 8_192;
 
 /// Most rows the tracker holds, open or closed. A flood of flows (port scan,
 /// torrent) would otherwise keep up to [`UDP_IDLE`] seconds of 8,192 new
-/// flows each. Flows past this are counted in `untracked`, like the capture's
-/// own flow-table overflow.
+/// flows each. Rows the tracker has no room for add to `untracked` (one per
+/// row), as the capture's own flow-table overflow (counted in packets) does:
+/// a full-table signal, not a count of flows.
 pub const MAX_TRACKED_ROWS: usize = 16_384;
 
 /// Longest host name listed, in characters (a DNS name is at most 253).
@@ -127,9 +128,9 @@ pub struct ConnectionTracker {
 }
 
 impl ConnectionTracker {
-    /// `started` is when the daemon started; rows seen on the first tick
-    /// were already open then.
-    pub fn new(_started: Instant) -> Self {
+    /// Rows seen on the first tick were already open when the daemon
+    /// started.
+    pub fn new() -> Self {
         Self {
             rows: HashMap::new(),
             resolved: HashMap::new(),
@@ -540,7 +541,7 @@ mod tests {
         fn new() -> Self {
             let base = Instant::now();
             Self {
-                tracker: ConnectionTracker::new(base),
+                tracker: ConnectionTracker::new(),
                 base,
             }
         }
