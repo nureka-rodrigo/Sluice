@@ -6,6 +6,7 @@
 //! usage history on disk. Service registration and limits come later.
 
 mod apps;
+mod cli;
 mod connections;
 mod history;
 mod peak;
@@ -35,6 +36,19 @@ use crate::selfstats::SelfStats;
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn main() -> ExitCode {
+    match cli::parse(std::env::args().skip(1)) {
+        Ok(cli::Command::Console) => {}
+        Ok(_) => {
+            // Replaced by the service commands in the next steps.
+            eprintln!("sluiced: that command is not built yet");
+            return ExitCode::from(cli::EXIT_FAILED);
+        }
+        Err(e) => {
+            eprintln!("sluiced: {e}");
+            return ExitCode::from(cli::EXIT_USAGE);
+        }
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
