@@ -423,7 +423,7 @@ test("connections_empty_row_keeps_the_column_count", () => {
   const empty = view.match(/<tr class="empty">([\s\S]*?)<\/tr>/)?.[1] ?? "";
   assert.ok(empty !== "", "the empty-state row exists");
   assert.ok(!/colSpan=\{8\}/.test(view), "no row spans all eight columns: two are hidden when narrow and would become anonymous columns");
-  assert.ok(/<td colSpan=\{6\}>\{emptyText\(\)\}<\/td>/.test(empty), "the empty message spans the six columns that always show");
+  assert.ok(/<td colSpan=\{6\}>\{emptyContent\(\)\}<\/td>/.test(empty), "the empty message spans the six columns that always show");
   assert.ok(/<td class="conn__proto" \/>/.test(empty) && /<td class="conn__state" \/>/.test(empty), "the two hideable columns get their own cells");
   // Every row type: spans plus cells equal the eight header columns (the hideable ones included).
   const header = (view.match(/\{ key: "\w+", label:/g) ?? []).length;
@@ -450,4 +450,31 @@ test("active_connections_card", () => {
   // .card clips its overflow, so an outset ring would be cut off.
   assert.ok(ring.some((r) => /^-/.test(r.get("outline-offset") ?? "")), "the focus ring sits inside the card");
   assert.ok(decls(styles, ".stat--action:hover").some((r) => r.has("background")), "the card has a hover layer");
+});
+
+test("one loading spinner is used wherever the app waits for data", () => {
+  for (const file of ["./views/Live.tsx", "./views/History.tsx", "./views/Connections.tsx"]) {
+    const src = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.ok(/import Loading from "\.\.\/Loading"/.test(src), `${file} uses the shared Loading component`);
+    assert.ok(!/(Reading|Loading) (history|connections)…/.test(src), `${file} has no loading text`);
+  }
+  assert.ok(/@keyframes spinner-turn/.test(styles) && /@keyframes spinner-dash/.test(styles), "the spinner animates");
+  assert.ok(
+    decls(styles, ".spinner").some((r) => r.get("color") === "var(--md-sys-color-primary)"),
+    "the spinner takes the primary colour from the theme",
+  );
+  assert.ok(/prefers-reduced-motion: reduce[\s\S]*animation: none !important/.test(styles), "reduced motion stops it");
+});
+
+test("quick answers show no spinner and no flicker", () => {
+  assert.ok(
+    decls(styles, ".loading").some((r) => /loading-in 120ms linear 200ms backwards/.test(r.get("animation") ?? "")),
+    "the spinner stays hidden for the first 200 ms",
+  );
+  assert.ok(
+    decls(styles, ".chart--stale").some((r) => r.get("transition-delay") === "200ms"),
+    "a stale chart dims only after 200 ms",
+  );
+  const hook = readFileSync(new URL("./useHistory.ts", import.meta.url), "utf8");
+  assert.ok(!/setEntry\(null\);\s*setFailed\(false\);\s*\}\s*if \(s\.key/.test(hook), "a new range keeps the old reply until the new one arrives");
 });

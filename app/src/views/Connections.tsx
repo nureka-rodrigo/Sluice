@@ -18,6 +18,7 @@ import {
 import { connectionStream } from "../connectionsStream";
 import { demoConnections } from "../demo";
 import { formatRate } from "../format";
+import Loading from "../Loading";
 import { CheckIcon, ChevronIcon } from "../icons";
 import { avatarLetter } from "../live";
 import type { Connection, ConnectionsFrame } from "../types";
@@ -144,6 +145,9 @@ export default function Connections(props: Props) {
   const omitted = () => shown()?.omitted ?? 0;
 
   const emptyText = () => emptyMessage(props.connected, props.query, (shown()?.rows.length ?? 0) > 0);
+  // Connected, but the first frame has not arrived: "No open connections" would be a guess.
+  const loading = () => props.connected && shown() === null;
+  const emptyContent = () => (loading() ? <Loading label="Reading connections" /> : emptyText());
 
   const sortBy = (key: SortKey, first: "asc" | "desc") => {
     if (sortKey() === key) {
@@ -337,7 +341,7 @@ export default function Connections(props: Props) {
                 fallback={
                   <tr class="empty">
                     {/* Spans the six columns that always show; the hidden two keep the cell count at eight. */}
-                    <td colSpan={6}>{emptyText()}</td>
+                    <td colSpan={6}>{emptyContent()}</td>
                     <td class="conn__proto" />
                     <td class="conn__state" />
                   </tr>

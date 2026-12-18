@@ -15,6 +15,8 @@ interface Props {
   series: Series;
   /** A fixed time window, `[from, to]` in unix seconds, for history. Without it the chart follows live samples. */
   window?: [number, number];
+  /** The data is from the previous range and a new one is on its way: dim the chart if that takes a moment. */
+  stale?: boolean;
 }
 
 /** Total download and upload over time. Fills its parent, which must have a size of its own. */
@@ -135,7 +137,7 @@ export default function ActivityChart(props: Props) {
   };
 
   return (
-    <div class="chart" ref={host} role="img" aria-label={label()}>
+    <div class="chart" classList={{ "chart--stale": props.stale }} ref={host} role="img" aria-label={label()}>
       <div class="chart__plot" ref={mount} />
     </div>
   );

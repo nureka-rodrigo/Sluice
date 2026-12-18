@@ -1,9 +1,10 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import ActivityChart from "../ActivityChart";
 import { formatBytes } from "../format";
-import { appsCsv, bucketSecs, bucketsCsv, exportName, rangeLabel, rangeQuery, replySeries, totals, type RangeId } from "../historyData";
+import { appsCsv, bucketsCsv, exportName, rangeLabel, rangeQuery, replySeries, totals, type RangeId } from "../historyData";
 import { saveExport } from "../historyApi";
 import { AppsIcon, CloseIcon } from "../icons";
+import Loading from "../Loading";
 import RangeButtons from "../RangeButtons";
 import type { HistoryApp } from "../types";
 import { createHistory } from "../useHistory";
@@ -39,12 +40,13 @@ export default function History(props: Props) {
     return { key: id, build: (now) => rangeQuery(id, now, app) };
   }, props.inTauri);
 
-  const bucket = () => bucketSecs(range());
+  // The reply brings its own bucket: while the next range loads, the old one stays up.
   const chart = createMemo(() => {
     const reply = history.data();
     if (!reply || reply.buckets.length === 0) return null;
-    const series = replySeries(reply, bucket());
-    return { series, window: [series.t[0], series.t[series.t.length - 1] + bucket()] as [number, number] };
+    const bucket = history.bucket();
+    const series = replySeries(reply, bucket);
+    return { series, window: [series.t[0], series.t[series.t.length - 1] + bucket] as [number, number] };
   });
   const sum = createMemo(() => {
     const reply = history.data();
@@ -64,9 +66,9 @@ export default function History(props: Props) {
   createEffect(() => props.onApps(apps().filter((a) => a.app !== "")));
 
   const unavailable = () => history.failed() || !props.connected;
+  const loading = () => !unavailable() && history.data() === null;
   const emptyText = () => {
     if (unavailable()) return "History is not available. It shows here once the Sluice service is running.";
-    if (history.data() === null) return "Reading history…";
     const q = props.query.trim();
     return q === "" ? "No usage recorded in this range yet." : `No apps match “${q}”`;
   };
@@ -78,8 +80,8 @@ export default function History(props: Props) {
 
   const save = async (what: "usage" | "apps") => {
     const reply = history.data();
-    if (!reply) return;
-    const text = what === "usage" ? bucketsCsv(reply, bucket()) : appsCsv(reply);
+    if (!reply || !history.fresh()) return;
+    const text = what === "usage" ? bucketsCsv(reply, history.bucket()) : appsCsv(reply);
     try {
       const where = await saveExport(exportName(what, range(), new Date()), text, props.inTauri);
       setSaved(`Saved to ${where}`);
@@ -87,6 +89,9 @@ export default function History(props: Props) {
       setSaved(`Could not save: ${typeof e === "string" ? e : "unknown error"}`);
     }
   };
+
+  /** The spinner while history is being read, else the reason there is nothing to show. */
+  const emptyContent = () => (loading() ? <Loading label="Reading history" /> : emptyText());
 
   const share = (a: HistoryApp) => (grand() > 0 ? ((a.up + a.down) / grand()) * 100 : 0);
 
@@ -115,18 +120,27 @@ export default function History(props: Props) {
             </button>
           </Show>
         </div>
-        <Show when={chart()} fallback={<p class="panel__empty chart-note">{emptyText()}</p>}>
-          {(c) => <ActivityChart series={c().series} window={c().window} />}
+        <Show
+          when={chart()}
+          fallback={
+            <div class="chart-note">
+              <Show when={loading()} fallback={<p class="panel__empty">{emptyText()}</p>}>
+                <Loading label="Reading history" />
+              </Show>
+            </div>
+          }
+        >
+          {(c) => <ActivityChart series={c().series} window={c().window} stale={!history.fresh()} />}
         </Show>
       </section>
 
       <section class="card">
         <div class="history-list-head">
           <h2 class="panel__title">Apps</h2>
-          <button type="button" class="text-btn" disabled={!history.data()} onClick={() => save("usage")}>
+          <button type="button" class="text-btn" disabled={!history.fresh()} onClick={() => save("usage")}>
             Export chart (CSV)
           </button>
-          <button type="button" class="text-btn" disabled={!history.data()} onClick={() => save("apps")}>
+          <button type="button" class="text-btn" disabled={!history.fresh()} onClick={() => save("apps")}>
             Export apps (CSV)
           </button>
         </div>
@@ -157,7 +171,7 @@ export default function History(props: Props) {
               each={apps()}
               fallback={
                 <tr class="empty">
-                  <td colSpan={6}>{emptyText()}</td>
+                  <td colSpan={6}>{emptyContent()}</td>
                 </tr>
               }
             >
