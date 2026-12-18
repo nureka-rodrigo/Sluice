@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 #[cfg(windows)]
 pub fn install_roots() -> Vec<PathBuf> {
     ["ProgramFiles", "ProgramFiles(x86)", "SystemRoot"]
-        .iter()
-        .filter_map(|name| std::env::var_os(name))
+        .into_iter()
+        .filter_map(std::env::var_os)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .collect()
