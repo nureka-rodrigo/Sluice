@@ -81,6 +81,11 @@ impl State {
         }
     }
 
+    /// Starting or stopping: the service refuses control requests now.
+    pub fn is_pending(self) -> bool {
+        matches!(self, State::StartPending | State::StopPending)
+    }
+
     /// Paused states do not occur (the service accepts neither), but a
     /// paused service is alive, so it counts as running.
     pub fn from_raw(state: ServiceState) -> Self {
@@ -124,6 +129,26 @@ fn state_of(service: &Service) -> Result<State> {
     Ok(State::from_raw(status.current_state))
 }
 
+/// The state once any start or stop in progress has finished. A pending
+/// service rejects stop requests, so callers wait it out first.
+fn settle(service: &Service) -> Result<State> {
+    let began = Instant::now();
+    loop {
+        let state = state_of(service)?;
+        if !state.is_pending() {
+            return Ok(state);
+        }
+        if began.elapsed() > START_LIMIT {
+            bail!(
+                "the service is still {} after {} s",
+                state.as_str(),
+                START_LIMIT.as_secs()
+            );
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 /// Poll until `done` is true for the state, or `limit` passes. `fail` can
 /// end the wait early with a message.
 fn wait(
@@ -156,6 +181,13 @@ pub fn status(name: &str) -> Result<State> {
     }
 }
 
+/// What `install` needs on the service handle. Restart actions in the
+/// failure policy need SERVICE_START too, or ChangeServiceConfig2 fails with
+/// access denied.
+fn install_access() -> ServiceAccess {
+    ServiceAccess::CHANGE_CONFIG | ServiceAccess::START
+}
+
 fn service_info(name: &str, exe: &Path) -> ServiceInfo {
     ServiceInfo {
         name: name.into(),
@@ -167,8 +199,10 @@ fn service_info(name: &str, exe: &Path) -> ServiceInfo {
         executable_path: exe.to_path_buf(),
         launch_arguments: vec!["service".into()],
         dependencies: vec![],
-        // LocalSystem: ETW and the pipe owner check assume it.
-        account_name: None,
+        // LocalSystem: ETW and the pipe owner check assume it. Named rather
+        // than `None`, which would leave an existing service's account alone,
+        // so Repair puts it back.
+        account_name: Some("LocalSystem".into()),
         account_password: None,
     }
 }
@@ -186,7 +220,7 @@ pub fn install(name: &str, exe: &Path, allow_any_path: bool) -> Result<()> {
     }
     let info = service_info(name, exe);
     let manager = manager(ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE)?;
-    let service = match manager.open_service(name, ServiceAccess::CHANGE_CONFIG) {
+    let service = match manager.open_service(name, install_access()) {
         Ok(service) => {
             service
                 .change_config(&info)
@@ -194,7 +228,7 @@ pub fn install(name: &str, exe: &Path, allow_any_path: bool) -> Result<()> {
             service
         }
         Err(e) if code(&e) == Some(DOES_NOT_EXIST) => manager
-            .create_service(&info, ServiceAccess::CHANGE_CONFIG)
+            .create_service(&info, install_access())
             .context("could not create the service")?,
         Err(e) => return Err(e).context("could not open the service"),
     };
@@ -243,8 +277,9 @@ fn not_installed(name: &str) -> anyhow::Error {
 pub fn start(name: &str) -> Result<()> {
     let access = ServiceAccess::START | ServiceAccess::QUERY_STATUS;
     let service = open(name, access)?.ok_or_else(|| not_installed(name))?;
-    if matches!(state_of(&service)?, State::Running | State::StartPending) {
-        return wait_running(&service);
+    // Already starting or stopping: let that finish, then decide.
+    if settle(&service)? == State::Running {
+        return Ok(());
     }
     match service.start::<&str>(&[]) {
         Err(e) if code(&e) == Some(ALREADY_RUNNING) => {}
@@ -278,7 +313,7 @@ pub fn stop(name: &str) -> Result<()> {
 
 /// Ask the service to stop and wait until it has. Fine if it is stopped.
 fn stop_service(service: &Service) -> Result<()> {
-    if state_of(service)? == State::Stopped {
+    if settle(service)? == State::Stopped {
         return Ok(());
     }
     match service.stop() {
@@ -326,17 +361,21 @@ fn service_main(_arguments: Vec<OsString>) {
     run_service();
 }
 
-/// A service has no console, so log to the data folder.
+/// A service has no console, so log to the data folder. If the standard
+/// folder cannot be locked down, log nowhere rather than into a folder others
+/// may control (the daemon rotates and deletes log files as SYSTEM).
 fn init_file_logging() {
-    // Lock the folder first so the log is born inside it.
-    if datadir::is_default() {
-        let _ = datadir::secure(&datadir::data_dir());
-    }
-    let writer = Mutex::new(RotatingFile::open(datadir::log_path(), LOG_CAP));
+    let dir = datadir::data_dir();
+    let writer: Box<dyn std::io::Write + Send> =
+        if datadir::prepare(&dir, datadir::is_default()).is_ok() {
+            Box::new(RotatingFile::open(datadir::log_path(), LOG_CAP))
+        } else {
+            Box::new(std::io::sink())
+        };
     let _ = tracing_subscriber::fmt()
         .with_env_filter(crate::env_filter())
         .with_ansi(false)
-        .with_writer(writer)
+        .with_writer(Mutex::new(writer))
         .try_init();
 }
 
@@ -497,11 +536,9 @@ fn install_command(name: &str, allow_any_path: bool) -> Result<()> {
         );
     }
     // Lock the data folder now; the daemon does it at every start too.
-    if datadir::is_default() {
-        if let Err(e) = datadir::secure(&datadir::data_dir()) {
-            eprintln!("sluiced: warning: could not lock down the data folder: {e}");
-        }
-    }
+    let dir = datadir::data_dir();
+    datadir::prepare(&dir, datadir::is_default())
+        .with_context(|| format!("could not set up {}", dir.display()))?;
     println!("The {name} service is installed. Start it with `sluiced start`.");
     Ok(())
 }
@@ -598,6 +635,33 @@ mod tests {
             State::from_raw(ServiceState::StopPending),
             State::StopPending
         );
+    }
+
+    #[test]
+    fn only_the_pending_states_are_waited_out() {
+        // A service that is starting or stopping refuses control requests
+        // (ERROR_SERVICE_CANNOT_ACCEPT_CTRL), so stop, start and uninstall
+        // wait for it to settle first.
+        assert!(State::StartPending.is_pending());
+        assert!(State::StopPending.is_pending());
+        assert!(!State::Running.is_pending());
+        assert!(!State::Stopped.is_pending());
+        assert!(!State::NotInstalled.is_pending());
+    }
+
+    #[test]
+    fn install_asks_for_the_start_right_that_restart_actions_need() {
+        // ChangeServiceConfig2 with a restart action fails with access
+        // denied unless the handle also has SERVICE_START.
+        let access = install_access();
+        assert!(access.contains(ServiceAccess::CHANGE_CONFIG | ServiceAccess::START));
+    }
+
+    #[test]
+    fn repair_puts_the_service_back_on_local_system() {
+        // `None` would mean "leave the account alone" on an existing service.
+        let info = service_info("X", Path::new(r"C:\Program Files\Sluice\sluiced.exe"));
+        assert_eq!(info.account_name, Some("LocalSystem".into()));
     }
 
     #[test]

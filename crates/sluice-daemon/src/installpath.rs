@@ -7,12 +7,18 @@
 
 use std::path::{Path, PathBuf};
 
-/// The folders `install` accepts: Program Files (both) and Windows.
+/// The folders `install` accepts: Program Files, both. Not the Windows
+/// folder: parts of it (Tracing, Temp, Tasks) are writable by ordinary users.
 #[cfg(windows)]
 pub fn install_roots() -> Vec<PathBuf> {
-    ["ProgramFiles", "ProgramFiles(x86)", "SystemRoot"]
+    roots_from(|name| std::env::var_os(name))
+}
+
+/// The roots, given a way to read environment variables.
+fn roots_from(get: impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)"]
         .into_iter()
-        .filter_map(std::env::var_os)
+        .filter_map(get)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .collect()
@@ -133,5 +139,30 @@ mod tests {
             Path::new(r"Sluice\sluiced.exe"),
             &[PathBuf::from("Sluice")]
         ));
+    }
+
+    #[test]
+    fn windows_folder_is_not_an_install_root() {
+        // Some folders under Windows (Tracing, Temp, Tasks) let ordinary
+        // users write, so the Windows folder cannot be trusted as a whole.
+        let env = |name: &str| match name {
+            "ProgramFiles" => Some(std::ffi::OsString::from(r"C:\Program Files")),
+            "ProgramFiles(x86)" => Some(std::ffi::OsString::from(r"C:\Program Files (x86)")),
+            "SystemRoot" => Some(std::ffi::OsString::from(r"C:\Windows")),
+            _ => None,
+        };
+        assert_eq!(
+            roots_from(env),
+            [
+                PathBuf::from(r"C:\Program Files"),
+                PathBuf::from(r"C:\Program Files (x86)")
+            ]
+        );
+    }
+
+    #[test]
+    fn unset_or_empty_variables_give_no_root() {
+        let env = |name: &str| (name == "ProgramFiles").then(std::ffi::OsString::new);
+        assert!(roots_from(env).is_empty());
     }
 }

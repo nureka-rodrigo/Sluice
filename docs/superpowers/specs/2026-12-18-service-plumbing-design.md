@@ -70,7 +70,7 @@ Exit codes: `0` done, `1` failed (the reason goes to stderr), `2` bad arguments,
 - Name `Sluice`, display name "Sluice network monitor", a one-line description, own process, start type **automatic** (not delayed, so boot traffic is counted) and account **LocalSystem** (my call: ETW and the existing pipe owner check already assume it; a restricted account is later hardening).
 - The binary path is the quoted full path of the running exe followed by ` service`.
 - **Failure actions:** restart after 5 s, 30 s, then 60 s; the counter resets after a day (my call). A crash is not left as a dead service.
-- **Safe location rule (my call, security):** `install` refuses unless the exe sits under `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%SystemRoot%`. Those are writable only by administrators. A copy in Downloads or `target\debug` would let any local user swap the binary and run code as SYSTEM. The portable first-run (PR 2) copies `sluiced.exe` into Program Files first, then installs it. `--allow-any-path` skips the rule for developers, prints a warning, and is not offered by the GUI.
+- **Safe location rule (my call, security):** `install` refuses unless the exe sits under `%ProgramFiles%` or `%ProgramFiles(x86)%`, which are writable only by administrators. The Windows folder is not accepted: parts of it (Tracing, Temp, Tasks) let ordinary users write. A Program Files subfolder with weak permissions would still pass, since the check reads the path and not the permissions. A copy in Downloads or `target\debug` would let any local user swap the binary and run code as SYSTEM. The portable first-run (PR 2) copies `sluiced.exe` into Program Files first, then installs it. `--allow-any-path` skips the rule for developers, prints a warning, and is not offered by the GUI.
 - Running `install` on an existing service changes its configuration in place (path, account, failure actions) and leaves its state alone.
 
 ### Running as a service
@@ -84,7 +84,8 @@ Exit codes: `0` done, `1` failed (the reason goes to stderr), `2` bad arguments,
 
 - A new `datadir` module owns the folder: the path rule moves out of `history.rs`, and `SLUICE_DATA_DIR` still overrides it. The override is a developer setting, so its ACL is left alone.
 - At every daemon start, for the default folder: create it if needed, then apply a protected DACL `D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` (SYSTEM and Administrators, full, inherited by children). Applying to an existing folder updates the files in it, so a database made before this change is locked too. Doing it on every start makes `install`, the portable path and Repair behave alike.
-- If the ACL cannot be applied the daemon logs a warning and carries on. Monitoring matters more than the lock, and the next start tries again.
+- `ProgramData` lets any user create folders, so a user could make `Sluice` first and keep owning it. An existing folder is therefore trusted only if it is a real folder owned by SYSTEM or Administrators. Anything else (a file, a link or junction, a folder another user owns) is renamed to `Sluice.untrusted-<unix seconds>` next to it, not deleted, and a new folder is created. The new folder gets its owner (Administrators) and protected DACL in the creating call itself, so there is no window with open permissions. A trusted folder only gets the DACL applied again.
+- If the standard folder cannot be locked down, the daemon runs without history, and the service logs nowhere, instead of using a folder others may control. It rotates and deletes log files as SYSTEM, so a user-controlled folder would be an escalation route. An override folder (`SLUICE_DATA_DIR`) is created as it is.
 
 ### Logging
 
@@ -111,6 +112,7 @@ In `crates/sluice-daemon/src`, all `cfg(windows)` except where noted: `cli.rs` (
 ## Open items
 
 - Elevated live check of the whole chain (above). Not possible in an unelevated dev session, and not yet done. The elevated tests (`service::tests`, `datadir::tests::acl`, `tests/service_lifecycle.rs`) skipped in the unelevated dev session where this was built; they run on CI, which is elevated.
+- Changed after the whole-branch review: `install` opens the service with SERVICE_START as well (restart actions need it), Repair sets the account to LocalSystem, stop, start and uninstall wait out a pending start or stop, `%SystemRoot%` is not an install root, and the data folder rule above.
 - Built differently from the first draft: the `windows-service` crate quotes the registered command line itself, so there is no own quoting helper, and the log file and data-folder lock start inside the service thread, so a console run of `sluiced service` never touches the data folder.
 - The portable first-run copy into Program Files (PR 2) and the installer's own copy (PR 4) must meet the safe-location rule.
 - Letting standard users start and stop the service without UAC would need a service DACL change. Not planned.

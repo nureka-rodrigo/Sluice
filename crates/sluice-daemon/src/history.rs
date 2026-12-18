@@ -139,15 +139,10 @@ impl History {
     /// Open (or create) the database in the data folder.
     pub fn open_default() -> anyhow::Result<Self> {
         let dir = datadir::data_dir();
-        std::fs::create_dir_all(&dir)
-            .with_context(|| format!("could not create {}", dir.display()))?;
-        // Lock the folder before the database goes in. A failure is not
-        // fatal: monitoring matters more, and the next start tries again.
-        if datadir::is_default() {
-            if let Err(e) = datadir::secure(&dir) {
-                tracing::warn!(error = %e, "could not lock down the data folder");
-            }
-        }
+        // No history rather than history in a folder others may control: if
+        // the standard folder cannot be locked down, the daemon runs without.
+        datadir::prepare(&dir, datadir::is_default())
+            .with_context(|| format!("could not set up {}", dir.display()))?;
         let path = dir.join("history.db");
         let store =
             Store::open(&path).with_context(|| format!("could not open {}", path.display()))?;

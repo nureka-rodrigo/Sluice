@@ -77,6 +77,13 @@ fn install_start_serve_stop_uninstall() {
         dir: dir.clone(),
     };
 
+    let program_data = std::env::var_os("ProgramData").expect("ProgramData");
+    let log = PathBuf::from(program_data)
+        .join("Sluice")
+        .join("logs")
+        .join("sluiced.log");
+    let log_len_before = std::fs::metadata(&log).map_or(0, |m| m.len() as usize);
+
     ok(&exe, &["install", "--allow-any-path"]);
     assert!(ok(&exe, &["status", "--json"]).contains(r#""state":"stopped""#));
 
@@ -103,13 +110,10 @@ fn install_start_serve_stop_uninstall() {
     ok(&exe, &["stop"]);
     assert!(ok(&exe, &["status", "--json"]).contains(r#""state":"stopped""#));
 
-    // A service has no console, so its log file is the only record.
-    let program_data = std::env::var_os("ProgramData").expect("ProgramData");
-    let log = PathBuf::from(program_data)
-        .join("Sluice")
-        .join("logs")
-        .join("sluiced.log");
-    let text = std::fs::read_to_string(&log).expect("service log");
+    // A service has no console, so its log file is the only record. Only
+    // what this run added counts: the file is appended to across runs.
+    let bytes = std::fs::read(&log).expect("service log");
+    let text = String::from_utf8_lossy(&bytes[log_len_before.min(bytes.len())..]);
     assert!(text.contains("sluiced starting"), "{text}");
     assert!(text.contains("shutting down"), "{text}");
 
