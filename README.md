@@ -19,7 +19,8 @@
 
 | Release | Features |
 |---|---|
-| v1 | Live per-app upload/download, connections view, usage history (per app, per day), upload caps per app, block an app |
+| v1 | Live per-app upload/download, connections view, usage history (per app, per day) |
+| After v1 | Limiting: upload caps per app and block an app |
 | v1.x | Download caps (optional driver), Game mode (auto-cap everything else while you play), limit presets and schedules, per-app ping, data quotas with reset time |
 | Later | Linux (eBPF), new-app alerts, anomaly detection |
 
@@ -61,7 +62,7 @@ crates/sluice-core          types, Capture/Limiter traits, rate engine
 crates/sluice-store         SQLite history and rollups
 crates/sluice-ipc           daemon <-> client protocol
 crates/sluice-capture-win   ETW + Win32 connection tables
-crates/sluice-limit-win     QoS policies (v1), WinDivert (v1.x)
+crates/sluice-limit-win     QoS policies (first limiting release), WinDivert (v1.x)
 crates/sluice-*-linux       Linux backends (stubs for now)
 crates/sluice-daemon        sluiced, the privileged service
 crates/sluice-cli           sluice, scriptable CLI with JSON output
