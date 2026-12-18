@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import {
+  emptyMessage,
   filterConnections,
   formatAge,
   groupByApp,
@@ -131,13 +132,7 @@ export default function Connections(props: Props) {
   const now = () => frame()?.unix_ms ?? 0;
   const omitted = () => shown()?.omitted ?? 0;
 
-  const emptyText = () => {
-    const q = props.query.trim();
-    if (q !== "") return `No connections match “${q}”`;
-    if (!props.connected) return "Connections show here once the Sluice service is running.";
-    if ((shown()?.rows.length ?? 0) > 0) return "No connections match these filters.";
-    return "No open connections.";
-  };
+  const emptyText = () => emptyMessage(props.connected, props.query, (shown()?.rows.length ?? 0) > 0);
 
   const sortBy = (key: SortKey, first: "asc" | "desc") => {
     if (sortKey() === key) {

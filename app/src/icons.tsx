@@ -91,14 +91,6 @@ export const DownIcon = icon(() => <path d="M12 4v14M6 12l6 6 6-6" />);
 /** An arrow up: upload. */
 export const UpIcon = icon(() => <path d="M12 20V6M6 12l6-6 6 6" />);
 
-/** A screen: the apps online. */
-export const AppsOnlineIcon = icon(() => (
-  <>
-    <rect x="3" y="4" width="18" height="13" rx="2" />
-    <path d="M8 21h8M12 17v4" />
-  </>
-));
-
 /** A stack of disks: data moved. */
 export const DataIcon = icon(() => (
   <>

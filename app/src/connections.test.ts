@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   connectionKey,
+  emptyMessage,
   filterConnections,
   formatAge,
   groupByApp,
@@ -220,4 +221,17 @@ test("demo_frame_is_plausible", () => {
     assert.ok(c.first_seen_ms <= f.unix_ms);
     if (c.state === "closed" || c.state === "listening") assert.deepEqual(c.rate, rate(0));
   }
+});
+
+test("emptyMessage puts a stopped service before the search", () => {
+  const stopped = "Connections show here once the Sluice service is running.";
+  assert.equal(emptyMessage(false, "", false), stopped);
+  assert.equal(emptyMessage(false, "chrome", false), stopped);
+  assert.equal(emptyMessage(false, "  chrome ", true), stopped);
+});
+
+test("emptyMessage when the service is running", () => {
+  assert.equal(emptyMessage(true, " chrome ", false), "No connections match \u201cchrome\u201d");
+  assert.equal(emptyMessage(true, "", true), "No connections match these filters.");
+  assert.equal(emptyMessage(true, "", false), "No open connections.");
 });

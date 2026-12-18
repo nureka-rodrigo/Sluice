@@ -148,6 +148,18 @@ export function connectionKey(c: Connection): string {
 }
 
 /**
+ * What the Connections table says when it has no rows. A stopped service
+ * comes first: nothing else is true then, whatever is typed in the search.
+ */
+export function emptyMessage(connected: boolean, query: string, filteredOut: boolean): string {
+  if (!connected) return "Connections show here once the Sluice service is running.";
+  const q = query.trim();
+  if (q !== "") return `No connections match \u201c${q}\u201d`;
+  if (filteredOut) return "No connections match these filters.";
+  return "No open connections.";
+}
+
+/**
  * Pair each row with an id that is unique within the frame. Two rows can
  * share a key (a listener bound on both IPv4 and IPv6 looks the same), so
  * later ones get a `#n` suffix.
