@@ -911,6 +911,13 @@ col.col-num {
   min-height: 200px;
   min-width: 0;
 }
+/* The chart still shows the previous range while the next one loads: it dims
+   only if that takes more than 200 ms, so a quick switch does not flicker. */
+.chart { transition: opacity var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard); }
+.chart--stale {
+  opacity: 0.5;
+  transition-delay: 200ms;
+}
 .chart__plot {
   position: absolute;
   inset: 0;
@@ -1128,6 +1135,11 @@ col.col-num {
   display: inline-grid;
   place-items: center;
   vertical-align: middle;
+  /* Hidden for the first 200 ms: an answer that quick never shows a spinner. */
+  animation: loading-in 120ms linear 200ms backwards;
+}
+@keyframes loading-in {
+  from { opacity: 0; }
 }
 .spinner {
   display: block;

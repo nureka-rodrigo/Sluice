@@ -465,3 +465,16 @@ test("one loading spinner is used wherever the app waits for data", () => {
   );
   assert.ok(/prefers-reduced-motion: reduce[\s\S]*animation: none !important/.test(styles), "reduced motion stops it");
 });
+
+test("quick answers show no spinner and no flicker", () => {
+  assert.ok(
+    decls(styles, ".loading").some((r) => /loading-in 120ms linear 200ms backwards/.test(r.get("animation") ?? "")),
+    "the spinner stays hidden for the first 200 ms",
+  );
+  assert.ok(
+    decls(styles, ".chart--stale").some((r) => r.get("transition-delay") === "200ms"),
+    "a stale chart dims only after 200 ms",
+  );
+  const hook = readFileSync(new URL("./useHistory.ts", import.meta.url), "utf8");
+  assert.ok(!/setEntry\(null\);\s*setFailed\(false\);\s*\}\s*if \(s\.key/.test(hook), "a new range keeps the old reply until the new one arrives");
+});

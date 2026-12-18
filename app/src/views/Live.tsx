@@ -3,7 +3,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import ActivityChart from "../ActivityChart";
 import { filterApps } from "../filter";
 import { formatBytes, formatRate } from "../format";
-import { bucketSecs, monthQuery, monthStartLabel, rangeLabel, rangeQuery, replySeries, totals, type RangeId } from "../historyData";
+import { monthQuery, monthStartLabel, rangeLabel, rangeQuery, replySeries, totals, type RangeId } from "../historyData";
 import { CloseIcon, ConnectionsIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
 import { avatarLetter, connectionsCard, peakLine, topApps } from "../live";
 import Loading from "../Loading";
@@ -82,7 +82,7 @@ function Legend() {
 
 /** The chart, or a line saying why there is nothing to draw. */
 function ChartOrNote(props: {
-  chart: { series: Series; window?: [number, number]; note: string | null; loading?: boolean };
+  chart: { series: Series; window?: [number, number]; note: string | null; loading?: boolean; stale?: boolean };
 }) {
   return (
     <Show
@@ -95,7 +95,7 @@ function ChartOrNote(props: {
         </div>
       }
     >
-      <ActivityChart series={props.chart.series} window={props.chart.window} />
+      <ActivityChart series={props.chart.series} window={props.chart.window} stale={props.chart.stale} />
     </Show>
   );
 }
@@ -114,7 +114,7 @@ export default function Live(props: Props) {
     const id = range();
     return id === "live" ? null : { key: id, build: (now) => rangeQuery(id, now) };
   }, props.inTauri);
-  const chart = createMemo((): { series: Series; window?: [number, number]; note: string | null; loading?: boolean } => {
+  const chart = createMemo((): { series: Series; window?: [number, number]; note: string | null; loading?: boolean; stale?: boolean } => {
     const id = range();
     if (id === "live") return { series: props.series, note: null };
     const reply = past.data();
@@ -123,9 +123,10 @@ export default function Live(props: Props) {
         ? { series: EMPTY_SERIES, note: "History is not available." }
         : { series: EMPTY_SERIES, note: null, loading: true };
     }
-    const bucket = bucketSecs(id);
+    // The reply brings its own bucket: while the next range loads, the old one stays up.
+    const bucket = past.bucket();
     const series = replySeries(reply, bucket);
-    return { series, window: [series.t[0], series.t[series.t.length - 1] + bucket], note: null };
+    return { series, window: [series.t[0], series.t[series.t.length - 1] + bucket], note: null, stale: !past.fresh() };
   });
 
   // Used this month: local days from the 1st to today.
