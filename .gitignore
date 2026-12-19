@@ -11,6 +11,8 @@ app/dist/
 # Tauri
 app/src-tauri/target/
 app/src-tauri/gen/schemas/
+# The service and CLI exes the installer build copies in, named by target triple.
+app/src-tauri/binaries/
 
 # Editors / OS
 .vscode/*

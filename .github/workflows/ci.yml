@@ -51,6 +51,47 @@ jobs:
       - name: ETW smoke test (runner is elevated)
         run: cargo test -p sluice-capture-win --locked -- --ignored
 
+  # Builds two installers (the current version and one patch version higher)
+  # and runs scripts/installer-check.ps1 against the real Service Control
+  # Manager: install, upgrade, a refused downgrade and uninstall. The runner
+  # is an administrator, so no UAC prompt.
+  installer:
+    name: Windows installer (install, upgrade, uninstall)
+    runs-on: windows-latest
+    # A silent installer that ever shows a dialog would wait for hours.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install front-end packages
+        run: pnpm install --frozen-lockfile
+      - name: Work out the two versions
+        id: versions
+        shell: pwsh
+        run: |
+          $config = Get-Content -Raw app/src-tauri/tauri.conf.json | ConvertFrom-Json
+          $v = [version]$config.version
+          "old=$($v.ToString(3))" >> $env:GITHUB_OUTPUT
+          "new=$($v.Major).$($v.Minor).$($v.Build + 1)" >> $env:GITHUB_OUTPUT
+      - name: Build the installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
+      - name: Build a newer installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -Version ${{ steps.versions.outputs.new }}
+      - name: Install, upgrade, refuse a downgrade and uninstall
+        shell: pwsh
+        run: >
+          ./scripts/installer-check.ps1
+          -OldSetup target/release/bundle/nsis/Sluice_${{ steps.versions.outputs.old }}_x64-setup.exe
+          -NewSetup target/release/bundle/nsis/Sluice_${{ steps.versions.outputs.new }}_x64-setup.exe
+
   linux:
     name: Linux (core + stubs)
     runs-on: ubuntu-latest
@@ -86,7 +127,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [windows, linux, deny]
+    needs: [windows, installer, linux, deny]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed
