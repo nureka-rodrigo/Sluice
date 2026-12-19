@@ -89,3 +89,17 @@ People install Sluice like any Windows app: a setup wizard, one UAC prompt, an e
 
 - The exact NSIS macros, the registry values and the installer's file name, once the spike shows what the template allows.
 - The wording of the error messages. They name the problem and the command to try, and use no semicolons.
+
+## Spike result
+
+Found by building a throwaway installer and reading the script Tauri generates (`target/release/nsis/x64/installer.nsi` and its `pages\reinstall.nsh`), 2026-12-19. Hooks are enough. No template copy is needed.
+
+- **Welcome text.** `hooks.nsh` is included at the top of the script, before the wizard pages, so a top-level `!define MUI_WELCOMEPAGE_TEXT` there sets the page text.
+- **Install folder.** The variable is `$INSTDIR`. It defaults to `$PROGRAMFILES64\Sluice` for a per-machine install, and `/D=` is honoured. The template defines no `.onVerifyInstDir`, so `hooks.nsh` can define one to grey out Next on the folder page for a folder outside Program Files. That check never runs in a silent install, so `NSIS_HOOK_PREINSTALL` repeats it. `Abort` there ends the install with NSIS exit code 2, and `WriteErrorToConsole` prints the reason in silent mode.
+- **Shortcut and registry.** The shortcut is `$SMPROGRAMS\Sluice.lnk` in the all-users Start menu root. The uninstall entry is `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sluice`, with `DisplayName` `Sluice` and `DisplayVersion`.
+- **The history box.** `$DeleteAppDataCheckboxState` is set by the tick box, or by the `/DELETEAPPDATA` flag, which works in a silent uninstall. Its label is the language string `deleteAppData`. Changing it needs `bundle.windows.nsis.customLanguageFiles` pointing at a copy of Tauri's `English.nsh` with that string changed. Ticking it also removes the app's own data under `%APPDATA%` and `%LOCALAPPDATA%` (the window's saved settings), so the label is "Also delete my history and settings". A silent uninstall keeps both unless `/DELETEAPPDATA` is passed.
+- **`/UPDATE`.** `$UpdateMode` is set only by `/UPDATE`, which the Tauri updater passes. The template adds it to the old uninstaller only when `$UpdateMode` is already 1. Hooks guard on it anyway, as it costs nothing, but never depend on it.
+- **Upgrade, interactive.** A reinstall page appears when an older version is found. The default choice, "Uninstall before installing", runs the old `uninstall.exe` with `_?=<folder>` (and `/P` when passive), which shows the uninstaller's own confirmation page, including the history box. The other choice overwrites the files without running the old uninstaller. The hooks handle both: stop the service before files are replaced, and register it again after.
+- **Upgrade, silent.** It is not clear from the script whether the reinstall page's leave function runs in a silent install. If it does not, a silent upgrade overwrites files and no old uninstaller runs. The CI check with two real installers will show which, and the hooks are correct either way.
+- **Downgrade.** With `allowDowngrades: false`, `.onInit` aborts a silent, passive or update-mode downgrade with the message "Downgrades are disabled for this installer". Interactively the "don't uninstall" choice is disabled, so the user must uninstall first.
+- **WebView2.** If the WebView2 runtime is missing, the installer downloads its bootstrapper at install time, so that case needs internet. Windows 11 and up-to-date Windows 10 already have it.
