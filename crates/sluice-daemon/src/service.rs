@@ -595,13 +595,17 @@ fn open_no_swap(path: &Path) -> std::io::Result<File> {
 /// The file this process is running, opened with `open_no_swap`, and its
 /// path. Fails if the file at that path is not the one mapped into this
 /// process, which means it was renamed and replaced after the process began.
+/// Files are compared by identity (volume and file index), not by name, since
+/// one file has several names (8.3 short names, `\\?\` paths) and the two
+/// ways of asking Windows for it do not agree on which to give.
 fn open_own_image() -> Result<(File, PathBuf)> {
     let path = std::env::current_exe().context("could not find sluiced's own path")?;
     let file = open_no_swap(&path)
         .with_context(|| format!("could not open {} for reading", path.display()))?;
-    let opened = final_path_nt(&file).context("could not name the opened exe")?;
-    let running = mapped_image_path().context("could not name the running exe")?;
-    if !opened.eq_ignore_ascii_case(&running) {
+    let running = open_mapped_image().context("could not open the running exe")?;
+    if file_id(&file).context("could not identify the opened exe")?
+        != file_id(&running).context("could not identify the running exe")?
+    {
         bail!(
             "{} is not the file this process is running; it was replaced after it started",
             path.display()
@@ -610,28 +614,32 @@ fn open_own_image() -> Result<(File, PathBuf)> {
     Ok((file, path))
 }
 
-/// The NT path (`\Device\HarddiskVolume3\...`) of an open file.
-fn final_path_nt(file: &File) -> std::io::Result<String> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{GetFinalPathNameByHandleW, VOLUME_NAME_NT};
+/// The file mapped as this process's image, opened for attributes only.
+fn open_mapped_image() -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let nt = mapped_image_path()?;
+    // FILE_READ_ATTRIBUTES, shared with everyone: this only asks who it is.
+    std::fs::OpenOptions::new()
+        .access_mode(0x80)
+        .share_mode(7)
+        .open(format!(r"\\?\GLOBALROOT{nt}"))
+}
 
-    let mut buffer = vec![0u16; 1024];
-    loop {
-        // SAFETY: the handle is open and `buffer` is the length passed.
-        let len = unsafe {
-            GetFinalPathNameByHandleW(
-                file.as_raw_handle(),
-                buffer.as_mut_ptr(),
-                buffer.len() as u32,
-                VOLUME_NAME_NT,
-            )
-        } as usize;
-        match len {
-            0 => return Err(std::io::Error::last_os_error()),
-            n if n < buffer.len() => return Ok(String::from_utf16_lossy(&buffer[..n])),
-            n => buffer.resize(n + 1, 0),
-        }
+/// What names a file on a volume: the volume serial number and the file index.
+fn file_id(file: &File) -> std::io::Result<(u32, u64)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+
+    // SAFETY: all-zero is a valid BY_HANDLE_FILE_INFORMATION.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: the handle is open and `info` is the structure it fills in.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
     }
+    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    Ok((info.dwVolumeSerialNumber, index))
 }
 
 /// The NT path of the file mapped as this process's own image.
@@ -728,6 +736,8 @@ fn uninstall_command(name: &str, purge_data: bool) -> Result<()> {
 mod tests {
     use std::path::Path;
 
+    use std::os::windows::fs::OpenOptionsExt;
+
     use windows_service::service::ServiceState;
 
     use super::*;
@@ -768,6 +778,81 @@ mod tests {
         drop(held);
         std::fs::rename(&file, dir.join("b.exe")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same file reached by its 8.3 short name and its long name has one
+    /// identity; another file has another. (CI's temp folder is `RUNNER~1`.)
+    #[test]
+    fn a_file_has_one_identity_under_its_short_and_long_names() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+        let dir = std::env::temp_dir().join(format!(
+            "sluiced-identity-long-folder-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (
+            dir.join("a-long-file-name.exe"),
+            dir.join("b-long-file-name.exe"),
+        );
+        std::fs::write(&a, b"a").unwrap();
+        std::fs::write(&b, b"b").unwrap();
+        let wide: Vec<u16> = a.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut short = vec![0u16; 1024];
+        // SAFETY: `wide` is NUL-terminated and `short` is the length passed.
+        let n = unsafe { GetShortPathNameW(wide.as_ptr(), short.as_mut_ptr(), short.len() as u32) }
+            as usize;
+        assert!(n > 0, "no short name");
+        let short = PathBuf::from(std::ffi::OsString::from_wide(&short[..n]));
+        let open = |p: &Path| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(7)
+                .open(p)
+                .unwrap()
+        };
+        let long_id = file_id(&open(&a)).unwrap();
+        assert_eq!(
+            file_id(&open(&short)).unwrap(),
+            long_id,
+            "{}",
+            short.display()
+        );
+        assert_ne!(file_id(&open(&b)).unwrap(), long_id);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The CI failure: a process started through an 8.3 short path has its
+    /// image named in short form, and must still recognise its own file.
+    #[test]
+    fn own_image_is_recognised_when_started_by_a_short_path() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+        let wide: Vec<u16> = this_exe()
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let mut short = vec![0u16; 1024];
+        // SAFETY: `wide` is NUL-terminated and `short` is the length passed.
+        let n = unsafe { GetShortPathNameW(wide.as_ptr(), short.as_mut_ptr(), short.len() as u32) }
+            as usize;
+        assert!(n > 0, "no short name");
+        let short = PathBuf::from(std::ffi::OsString::from_wide(&short[..n]));
+        let out = std::process::Command::new(&short)
+            .args(["service::tests::own_image_is_the_running_exe", "--exact"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "started as {}: {}{}",
+            short.display(),
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
     }
 
     #[test]
