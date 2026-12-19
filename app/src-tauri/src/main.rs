@@ -1,6 +1,7 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod daemon;
 mod elevate;
 mod export;
@@ -28,7 +29,9 @@ fn main() {
             icons::app_icon,
             icons::open_support_page,
             service::service_state,
-            elevate::run_service_action
+            elevate::run_service_action,
+            autostart::autostart_state,
+            autostart::autostart_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sluice");
