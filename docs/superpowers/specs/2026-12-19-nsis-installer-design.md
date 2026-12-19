@@ -1,6 +1,6 @@
 # NSIS installer design
 
-Date: 2026-12-19. Status: approach approved by the user (NSIS only for this PR, MSI later). Gaps found by a fresh read of the design are settled in the sections below. Phase 6, PR 4. It implements section 9 of the v1 design (`2026-12-16-sluice-v1-design.md`) and builds on the service commands from PR 1 (`2026-12-18-service-plumbing-design.md`) and PR 2 (`2026-12-19-first-run-setup-design.md`).
+Date: 2026-12-19. Status: built on `feat/nsis-installer`, pending CI and a live check. Approach approved by the user (NSIS only for this PR, MSI later). Gaps found by a fresh read of the design are settled in the sections below. Phase 6, PR 4. It implements section 9 of the v1 design (`2026-12-16-sluice-v1-design.md`) and builds on the service commands from PR 1 (`2026-12-18-service-plumbing-design.md`) and PR 2 (`2026-12-19-first-run-setup-design.md`).
 
 ## Intent
 
@@ -51,8 +51,8 @@ People install Sluice like any Windows app: a setup wizard, one UAC prompt, an e
 
 **Uninstall** (from Installed apps, or the uninstaller).
 - Stops and removes the service with `sluiced.exe stop` and `sluiced.exe uninstall`, then removes the files and shortcuts.
-- Tauri's uninstaller already has a "delete the application data" tick box, unticked by default. It is relabelled "Also delete my history" and, when ticked, runs `sluiced.exe uninstall --purge-data`.
-- A silent uninstall (`/S`) keeps the history.
+- Tauri's uninstaller already has a "delete the application data" tick box, unticked by default. It is relabelled "Also delete my history and settings" and, when ticked, runs `sluiced.exe uninstall --purge-data`.
+- A silent uninstall (`/S`) keeps the history, unless `/DELETEAPPDATA` is passed, which also ticks the box.
 - The old uninstaller that runs during an upgrade removes the service but never the history, because the tick box is not shown and stays unticked on that path.
 
 ## How
