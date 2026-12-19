@@ -1,5 +1,6 @@
 import { Index, Show } from "solid-js";
 import { formatBytes, formatRate } from "../format";
+import { rateUnit } from "../rateUnitStore";
 import { sparklinePoints } from "../history";
 import { AppsIcon } from "../icons";
 import type { AppStat } from "../types";
@@ -65,8 +66,8 @@ export default function Apps(props: Props) {
                   </Show>
                 </td>
                 <td class="name" title={a().app}>{a().name}</td>
-                <td class="num down">{formatRate(a().rate.down_bps)}</td>
-                <td class="num up">{formatRate(a().rate.up_bps)}</td>
+                <td class="num down">{formatRate(a().rate.down_bps, rateUnit())}</td>
+                <td class="num up">{formatRate(a().rate.up_bps, rateUnit())}</td>
                 <td class="num">{formatBytes(a().total.down + a().total.up)}</td>
                 <td class="col-spark">
                   <svg

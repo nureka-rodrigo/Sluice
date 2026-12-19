@@ -1,0 +1,297 @@
+// The Settings screen, built from the parts in ../SettingsParts.
+// A new setting: add one <SettingRow label helper> with its control as the child
+// inside the card it belongs to. No new CSS is needed.
+// A new area: add one <SettingsCard id title icon description>. Cards pair up
+// side by side. Pass `wide` for a card with many rows or wide controls.
+import { createEffect, createSignal, For, onMount, Show } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
+import { AppearanceIcon, DataIcon, PowerIcon, ServiceIcon, WarningIcon } from "../icons";
+import { Segmented, SettingRow, SettingsCard, Switch } from "../SettingsParts";
+import { serviceTone } from "../serviceTone";
+import {
+  actionLabel,
+  DATA_FOLDER_TEXT,
+  elevatedAction,
+  resultText,
+  RETENTION_TEXT,
+  serviceCard,
+  STARTUP_NOTE,
+  type ServiceAction,
+} from "../settings";
+import type { RateUnit } from "../format";
+import { chooseRateUnit, rateUnit } from "../rateUnitStore";
+import { choosePreference, preference } from "../themeStore";
+import type { ThemePreference } from "../theme";
+import type { Elevated, ElevatedAction, ServiceState } from "../types";
+
+interface Props {
+  service: ServiceState | null;
+  /** The elevated run in progress, if any: every button waits for it. */
+  busy: ElevatedAction | null;
+  last: { action: ServiceAction; result: Elevated } | null;
+  /** False in a plain browser, where there is no service and no registry. */
+  inTauri: boolean;
+  onAction: (action: ElevatedAction, shown: ServiceAction) => void;
+}
+
+const UNITS: { value: RateUnit; label: string }[] = [
+  { value: "bits", label: "Bits per second" },
+  { value: "bytes", label: "Bytes per second" },
+];
+
+const THEMES: { value: ThemePreference; label: string }[] = [
+  { value: "system", label: "Follow Windows" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+/** Set up, Start and Stop are the main step. Repair is secondary. Uninstall is destructive. */
+function buttonClass(a: ServiceAction): string {
+  if (a === "uninstall") return "btn btn--danger settings-actions__end";
+  if (a === "repair") return "btn btn--outlined";
+  return "btn btn--tonal";
+}
+
+/** The Settings screen: the service, the theme, opening at sign-in, and where history lives. */
+export default function Settings(props: Props) {
+  const state = () => (props.inTauri ? props.service : null);
+  const card = () => serviceCard(state());
+  const busy = () => props.busy !== null;
+  const message = () => {
+    const l = props.last;
+    return l ? resultText(l.action, l.result) : null;
+  };
+  const messageIsError = () => {
+    const r = props.last?.result.result;
+    return r === "failed" || r === "no_daemon_exe";
+  };
+
+  // Uninstall asks first, and keeps the history unless the box is ticked.
+  let stateLine: HTMLParagraphElement | undefined;
+  let uninstallBtn: HTMLButtonElement | undefined;
+  let cancelBtn: HTMLButtonElement | undefined;
+  let panel: HTMLDivElement | undefined;
+  const [confirming, setConfirming] = createSignal(false);
+  const [deleteHistory, setDeleteHistory] = createSignal(false);
+  const closeConfirm = (focus?: HTMLElement) => {
+    setConfirming(false);
+    setDeleteHistory(false);
+    focus?.focus();
+  };
+  const press = (a: ServiceAction) => {
+    if (a === "uninstall") {
+      setConfirming(true);
+      queueMicrotask(() => cancelBtn?.focus());
+    } else props.onAction(elevatedAction(a, false), a);
+  };
+  const remove = () => {
+    props.onAction(elevatedAction("uninstall", deleteHistory()), "uninstall");
+    closeConfirm(stateLine);
+  };
+  // The question only makes sense while Uninstall is on offer.
+  createEffect(() => {
+    if (confirming() && !card().actions.includes("uninstall")) {
+      const hadFocus = panel?.contains(document.activeElement) ?? false;
+      closeConfirm(hadFocus ? stateLine : undefined);
+    }
+  });
+
+  // Open at sign-in: null until the first read, or in a browser.
+  const [startup, setStartup] = createSignal<boolean | null>(null);
+  const [startupUnread, setStartupUnread] = createSignal(false);
+  const [writing, setWriting] = createSignal(false);
+  const [startupError, setStartupError] = createSignal<string | null>(null);
+  onMount(() => {
+    if (!props.inTauri) return;
+    invoke<boolean>("autostart_state").then(setStartup, () => {
+      setStartup(null);
+      setStartupUnread(true);
+    });
+  });
+  const toggleStartup = (on: boolean, input: HTMLInputElement) => {
+    // The box always shows the real setting: a flip is undone until Windows confirms it.
+    const showReal = () => (input.checked = startup() === true);
+    if (writing()) {
+      showReal();
+      return;
+    }
+    setWriting(true);
+    setStartupError(null);
+    invoke<boolean>("autostart_set", { on })
+      .then(setStartup, (e) => {
+        setStartupError(typeof e === "string" && e ? e : "Could not change the setting.");
+      })
+      .finally(() => {
+        setWriting(false);
+        showReal();
+      });
+  };
+  const startupNote = () =>
+    startupUnread() ? "Could not read this setting." : startupError();
+
+  return (
+    <div class="settings">
+      <SettingsCard
+        id="settings-service"
+        title="Service"
+        icon={<ServiceIcon size={24} />}
+        description="The Sluice service watches network use for every app."
+        wide
+        class={busy() ? "is-busy" : undefined}
+      >
+        <SettingRow label="State">
+          <p
+            ref={stateLine}
+            class={`status-pill status-pill--${serviceTone(state())}`}
+            role="status"
+            tabindex="-1"
+          >
+            <span class="status-pill__dot" aria-hidden="true" />
+            <span class="visually-hidden">Service state: </span>
+            {card().label}
+          </p>
+        </SettingRow>
+
+        <Show when={card().actions.length > 0}>
+          <div class="settings-actions">
+            <For each={card().actions}>
+              {(a) => (
+                <button
+                  type="button"
+                  class={buttonClass(a)}
+                  disabled={busy()}
+                  onClick={() => press(a)}
+                  ref={(el) => {
+                    if (a === "uninstall") uninstallBtn = el;
+                  }}
+                  aria-expanded={a === "uninstall" ? confirming() : undefined}
+                  aria-controls={a === "uninstall" ? "settings-uninstall-confirm" : undefined}
+                >
+                  {actionLabel(a)}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+
+        <div class="settings-status" role="status">
+          <Show when={busy()}>
+            <p class="settings-status__line">
+              <svg class="spinner" width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+                <circle cx="24" cy="24" r="20" />
+              </svg>
+              Waiting for Windows.
+            </p>
+          </Show>
+          <Show when={message()}>
+            {(m) => (
+              <p class="settings-status__line" classList={{ "settings-status__line--error": messageIsError() }}>
+                {m()}
+              </p>
+            )}
+          </Show>
+        </div>
+
+        <Show when={confirming()}>
+          <div
+            ref={panel}
+            id="settings-uninstall-confirm"
+            class="settings-confirm"
+            role="group"
+            aria-labelledby="settings-confirm-title"
+            aria-describedby="settings-confirm-text"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                closeConfirm(uninstallBtn);
+              }
+            }}
+          >
+            <WarningIcon class="settings-confirm__icon" size={24} />
+            <div class="settings-confirm__body">
+              <p id="settings-confirm-title" class="settings-confirm__title">Remove the Sluice service?</p>
+              <p id="settings-confirm-text" class="settings-confirm__text">
+                Sluice will stop recording until you set it up again.
+              </p>
+              <label class="settings-check">
+                <input
+                  type="checkbox"
+                  checked={deleteHistory()}
+                  onChange={(e) => setDeleteHistory(e.currentTarget.checked)}
+                />
+                Also delete my history
+              </label>
+            </div>
+            <div class="settings-confirm__actions">
+              <button type="button" class="btn btn--outlined" ref={cancelBtn} onClick={() => closeConfirm(uninstallBtn)}>
+                Cancel
+              </button>
+              <button type="button" class="btn btn--danger-filled" disabled={busy()} onClick={remove}>
+                Remove
+              </button>
+            </div>
+          </div>
+        </Show>
+      </SettingsCard>
+
+      <SettingsCard
+        id="settings-appearance"
+        title="Appearance"
+        icon={<AppearanceIcon size={24} />}
+        description="How Sluice looks and how it writes speeds."
+      >
+        <SettingRow
+          label="Theme"
+          labelId="settings-theme"
+          helper="Follow Windows matches your Windows colour mode."
+        >
+          <Segmented name="theme" labelledBy="settings-theme" options={THEMES} value={preference()} onChange={choosePreference} />
+        </SettingRow>
+        <SettingRow
+          label="Speed units"
+          labelId="settings-units"
+          helper="Applies to every speed in Sluice. Amounts of data are always in bytes."
+        >
+          <Segmented name="units" labelledBy="settings-units" options={UNITS} value={rateUnit()} onChange={chooseRateUnit} />
+        </SettingRow>
+      </SettingsCard>
+
+      <SettingsCard
+        id="settings-startup"
+        title="Startup"
+        icon={<PowerIcon size={24} />}
+        description="What happens when you sign in to Windows."
+      >
+        <SettingRow
+          label="Open Sluice when I sign in"
+          labelFor="settings-autostart"
+          helper={STARTUP_NOTE}
+          helperId="settings-autostart-note"
+          note={startupNote()}
+          noteTone="error"
+        >
+          <Switch
+            id="settings-autostart"
+            checked={startup() === true}
+            disabled={!props.inTauri || startup() === null}
+            describedBy="settings-autostart-note"
+            onChange={toggleStartup}
+          />
+        </SettingRow>
+      </SettingsCard>
+
+      <SettingsCard
+        id="settings-data"
+        title="Data"
+        icon={<DataIcon size={24} />}
+        description="Your history stays on this PC."
+        wide
+      >
+        <SettingRow label="History kept" helper={RETENTION_TEXT} />
+        <SettingRow label="Data folder" helper="Only administrators can open it.">
+          <code class="settings-value">{DATA_FOLDER_TEXT}</code>
+        </SettingRow>
+      </SettingsCard>
+    </div>
+  );
+}

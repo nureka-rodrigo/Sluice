@@ -1,9 +1,9 @@
-//! Running `sluiced.exe` elevated for the banner's Set up and Start buttons:
+//! Running `sluiced.exe` elevated for the banner and the Settings screen:
 //! one UAC prompt, started by a click, never by the app on its own.
 
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// How an elevated run ended, for the webview.
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -53,24 +53,59 @@ fn run(exe: &Path, args: &str, launch: impl FnOnce(&Path, &str) -> Result<u32, u
     classify(launch(exe, args))
 }
 
-/// Install the service from the exe next to the app, copying it to Program
-/// Files first if it is not already somewhere safe. One UAC prompt.
-#[tauri::command]
-pub async fn setup_service() -> Elevated {
-    tauri::async_runtime::spawn_blocking(|| match std::env::current_exe() {
-        Ok(app) => run(&daemon_next_to(&app), "setup", launch_elevated),
-        Err(_) => Elevated::NoDaemonExe,
-    })
-    .await
-    .unwrap_or(Elevated::Failed { code: 0 })
+/// What a button may ask for. The webview sends one of these names and
+/// nothing else: each maps to fixed arguments, so no text from the page ever
+/// becomes part of a command line that runs elevated.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// Install, or repair: copy the exe into Program Files, register, start.
+    Setup,
+    Start,
+    Stop,
+    /// Remove the service and keep the history.
+    Uninstall,
+    /// Remove the service and delete the history.
+    UninstallPurge,
 }
 
-/// Start the installed service. One UAC prompt.
+impl Action {
+    /// The arguments `sluiced.exe` is run with.
+    pub fn arguments(self) -> &'static str {
+        match self {
+            Action::Setup => "setup",
+            Action::Start => "start",
+            Action::Stop => "stop",
+            Action::Uninstall => "uninstall",
+            Action::UninstallPurge => "uninstall --purge-data",
+        }
+    }
+
+    /// Setup copies the exe that sits next to the app, so it runs that one.
+    /// Every other action runs the exe the service is registered to.
+    pub fn runs_from_app_folder(self) -> bool {
+        self == Action::Setup
+    }
+}
+
+/// Run a service action with one UAC prompt. Set up and Repair install the
+/// exe next to the app, copying it to Program Files first if it is not
+/// already somewhere safe. The rest run the installed exe.
 #[tauri::command]
-pub async fn start_service() -> Elevated {
-    tauri::async_runtime::spawn_blocking(|| match crate::service::registered_exe() {
-        Some(exe) => run(&exe, "start", launch_elevated),
-        None => Elevated::NoDaemonExe,
+pub async fn run_service_action(action: Action) -> Elevated {
+    tauri::async_runtime::spawn_blocking(move || {
+        let exe = if action.runs_from_app_folder() {
+            match std::env::current_exe() {
+                Ok(app) => Some(daemon_next_to(&app)),
+                Err(_) => None,
+            }
+        } else {
+            crate::service::registered_exe()
+        };
+        match exe {
+            Some(exe) => run(&exe, action.arguments(), launch_elevated),
+            None => Elevated::NoDaemonExe,
+        }
     })
     .await
     .unwrap_or(Elevated::Failed { code: 0 })
@@ -180,6 +215,54 @@ mod tests {
         });
         assert_eq!(result, Elevated::Done);
         assert_eq!(seen.into_inner(), Some((here, "start".to_string())));
+    }
+
+    #[test]
+    fn arguments_are_fixed_words() {
+        let want = [
+            (Action::Setup, "setup"),
+            (Action::Start, "start"),
+            (Action::Stop, "stop"),
+            (Action::Uninstall, "uninstall"),
+            (Action::UninstallPurge, "uninstall --purge-data"),
+        ];
+        for (action, args) in want {
+            assert_eq!(action.arguments(), args);
+        }
+    }
+
+    #[test]
+    fn only_setup_runs_from_the_app_folder() {
+        assert!(Action::Setup.runs_from_app_folder());
+        for action in [
+            Action::Start,
+            Action::Stop,
+            Action::Uninstall,
+            Action::UninstallPurge,
+        ] {
+            assert!(!action.runs_from_app_folder(), "{action:?}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_action_is_refused() {
+        for name in [
+            "format_disk",
+            "Setup",
+            "",
+            "uninstall --purge-data",
+            "setup ",
+        ] {
+            let json = serde_json::to_string(name).unwrap();
+            assert!(serde_json::from_str::<Action>(&json).is_err(), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn actions_parse_from_snake_case() {
+        let parse = |s: &str| serde_json::from_str::<Action>(&format!("\"{s}\"")).unwrap();
+        assert_eq!(parse("setup"), Action::Setup);
+        assert_eq!(parse("uninstall_purge"), Action::UninstallPurge);
     }
 
     #[test]

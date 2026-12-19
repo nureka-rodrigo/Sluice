@@ -1,5 +1,9 @@
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
 const BIT_UNITS = ["bps", "Kbps", "Mbps", "Gbps", "Tbps"];
+const BYTE_RATE_UNITS = ["B/s", "KB/s", "MB/s", "GB/s", "TB/s"];
+
+/** How speeds are written: bits per second (Mbps) or bytes per second (MB/s). */
+export type RateUnit = "bits" | "bytes";
 
 /** Scale by 1000 into the largest fitting unit; same rule as `top.rs`. */
 function scale(value: number, units: string[]): string {
@@ -17,9 +21,9 @@ export function formatBytes(bytes: number): string {
   return scale(bytes, BYTE_UNITS);
 }
 
-/** Rate in bits per second, from a byte rate. */
-export function formatRate(bytesPerSec: number): string {
-  return scale(bytesPerSec * 8, BIT_UNITS);
+/** A speed, from a byte rate, in bits per second unless `unit` says bytes. */
+export function formatRate(bytesPerSec: number, unit: RateUnit = "bits"): string {
+  return unit === "bytes" ? scale(bytesPerSec, BYTE_RATE_UNITS) : scale(bytesPerSec * 8, BIT_UNITS);
 }
 
 /** Local time of day, 24-hour `HH:MM`. */

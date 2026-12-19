@@ -18,6 +18,7 @@ import {
 import { connectionStream } from "../connectionsStream";
 import { demoConnections } from "../demo";
 import { formatRate } from "../format";
+import { rateUnit } from "../rateUnitStore";
 import Loading from "../Loading";
 import { CheckIcon, ChevronIcon } from "../icons";
 import { avatarLetter } from "../live";
@@ -210,8 +211,8 @@ export default function Connections(props: Props) {
       </td>
       <td class="conn__proto" />
       <td class="conn__state" />
-      <td class="num down">{formatRate(p.group.down)}</td>
-      <td class="num up">{formatRate(p.group.up)}</td>
+      <td class="num down">{formatRate(p.group.down, rateUnit())}</td>
+      <td class="num up">{formatRate(p.group.up, rateUnit())}</td>
       <td class="num" />
     </tr>
   );
@@ -262,8 +263,8 @@ export default function Connections(props: Props) {
         </td>
         <td class="conn__proto">{proto(c())}</td>
         <td class="conn__state">{stateLabel(c().state)}</td>
-        <td class="num down">{quiet(c()) ? "—" : formatRate(c().rate.down_bps)}</td>
-        <td class="num up">{quiet(c()) ? "—" : formatRate(c().rate.up_bps)}</td>
+        <td class="num down">{quiet(c()) ? "—" : formatRate(c().rate.down_bps, rateUnit())}</td>
+        <td class="num up">{quiet(c()) ? "—" : formatRate(c().rate.up_bps, rateUnit())}</td>
         <td class="num" title={c().before_start ? "open before Sluice started" : undefined}>
           {formatAge(now() - c().first_seen_ms)}
         </td>

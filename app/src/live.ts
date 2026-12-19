@@ -1,12 +1,12 @@
 // Pure helpers for the Live screen. No Solid, Tauri or uPlot imports, so
 // Node's type stripping can run the tests without a bundler.
-import { formatClock, formatRate } from "./format.ts";
+import { formatClock, formatRate, type RateUnit } from "./format.ts";
 import type { AppStat, ConnectionCounts, Peak } from "./types";
 
 /** The footnote under a rate card: the day's peak and when it happened. `p.bps` is bytes per second. */
-export function peakLine(p: Peak): string {
+export function peakLine(p: Peak, unit: RateUnit = "bits"): string {
   if (p.bps === 0) return "No traffic yet today";
-  return `Peak today ${formatRate(p.bps)} · ${formatClock(p.unix_ms)}`;
+  return `Peak today ${formatRate(p.bps, unit)} · ${formatClock(p.unix_ms)}`;
 }
 
 /** "across 6 apps", "across 1 app". */
@@ -42,14 +42,15 @@ export function withAlpha(hex: string, alpha: number): string {
 const NICE = [1, 2, 2.5, 5];
 
 /**
- * The chart's y axis for a peak in bits per second: the smallest nice step
+ * The chart's y axis for a peak in the display unit (bits per second, or bytes
+ * per second when `unit` is bytes): the smallest nice step
  * (1, 2, 2.5 or 5 times a power of ten) that puts the peak plus 5% headroom
  * within 5 steps, and the top, a whole number of steps up. Without traffic it
- * is 8 Kbps, so an idle chart still has a scale.
+ * is 8 Kbps (1 KB/s), so an idle chart still has a scale.
  */
-export function yScale(maxBitsPerSec: number): { top: number; step: number } {
-  if (!(maxBitsPerSec > 0)) return { top: 8000, step: 2000 };
-  const target = maxBitsPerSec * 1.05;
+export function yScale(max: number, unit: RateUnit = "bits"): { top: number; step: number } {
+  if (!(max > 0)) return unit === "bytes" ? { top: 1000, step: 250 } : { top: 8000, step: 2000 };
+  const target = max * 1.05;
   const first = Math.max(0, Math.floor(Math.log10(target)) - 1);
   for (let e = first; ; e++) {
     for (const m of NICE) {
@@ -61,22 +62,24 @@ export function yScale(maxBitsPerSec: number): { top: number; step: number } {
 }
 
 const RATE_UNITS = ["bps", "Kbps", "Mbps", "Gbps", "Tbps"];
+const BYTE_UNITS = ["B/s", "KB/s", "MB/s", "GB/s", "TB/s"];
 
 /**
- * A y-axis tick, given in bits per second, in the unit that suits its own
- * size ("250 Kbps", "1.25 Mbps"). Zero has no size of its own, so it takes
- * the unit of the axis top, `unitOf` ("0 Mbps").
+ * A y-axis tick, given in the display unit, in the prefix that suits its own
+ * size ("250 Kbps", "1.25 MB/s"). Zero has no size of its own, so it takes
+ * the prefix of the axis top, `unitOf` ("0 Mbps").
  */
-export function axisRate(bitsPerSec: number, unitOf: number): string {
+export function axisRate(value: number, unitOf: number, unit: RateUnit = "bits"): string {
+  const labels = unit === "bytes" ? BYTE_UNITS : RATE_UNITS;
   const rank = (v: number) => {
     let k = 0;
-    while (k < RATE_UNITS.length - 1 && v >= 1000 ** (k + 1)) k++;
+    while (k < labels.length - 1 && v >= 1000 ** (k + 1)) k++;
     return k;
   };
-  const k = bitsPerSec > 0 ? rank(bitsPerSec) : rank(unitOf);
+  const k = value > 0 ? rank(value) : rank(unitOf);
   // Two decimals at most, and none that are zero.
-  const num = Number((bitsPerSec / 1000 ** k).toFixed(2));
-  return `${num} ${RATE_UNITS[k]}`;
+  const num = Number((value / 1000 ** k).toFixed(2));
+  return `${num} ${labels[k]}`;
 }
 
 /** Local `HH:MM:SS` for a time in unix seconds, for the chart's time axis. */

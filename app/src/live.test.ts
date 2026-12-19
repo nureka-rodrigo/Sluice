@@ -111,3 +111,23 @@ test("axis labels are times of day up to two days and dates beyond", () => {
   assert.equal(formatAxisTime(unix, 2 * 86400), "09:05");
   assert.equal(formatAxisTime(unix, 7 * 86400), "Dec 18");
 });
+
+test("peakLine follows the unit", () => {
+  assert.equal(peakLine({ bps: 125_000, unix_ms: 0 }, "bytes").startsWith("Peak today 125 KB/s · "), true);
+  assert.equal(peakLine({ bps: 125_000, unix_ms: 0 }).startsWith("Peak today 1.0 Mbps · "), true);
+});
+
+test("yScale in bytes falls back to 1 KB/s when there is no traffic, and otherwise matches bits", () => {
+  assert.deepEqual(yScale(0, "bytes"), { top: 1000, step: 250 });
+  assert.deepEqual(yScale(NaN, "bytes"), { top: 1000, step: 250 });
+  assert.deepEqual(yScale(7_675_000, "bytes"), yScale(7_675_000, "bits"));
+});
+
+test("axisRate labels a tick in bytes per second", () => {
+  assert.equal(axisRate(7_500_000, 10_000_000, "bytes"), "7.5 MB/s");
+  assert.equal(axisRate(0, 10_000_000, "bytes"), "0 MB/s");
+  assert.equal(axisRate(250, 1000, "bytes"), "250 B/s");
+  assert.equal(axisRate(1_250_000, 1_250_000, "bytes"), "1.25 MB/s");
+  assert.equal(axisRate(2e9, 2.5e9, "bytes"), "2 GB/s");
+  assert.equal(axisRate(60_000_000, 80_000_000), "60 Mbps");
+});

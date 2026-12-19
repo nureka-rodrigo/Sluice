@@ -3,6 +3,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import ActivityChart from "../ActivityChart";
 import { filterApps } from "../filter";
 import { formatBytes, formatRate } from "../format";
+import { rateUnit } from "../rateUnitStore";
 import { monthQuery, monthStartLabel, rangeLabel, rangeQuery, replySeries, totals, type RangeId } from "../historyData";
 import { CloseIcon, ConnectionsIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
 import { avatarLetter, connectionsCard, peakLine, topApps } from "../live";
@@ -102,8 +103,8 @@ function ChartOrNote(props: {
 
 export default function Live(props: Props) {
   const total = (pick: (a: AppStat) => number) => props.snap.apps.reduce((n, a) => n + pick(a), 0);
-  const down = () => split(formatRate(total((a) => a.rate.down_bps)));
-  const up = () => split(formatRate(total((a) => a.rate.up_bps)));
+  const down = () => split(formatRate(total((a) => a.rate.down_bps), rateUnit()));
+  const up = () => split(formatRate(total((a) => a.rate.up_bps), rateUnit()));
   const conn = () => connectionsCard(props.snap.connections, props.connected);
   const session = () => props.snap.session_total;
   const data = () => split(formatBytes(session().down + session().up));
@@ -166,7 +167,7 @@ export default function Live(props: Props) {
           label="Download"
           value={down()[0]}
           unit={down()[1]}
-          note={peakLine(props.snap.peak_today.down)}
+          note={peakLine(props.snap.peak_today.down, rateUnit())}
         />
         <Stat
           icon={<UpIcon size={24} />}
@@ -174,7 +175,7 @@ export default function Live(props: Props) {
           label="Upload"
           value={up()[0]}
           unit={up()[1]}
-          note={peakLine(props.snap.peak_today.up)}
+          note={peakLine(props.snap.peak_today.up, rateUnit())}
         />
         <button
           type="button"
@@ -270,8 +271,8 @@ export default function Live(props: Props) {
                           <span class="top-apps__name" title={a.app}>{a.name}</span>
                         </div>
                       </td>
-                      <td class="num down">{formatRate(a.rate.down_bps)}</td>
-                      <td class="num up">{formatRate(a.rate.up_bps)}</td>
+                      <td class="num down">{formatRate(a.rate.down_bps, rateUnit())}</td>
+                      <td class="num up">{formatRate(a.rate.up_bps, rateUnit())}</td>
                     </tr>
                   )}
                 </For>

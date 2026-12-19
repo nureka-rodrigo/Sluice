@@ -4,6 +4,7 @@ import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { formatRate } from "./format";
 import { axisRate, formatAxisTime, formatClockSeconds, withAlpha, yScale } from "./live";
 import type { Series } from "./store";
+import { rateUnit } from "./rateUnitStore";
 import { theme } from "./themeStore";
 
 // Thin lines read better against the fill and the grid; uPlot scales this by the display's pixel ratio.
@@ -29,7 +30,12 @@ export default function ActivityChart(props: Props) {
   let mount!: HTMLDivElement;
   let plot: uPlot | undefined;
 
-  const data = (): uPlot.AlignedData => [props.series.t, props.series.down, props.series.up];
+  // The series are in bits per second. In bytes mode the chart draws them divided by 8, so the axis is in B/s.
+  const data = (): uPlot.AlignedData => {
+    const { t, down, up } = props.series;
+    if (rateUnit() === "bits") return [t, down, up];
+    return [t, down.map((v) => v / 8), up.map((v) => v / 8)];
+  };
 
   function build() {
     plot?.destroy();
@@ -41,7 +47,8 @@ export default function ActivityChart(props: Props) {
     const grid = token("--md-sys-color-outline-variant");
     const font = `11px ${token("--md-ref-typeface-mono")}`;
     // The y scale for the current peak; set when uPlot asks for the range, read for the splits.
-    let scale = yScale(0);
+    const unit = rateUnit();
+    let scale = yScale(0, unit);
 
     const axis = { stroke: text, font, grid: { stroke: grid, width: 1 }, ticks: { show: false } };
     plot = new uPlot(
@@ -66,7 +73,7 @@ export default function ActivityChart(props: Props) {
           },
           y: {
             range: (_u, _min, max) => {
-              scale = yScale(max ?? 0);
+              scale = yScale(max ?? 0, unit);
               return [0, scale.top];
             },
           },
@@ -88,8 +95,7 @@ export default function ActivityChart(props: Props) {
             gap: 8,
             // 4 to 6 gridlines from 0 to the top, whatever the size of the chart.
             splits: () => Array.from({ length: Math.round(scale.top / scale.step) + 1 }, (_, i) => i * scale.step),
-            // The series are in bits per second.
-            values: (_u, splits) => splits.map((v) => axisRate(v, scale.top)),
+            values: (_u, splits) => splits.map((v) => axisRate(v, scale.top, unit)),
             size: (self, values) => {
               const widest = (values ?? []).reduce((a, v) => (v.length > a.length ? v : a), "");
               // uPlot keeps its own (pixel-ratio scaled) font on this context:
@@ -115,7 +121,7 @@ export default function ActivityChart(props: Props) {
   }
 
   // Colours come from the theme, so rebuild when it changes (not on the media query).
-  createEffect(on(theme, build));
+  createEffect(on([theme, rateUnit], build));
   createEffect(() => {
     // A new window needs the scales worked out again, which setData does.
     void props.window;
@@ -135,8 +141,8 @@ export default function ActivityChart(props: Props) {
     const { down, up } = props.series;
     if (down.length === 0) return "Network activity: no data yet";
     if (props.window) return "Network activity over the selected range";
-    const d = formatRate(down[down.length - 1] / 8);
-    const u = formatRate(up[up.length - 1] / 8);
+    const d = formatRate(down[down.length - 1] / 8, rateUnit());
+    const u = formatRate(up[up.length - 1] / 8, rateUnit());
     return `Network activity. Now: download ${d}, upload ${u}`;
   };
 
