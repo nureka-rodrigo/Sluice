@@ -17,8 +17,7 @@ export function SettingsCard(props: {
 }) {
   return (
     <section
-      class={`card settings-card${props.class ? ` ${props.class}` : ""}`}
-      classList={{ "settings-card--wide": props.wide }}
+      class={`card settings-card${props.wide ? " settings-card--wide" : ""}${props.class ? ` ${props.class}` : ""}`}
       aria-labelledby={props.id}
     >
       <header class="settings-card__head">

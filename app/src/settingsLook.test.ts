@@ -115,3 +115,15 @@ test("no Settings screen text contains a semicolon", () => {
     for (const m of code.matchAll(/>\s*([A-Z][^<>{}\n]*)\s*</g)) assert.ok(!m[1].includes(";"), m[1]);
   }
 });
+
+test("a card's width class is never set by a second, competing class binding", () => {
+  // In Solid a reactive `class` rewrites the whole attribute, so any class that
+  // `classList` added is lost when `class` changes. The Service card's busy
+  // class did exactly that to `settings-card--wide`.
+  const card = parts.slice(parts.indexOf("export function SettingsCard"), parts.indexOf("export function SettingRow"));
+  const section = card.slice(card.indexOf("<section"), card.indexOf(">", card.indexOf("<section")));
+  const hasClass = /\bclass=\{/.test(section);
+  const hasClassList = /\bclassList=\{/.test(section);
+  assert.equal(hasClass && hasClassList, false, "use one binding for every class on the card");
+  assert.ok(section.includes("settings-card--wide"), "the wide class is still applied");
+});
