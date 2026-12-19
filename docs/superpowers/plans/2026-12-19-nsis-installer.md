@@ -16,7 +16,8 @@
 - The installer never builds a command line from user input. Hook commands are fixed strings with the install folder in quotes.
 - Service work goes only through `sluiced.exe setup`, `sluiced.exe stop` and `sluiced.exe uninstall [--purge-data]`. Exit codes: 0 ok, 1 failed, 2 usage, 3 needs administrator.
 - `sluiced stop` fails when no service exists. `sluiced uninstall` succeeds when none exists. A hook must tolerate the first.
-- History (`%ProgramData%\Sluice\history.db`) is kept on uninstall unless the user ticks the box. A silent uninstall keeps it. The uninstall that runs during an upgrade removes neither the service nor the history.
+- History (`%ProgramData%\Sluice\history.db`) is kept on uninstall unless the user ticks the box in an interactive uninstall. A silent uninstall keeps it. The old uninstaller that runs during an upgrade removes the service but never the history. Hooks do not rely on the `/UPDATE` flag.
+- Downgrades are refused (`allowDowngrades: false`). If `sluiced setup` fails after the files are copied, the files stay and the installer exits non-zero. Nothing is rolled back.
 - Text the user reads (installer pages, hook messages, script messages) contains no semicolons.
 - Scripts run in Windows PowerShell 5.1 and PowerShell 7. They never delete the user's history, and refuse to run if a Sluice service already exists unless `-Force` is given.
 - Commit messages: a title and one short paragraph, no lists, no trailers. Branch `feat/nsis-installer`, never `main`.
@@ -24,12 +25,13 @@
 
 ## Review Focus
 
-1. **Upgrade over a running service.** The running `sluiced.exe` is locked, so the installer must stop the service first. After an upgrade the service is running and `history.db` is still there. Pinned by Task 2's upgrade check and Task 4.
-2. **A folder outside Program Files is refused** with nothing copied and no service registered, silent or not. Pinned by Task 2's refusal check and Task 4.
-3. **Uninstall keeps history by default, and the uninstall during an upgrade leaves the service alone.** A silent uninstall keeps `history.db`. Pinned by Task 2's uninstall check and Task 5.
-4. **A fresh install on a machine with no service does not abort** when the stop step finds nothing to stop. Pinned by Task 2's install check and Task 4.
-5. **A failed `sluiced setup` makes the installer exit non-zero** so a silent install notices. Pinned by Task 4.
-6. **Installing over a machine that already ran portable first-run Setup** (service already registered at `%ProgramFiles%\Sluice\sluiced.exe`) works. Pinned by Task 4's reasoning and the upgrade check, which is the same state.
+1. **Upgrade over a running service, from an older version to a newer one.** The running `sluiced.exe` is locked. After the upgrade the service is running and `history.db` is still there. Pinned by Task 2's upgrade check, which uses two real installers, and Task 4.
+2. **A downgrade is refused** and the newer version keeps running. Pinned by Task 2's downgrade check and Task 3.
+3. **A folder outside Program Files is refused** with nothing copied and no service registered, silent or not. Pinned by Task 2's refusal check and Task 4.
+4. **Uninstall keeps history by default, and the upgrade path never purges it.** A silent uninstall keeps `history.db`. Pinned by Task 2's uninstall check and Task 5.
+5. **A fresh install on a machine with no service does not abort** when the stop step finds nothing to stop. Pinned by Task 2's install check and Task 4.
+6. **A failed `sluiced setup` makes the installer exit non-zero** and leaves the files in place so the app's Set up banner can recover. Pinned by Task 4.
+7. **Installing over a machine that already ran portable first-run Setup** (service already registered at `%ProgramFiles%\Sluice\sluiced.exe`) works. Pinned by Task 4's reasoning and the upgrade check, which is the same state.
 
 ---
 
@@ -40,7 +42,7 @@
 - Create then delete: a throwaway `app/src-tauri/windows/hooks.nsh`, and temporary config edits (not committed)
 
 **Interfaces:**
-- Produces: written answers the later tasks rely on, in the design doc: (a) how to change the welcome page text, (b) the variable that says an uninstall is part of an upgrade (expected `$UpdateMode`), (c) the variable behind the "delete the application data" tick box (expected `$DeleteAppDataCheckboxState`) and how to relabel it, (d) whether `Abort` in `NSIS_HOOK_PREINSTALL` stops the install cleanly in silent mode and with what exit code, (e) the install folder variable and whether `/D=` is honoured, (f) where the Start menu shortcut and the uninstall registry key are written, and their names, (g) the path of the generated `.nsi` file.
+- Produces: written answers the later tasks rely on, in the design doc: (a) how to change the welcome page text, (b) the variable that says an uninstall is part of an upgrade (expected `$UpdateMode`), (c) the variable behind the "delete the application data" tick box (expected `$DeleteAppDataCheckboxState`) and how to relabel it, (d) whether `Abort` in `NSIS_HOOK_PREINSTALL` stops the install cleanly in silent mode and with what exit code, (e) the install folder variable and whether `/D=` is honoured, (f) where the Start menu shortcut and the uninstall registry key are written, and their names, (g) the path of the generated `.nsi` file, (h) what a newer installer does over an older install: whether it runs the old `uninstall.exe`, with which arguments, and which hooks fire, (i) what `allowDowngrades: false` does in a silent install and with what exit code, (j) whether the uninstall tick box is shown, and in what state, when the old uninstaller runs as part of an upgrade.
 
 - [ ] **Step 1: Build a throwaway installer with the four hook macros defined as no-ops and `installMode: perMachine`.** Download of the NSIS toolchain by Tauri is small, so it may run by day.
 
@@ -66,15 +68,16 @@ git commit -m "docs: what the NSIS template allows"
 - Create: `scripts/installer-check.ps1`
 
 **Interfaces:**
-- Produces: `scripts/installer-check.ps1 -Setup <path-to-setup.exe> [-Force]`. Exit 0 when every check passes, non-zero with the failing check named otherwise. Tasks 3 to 5 make its checks pass. Task 6 runs it in CI.
+- Produces: `scripts/installer-check.ps1 -OldSetup <path> -NewSetup <path> [-Force]`, where `-NewSetup` has a higher version than `-OldSetup`. Exit 0 when every check passes, non-zero with the failing check named otherwise. Tasks 3 to 5 make its checks pass. Task 6 runs it in CI.
 
 The script runs these checks in order and prints one `PASS` or `FAIL` line each:
 
 1. **Guards.** It must be elevated, or it exits 3 with a message. If a service named `Sluice` or a folder `%ProgramFiles%\Sluice` already exists and `-Force` is not given, it exits 3 and touches nothing.
 2. **Refuses a folder outside Program Files.** Run the setup silently with `/S /D=<temp folder>` (the `/D=` argument is last and unquoted). Expect a non-zero exit, no service, and no `sluiced.exe` in that folder.
-3. **Install.** `<setup> /S` exits 0. Then the service `Sluice` is `Running` with start type `Automatic`. The files `sluice-app.exe`, `sluiced.exe`, `sluice.exe` and `THIRD-PARTY-NOTICES.md` exist in `%ProgramFiles%\Sluice`. A `Sluice.lnk` exists somewhere under the all-users Start Menu. The registry key under `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` has a `DisplayName` of `Sluice`. The pipe `\\.\pipe\sluice` is listed (the daemon answers). `%ProgramData%\Sluice\history.db` exists within 30 seconds.
-4. **Upgrade.** Note the service process id and the size of `history.db`. Run `<setup> /S` again. Expect exit 0, the service `Running` with a different process id, and `history.db` still present and not smaller.
-5. **Uninstall.** Run `%ProgramFiles%\Sluice\uninstall.exe /S`. The NSIS uninstaller copies itself and returns early, so poll for up to 60 seconds until the service is gone. Then expect no service, no `sluiced.exe` and no `sluice-app.exe`, the shortcut and the uninstall key gone, and `history.db` still present.
+3. **Install** the old setup. `<setup> /S` exits 0. Then the service `Sluice` is `Running` with start type `Automatic`. The files `sluice-app.exe`, `sluiced.exe`, `sluice.exe` and `THIRD-PARTY-NOTICES.md` exist in `%ProgramFiles%\Sluice`. A `Sluice.lnk` exists somewhere under the all-users Start Menu. The registry key under `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` has a `DisplayName` of `Sluice`. The pipe `\\.\pipe\sluice` is listed (the daemon answers). `%ProgramData%\Sluice\history.db` exists within 30 seconds.
+4. **Upgrade.** Note the service process id and the size of `history.db`. Run the new setup with `/S`. Expect exit 0, the service `Running` with a different process id, and `history.db` still present and not smaller.
+5. **Downgrade refused.** Run the old setup with `/S` again. Expect a non-zero exit and the service still `Running` with the same process id as after step 4.
+6. **Uninstall.** Run `%ProgramFiles%\Sluice\uninstall.exe /S`. The NSIS uninstaller copies itself and returns early, so poll for up to 60 seconds until the service is gone. Then expect no service, no `sluiced.exe` and no `sluice-app.exe`, the shortcut and the uninstall key gone, and `history.db` still present.
 
 The script never deletes `history.db`. On failure it prints which check failed and leaves the machine as it is, with a hint to run `%ProgramFiles%\Sluice\sluiced.exe uninstall` from an administrator terminal.
 
@@ -105,7 +108,7 @@ git commit -m "test(installer): a silent install, upgrade and uninstall check"
 
 **Interfaces:**
 - Consumes: the release `sluiced.exe` and `sluice.exe` from `cargo build --release -p sluice-daemon -p sluice-cli`.
-- Produces: `scripts/build-installer.ps1`, which prints the full path of the setup file on its last line and exits 0. The setup file is named by Tauri, `Sluice_<version>_x64-setup.exe`, in `target/release/bundle/nsis/`.
+- Produces: `scripts/build-installer.ps1 [-Version <x.y.z>]`, which prints the full path of the setup file on its last line and exits 0. With `-Version` it passes `--config '{"version":"<x.y.z>"}'` to the Tauri build so a second, higher-versioned installer can be made, and copies the result to a name that includes the version so two builds do not overwrite each other. The setup file is named by Tauri, `Sluice_<version>_x64-setup.exe`, in `target/release/bundle/nsis/`.
 
 Configuration in `tauri.conf.json` under `bundle`: `"targets": ["nsis"]`, `"externalBin": ["binaries/sluiced", "binaries/sluice"]`, and `"windows": { "nsis": { "installMode": "perMachine", "installerHooks": "./windows/hooks.nsh" } }` (plus whatever Task 1 found for the language file or template). Keep the existing `resources` and `icon` entries.
 
@@ -175,13 +178,12 @@ git commit -m "feat(installer): stop the service, refuse unsafe folders and set 
 - Modify: `app/src-tauri/tauri.conf.json` (point at the language file or template)
 
 **Interfaces:**
-- Consumes: the Task 1 names for the update-mode variable and the delete-data checkbox variable.
+- Consumes: the Task 1 name for the delete-data checkbox variable and its state during an upgrade.
 - Produces: the uninstall behaviour Task 2's check 5 expects, and the welcome and checkbox wording.
 
 `NSIS_HOOK_PREUNINSTALL`:
 - Run `"$INSTDIR\sluiced.exe" stop`, ignoring the exit code.
-- If this uninstall is part of an upgrade (the update-mode variable is set), do nothing more. The service and the history stay.
-- Otherwise run `"$INSTDIR\sluiced.exe" uninstall`, or `uninstall --purge-data` when the delete-data checkbox is ticked and the run is not silent. Non-zero exits show "Sluice could not remove its background service (code N). Run sluiced uninstall from an administrator terminal." and the uninstall carries on, so the files are still removed.
+- Run `"$INSTDIR\sluiced.exe" uninstall`, or `uninstall --purge-data` only when the delete-data checkbox is ticked and the run is not silent. On an upgrade the box is not shown and stays unticked, so history is kept (Task 1 confirms this, and if the template differs, add an explicit test for the upgrade flag it uses). Non-zero exits show "Sluice could not remove its background service (code N). Run sluiced uninstall from an administrator terminal." and the uninstall carries on, so the files are still removed.
 
 Wizard text (by the route Task 1 chose):
 - Welcome page: "Sluice needs administrator rights once. It installs a small background service that can see which app is using the network. The Sluice window itself never runs as administrator."
@@ -190,7 +192,7 @@ Wizard text (by the route Task 1 chose):
 - [ ] **Step 1: Implement the macro and the text.**
 
 - [ ] **Step 2: Build and read the generated script.**
-Expected: the `uninstall --purge-data` call is guarded by both the checkbox variable and the not-silent test, and the update-mode test comes first.
+Expected: the `uninstall --purge-data` call is guarded by both the checkbox variable and the not-silent test.
 
 - [ ] **Step 3: Run the full installer check in an administrator terminal or CI.**
 Expected: every check passes, including check 5, and `history.db` is still there after the silent uninstall.
@@ -214,7 +216,7 @@ git commit -m "feat(installer): remove the service on uninstall and keep history
 **Interfaces:**
 - Consumes: `scripts/build-installer.ps1` and `scripts/installer-check.ps1`.
 
-CI: add a job `installer` on `windows-latest` with the same checkout, Rust, cache, pnpm and Node steps as the `windows` job, then `pnpm install --frozen-lockfile`, then run `scripts/build-installer.ps1`, capture its last line as the setup path, and run `scripts/installer-check.ps1 -Setup <path>`. Add `installer` to the `needs` list of `ci-ok`.
+CI: add a job `installer` on `windows-latest` with the same checkout, Rust, cache, pnpm and Node steps as the `windows` job, then `pnpm install --frozen-lockfile`, then run `scripts/build-installer.ps1` for the old setup and `scripts/build-installer.ps1 -Version <patch + 1>` for the new one, capture the last line of each as its setup path, and run `scripts/installer-check.ps1 -OldSetup <old> -NewSetup <new>`. It runs on every pull request. Add `installer` to the `needs` list of `ci-ok`.
 
 Docs: in the v1 design §9, change "One UAC prompt, when the user clicks Install" to say the prompt comes when setup starts, and update the phase 6 row to say PR 4 is built and pending a live check. In the installer design, add the sentence that the CI check passed.
 

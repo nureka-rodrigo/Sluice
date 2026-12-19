@@ -1,6 +1,6 @@
 # NSIS installer design
 
-Date: 2026-12-19. Status: approach approved by the user (NSIS only for this PR, MSI later). Phase 6, PR 4. It implements section 9 of the v1 design (`2026-12-16-sluice-v1-design.md`) and builds on the service commands from PR 1 (`2026-12-18-service-plumbing-design.md`) and PR 2 (`2026-12-19-first-run-setup-design.md`).
+Date: 2026-12-19. Status: approach approved by the user (NSIS only for this PR, MSI later). Gaps found by a fresh read of the design are settled in the sections below. Phase 6, PR 4. It implements section 9 of the v1 design (`2026-12-16-sluice-v1-design.md`) and builds on the service commands from PR 1 (`2026-12-18-service-plumbing-design.md`) and PR 2 (`2026-12-19-first-run-setup-design.md`).
 
 ## Intent
 
@@ -10,7 +10,8 @@ People install Sluice like any Windows app: a setup wizard, one UAC prompt, an e
 
 - One file, `Sluice_<version>_x64-setup.exe`, that installs the GUI, the background service and the `sluice` CLI per machine, and starts the service.
 - A welcome page that says in plain words why administrator rights are needed.
-- Upgrade in place: installing a newer version over an older one keeps the service and the history and ends with the service running.
+- Upgrade in place: installing a newer version over an older one keeps the history and ends with the service running.
+- Refuse a downgrade: an older Sluice cannot open a history database written by a newer one.
 - Uninstall removes the service and the files. It keeps the history unless the user ticks a box.
 - Everything the installer does to the service goes through the existing `sluiced` commands, so there is one implementation of "install the service".
 - A silent mode (`/S`) that CI uses to test install, upgrade and uninstall for real.
@@ -40,14 +41,19 @@ People install Sluice like any Windows app: a setup wizard, one UAC prompt, an e
 6. After the files are copied, setup runs `sluiced.exe setup`. The exe is already in Program Files, so setup registers the service in place (automatic start, restart on failure) and starts it. If that fails, setup shows the exit code and the command to try by hand, and exits with a non-zero code so a silent install notices.
 
 **Upgrade** (an older Sluice is installed).
-- Before any file is replaced, setup stops the service with `sluiced.exe stop` from the installed folder, then replaces the files, then runs `sluiced.exe setup` again, which re-registers and starts the service. History is untouched.
+- Tauri runs the old version's uninstaller first, so an upgrade removes the service and registers it again. It does not rely on the `/UPDATE` flag, which Tauri passes only when the Tauri updater runs the installer (the spike confirms the real flow). The old uninstaller stops and removes the service, the new setup copies the files, and `sluiced.exe setup` registers and starts the service again.
+- History is never purged on this path. It is purged only when a person ticks the box in an interactive uninstall.
 - If the Sluice window is open, Tauri's installer asks the user to close it.
+
+**Downgrade** (a newer Sluice is installed). Refused, with `bundle.windows.allowDowngrades` set to false, and the message says to uninstall first. Without this an older `sluiced` fails on the newer history schema, setup fails, and the user is left with no running service.
+
+**If `sluiced setup` fails** after the files are copied, they stay, with the Start menu entry and the uninstaller. The installer shows the exit code and exits non-zero. The Set up and Start banner in the app can then recover, so nothing is rolled back.
 
 **Uninstall** (from Installed apps, or the uninstaller).
 - Stops and removes the service with `sluiced.exe stop` and `sluiced.exe uninstall`, then removes the files and shortcuts.
 - Tauri's uninstaller already has a "delete the application data" tick box, unticked by default. It is relabelled "Also delete my history" and, when ticked, runs `sluiced.exe uninstall --purge-data`.
 - A silent uninstall (`/S`) keeps the history.
-- The uninstall that runs as part of an upgrade (Tauri passes `/UPDATE`) must not remove the service or the history. It only makes sure the service is stopped.
+- The old uninstaller that runs during an upgrade removes the service but never the history, because the tick box is not shown and stays unticked on that path.
 
 ## How
 
@@ -56,7 +62,8 @@ People install Sluice like any Windows app: a setup wizard, one UAC prompt, an e
 - **Build script:** `scripts/build-installer.ps1` builds the release `sluiced` and `sluice`, copies them into `binaries/` with the triple suffix, then runs `pnpm tauri build --bundles nsis`. It prints the path of the setup file. The version comes from the existing release-please files, so nothing new has to be kept in step.
 - **Command lines:** hook commands are fixed strings with the install folder in quotes. No user input reaches a command line.
 - **Welcome text, the relabelled box and the folder check** depend on what the default Tauri NSIS template lets a hook or a language override change. The first task of the plan is a spike that settles this. If a hook cannot do it, the fallback is a copy of the default template as `bundle.windows.nsis.template`, which is more to maintain but does the same thing.
-- **CI:** a new Windows job in `ci.yml` (it is already elevated) builds the installer and runs `scripts/installer-check.ps1` with `/S`: install and check the service is running, the files exist, the Start menu shortcut and the Installed apps entry exist, and `sluice top` answers. Then install the same file again over itself (the upgrade path) and check the service is still running. Then uninstall and check no service, no files, and `history.db` still there. The same script is what a person runs by hand.
+- **CI:** a new Windows job in `ci.yml` (the runner is already elevated) builds two installers, the current version and one with a higher patch version (the Tauri `--config` flag overrides the version), and runs `scripts/installer-check.ps1` with `/S`. It installs the older one and checks the service is running, the files, the Start menu shortcut and the Installed apps entry exist, and the daemon answers on its pipe. It installs the newer one over it and checks the service is running again and `history.db` is kept. It tries the older one again and expects a refusal with the newer one still running. Then it uninstalls and checks no service, no files, and `history.db` still there. The same script is what a person runs by hand.
+- **When CI runs it:** on every pull request, as a required part of "CI OK". A broken installer is a broken release, the repo is public so the minutes are free, and the job runs beside the others.
 
 ## Approaches considered
 
@@ -66,7 +73,7 @@ People install Sluice like any Windows app: a setup wizard, one UAC prompt, an e
 
 ## Tests
 
-- The CI installer check above: install, upgrade, uninstall, each against the real Windows Service Control Manager.
+- The CI installer check above: install, upgrade, refused downgrade, uninstall, each against the real Windows Service Control Manager.
 - A folder outside Program Files is refused. This is checked by running the installer silently with `/D=` set to a temporary folder and expecting a non-zero exit and nothing installed.
 - A silent uninstall keeps `history.db`. A second run through `sluiced uninstall --purge-data` is already covered by the lifecycle tests from PR 1.
 - The build script is checked by CI producing the file at the expected path.
