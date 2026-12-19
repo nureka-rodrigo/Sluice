@@ -68,6 +68,15 @@
   --sluice-down: #7db5ff;
   --sluice-up: #ffb46b;
 
+  /* Status tones (the service state chip). Each text colour reaches 4.5:1 on
+     its container and each dot 3:1, in both schemes (see settingsLook.test.ts). */
+  --sluice-positive: #7ddc8e;
+  --sluice-positive-container: #00522a;
+  --sluice-on-positive-container: #99f9a8;
+  --sluice-warning: #f5bd4f;
+  --sluice-warning-container: #5c4300;
+  --sluice-on-warning-container: #ffdfa0;
+
   /* Type scale. */
   --md-ref-typeface-plain: "Roboto Flex", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --md-ref-typeface-mono: "Roboto Mono", "Cascadia Mono", Consolas, monospace;
@@ -161,6 +170,13 @@
 
   --sluice-down: #1b5fb0;
   --sluice-up: #9a4a00;
+
+  --sluice-positive: #1b6d33;
+  --sluice-positive-container: #b6f2bb;
+  --sluice-on-positive-container: #00210a;
+  --sluice-warning: #7a5900;
+  --sluice-warning-container: #ffdfa0;
+  --sluice-on-warning-container: #261a00;
 }
 
 @media (prefers-reduced-motion: reduce) {

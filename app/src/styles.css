@@ -1675,80 +1675,383 @@ button.scope[aria-pressed="true"] {
 }
 button.scope[aria-pressed="true"] .scope__label { color: inherit; }
 
-/* Settings: cards that fill the width. The Service card spans a full row,
-   the rest sit side by side while there is room and stack when there is not. */
+/* Settings: cards on a two-column grid that fills the width. Cards in a row
+   share its height. A card with `settings-card--wide` takes a whole row.
+   Each card is a header and then rows, one setting per row, split by dividers. */
 .settings {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   align-items: stretch;
 }
-.settings > :first-child { grid-column: 1 / -1; }
+@container (max-width: 599px) {
+  .settings { grid-template-columns: minmax(0, 1fr); }
+}
 .settings-card {
-  padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  min-width: 0;
+  padding: 20px 24px;
+  border-radius: var(--md-sys-shape-corner-large);
+  /* Focus rings sit outside controls near the edge. */
+  overflow: visible;
 }
+.settings-card--wide { grid-column: 1 / -1; }
+.settings-card__head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 12px;
+}
+.settings-card__heading { min-width: 0; }
 .settings-card__title {
   margin: 0;
+  font-family: var(--md-sys-typescale-title-large-font);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.settings-card__description {
+  margin: 2px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* One setting: the words grow, the control keeps its size. When both do not
+   fit, the control drops below the words. */
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  min-height: 64px;
+  padding: 12px 0;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.setting-row__text {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.setting-row__label {
+  color: var(--md-sys-color-on-surface);
   font-family: var(--md-sys-typescale-title-small-font);
   font-size: var(--md-sys-typescale-title-small-size);
   line-height: var(--md-sys-typescale-title-small-line-height);
   font-weight: var(--md-sys-typescale-title-small-weight);
   letter-spacing: var(--md-sys-typescale-title-small-tracking);
 }
-.settings-card__text,
-.settings-card__note {
+label.setting-row__label { cursor: pointer; }
+.setting-row__helper,
+.setting-row__note:not(:empty) {
+  margin-top: 2px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+  letter-spacing: 0.25px;
+}
+.setting-row__note--error:not(:empty) { color: var(--md-sys-color-error); }
+.setting-row__control {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The service state: a tonal chip with a dot, and the state in words. */
+.status-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
   margin: 0;
+  padding: 0 14px 0 12px;
+  border-radius: var(--md-sys-shape-corner-small);
+  font-family: var(--md-sys-typescale-label-large-font);
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  white-space: nowrap;
+}
+.status-pill__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: currentColor;
+}
+.status-pill--positive {
+  background: var(--sluice-positive-container);
+  color: var(--sluice-on-positive-container);
+}
+.status-pill--positive .status-pill__dot { background: var(--sluice-positive); }
+.status-pill--warning {
+  background: var(--sluice-warning-container);
+  color: var(--sluice-on-warning-container);
+}
+.status-pill--warning .status-pill__dot { background: var(--sluice-warning); }
+.status-pill--progress {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.status-pill--progress .status-pill__dot {
+  background: var(--md-sys-color-primary);
+  animation: status-pulse 1.2s var(--md-sys-motion-easing-standard) infinite alternate;
+}
+@keyframes status-pulse {
+  to { opacity: 0.35; }
+}
+.status-pill--neutral {
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.status-pill--neutral .status-pill__dot {
+  background: transparent;
+  border: 2px solid var(--md-sys-color-outline);
+}
+
+/* A value shown as text, such as a path. */
+.settings-value {
+  display: inline-block;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--md-ref-typeface-mono);
   font-size: var(--md-sys-typescale-body-medium-size);
   line-height: var(--md-sys-typescale-body-medium-line-height);
+  overflow-wrap: anywhere;
 }
-.settings-card__note { color: var(--md-sys-color-on-surface-variant); }
-.settings-row {
+
+/* The Service card's buttons, with the destructive one apart at the end. */
+.settings-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 24px;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.settings-actions__end { margin-left: auto; }
+.settings-status__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.settings-status__line--error { color: var(--md-sys-color-error); }
+.settings-status__line .spinner { flex: none; }
+.settings-status__line .spinner circle { stroke-width: 5; }
+
+/* Uninstall asks first: a tinted panel, the safe choice before the destructive one. */
+.settings-confirm {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px 16px;
+  margin-top: 16px;
+  padding: 16px 20px;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-error) 40%, transparent);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: color-mix(in srgb, var(--md-sys-color-error) 8%, var(--md-sys-color-surface-container));
+}
+.settings-confirm__icon { color: var(--md-sys-color-error); }
+.settings-confirm__title {
+  margin: 0;
+  font-family: var(--md-sys-typescale-title-small-font);
+  font-size: var(--md-sys-typescale-title-small-size);
+  line-height: 24px;
+  font-weight: var(--md-sys-typescale-title-small-weight);
+  letter-spacing: var(--md-sys-typescale-title-small-tracking);
+}
+.settings-confirm__text {
+  margin: 2px 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.settings-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-self: end;
+}
+@container (max-width: 719px) {
+  .settings-confirm { grid-template-columns: auto minmax(0, 1fr); }
+  .settings-confirm__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
 }
 .settings-check {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  min-height: 40px;
+  margin-top: 8px;
   cursor: pointer;
 }
-.settings-check input { accent-color: var(--md-sys-color-primary); }
-.settings-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-surface-container-high);
+.settings-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--md-sys-color-primary);
+  cursor: pointer;
 }
-/* M3 filled tonal button, and its text-only form. */
-.settings-btn {
+
+/* M3 common buttons: filled tonal, outlined, and two destructive forms.
+   The hover and pressed state layers are an inset shadow in the text colour. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   height: 40px;
   padding: 0 24px;
-  border: 0;
-  border-radius: 20px;
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-.settings-btn--text {
+  border: 1px solid transparent;
+  border-radius: var(--md-sys-shape-corner-full);
   background: transparent;
   color: var(--md-sys-color-primary);
+  font-family: var(--md-sys-typescale-label-large-font);
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: box-shadow var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
 }
-.settings-btn:hover:not(:disabled) { filter: brightness(1.12); }
-.settings-btn:focus-visible {
+.btn:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 40px color-mix(in srgb, currentColor var(--md-sys-state-hover-state-layer-opacity), transparent);
+}
+.btn:active:not(:disabled) {
+  box-shadow: inset 0 0 0 40px color-mix(in srgb, currentColor var(--md-sys-state-pressed-state-layer-opacity), transparent);
+}
+.btn:focus-visible {
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 2px;
 }
-.settings-btn:disabled {
-  opacity: 0.6;
-  cursor: progress;
+.btn--tonal {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.btn--outlined { border-color: var(--md-sys-color-outline); }
+.btn--danger {
+  border-color: var(--md-sys-color-error);
+  color: var(--md-sys-color-error);
+}
+.btn--danger-filled {
+  background: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-error);
+}
+.btn:disabled {
+  border-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+  cursor: not-allowed;
+}
+/* Disabled because Windows is busy with an earlier click. */
+.is-busy .btn:disabled { cursor: progress; }
+
+/* M3 switch over a native checkbox: the input lies on top, unseen, and takes
+   the clicks and the keyboard. The track and thumb follow its state. */
+.switch-ctl {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  width: 52px;
+  height: 32px;
+}
+.switch-ctl__input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.switch-ctl__input:disabled { cursor: not-allowed; }
+.switch-ctl__track {
+  position: relative;
+  width: 52px;
+  height: 32px;
+  border: 2px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-highest);
+  transition: background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+    border-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+.switch-ctl__thumb {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-outline);
+  transform: translateY(-50%);
+  transition: left var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+    width var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+    height var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+    box-shadow var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+.switch-ctl__input:checked + .switch-ctl__track {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary);
+}
+.switch-ctl__input:checked + .switch-ctl__track .switch-ctl__thumb {
+  left: 22px;
+  width: 24px;
+  height: 24px;
+  background: var(--md-sys-color-on-primary);
+}
+.switch-ctl__input:hover:not(:disabled) + .switch-ctl__track .switch-ctl__thumb {
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--md-sys-color-on-surface) var(--md-sys-state-hover-state-layer-opacity), transparent);
+}
+.switch-ctl__input:checked:hover:not(:disabled) + .switch-ctl__track .switch-ctl__thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-sys-color-on-primary) 20%, transparent);
+}
+.switch-ctl__input:focus-visible + .switch-ctl__track {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.switch-ctl__input:disabled + .switch-ctl__track { opacity: 0.38; }
+
+/* Segmented buttons over native radios: the radio lies on top of its label, unseen. */
+.segmented--radio { max-width: 100%; }
+.segmented--radio .segmented__btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.segmented__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.segmented--radio .segmented__btn:has(.segmented__input:checked) {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.segmented--radio .segmented__btn:has(.segmented__input:checked):hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) var(--md-sys-state-hover-state-layer-opacity), var(--md-sys-color-secondary-container));
+}
+.segmented--radio .segmented__btn:has(.segmented__input:focus-visible) {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
 }
 .top-bar .search input:disabled { cursor: not-allowed; }

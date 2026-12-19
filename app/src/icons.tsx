@@ -129,5 +129,30 @@ export const ChevronIcon = icon(() => <path d="M6 9l6 6 6-6" />);
 
 export const CloseIcon = icon(() => <path d="M6 6l12 12M18 6L6 18" />);
 
+/** A server: the Sluice service. */
+export const ServiceIcon = icon(() => (
+  <>
+    <rect x="3" y="4" width="18" height="7" rx="2" />
+    <rect x="3" y="13" width="18" height="7" rx="2" />
+    <path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6" />
+  </>
+));
+
+/** A circle half filled: light and dark. */
+export const AppearanceIcon = icon(() => (
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" />
+  </>
+));
+
+/** A power symbol: what happens when Windows starts. */
+export const PowerIcon = icon(() => (
+  <>
+    <path d="M12 3v8" />
+    <path d="M6.6 6.6a8 8 0 1 0 10.8 0" />
+  </>
+));
+
 /** Three lines: collapse or expand the sidebar. */
 export const MenuIcon = icon(() => <path d="M4 6h16M4 12h16M4 18h16" />);
