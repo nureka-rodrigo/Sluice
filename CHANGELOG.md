@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.1.0 (2026-12-19)
+
+
+### Features
+
+* **app:** live per-app table ([#9](https://github.com/nureka-rodrigo/Sluice/issues/9)) ([51b8a15](https://github.com/nureka-rodrigo/Sluice/commit/51b8a15239412751710b1a3afed87b6e0805238b))
+* **app:** one spinner for every loading state ([#16](https://github.com/nureka-rodrigo/Sluice/issues/16)) ([0976a48](https://github.com/nureka-rodrigo/Sluice/commit/0976a480e3347684773de4755073faf09c5acae5))
+* **app:** time scrubber and click-to-filter on the Traffic screen ([#22](https://github.com/nureka-rodrigo/Sluice/issues/22)) ([2cb1053](https://github.com/nureka-rodrigo/Sluice/commit/2cb10536340b2683ebe2632747ca4690543ed861))
+* Connections screen ([#14](https://github.com/nureka-rodrigo/Sluice/issues/14)) ([815efde](https://github.com/nureka-rodrigo/Sluice/commit/815efde00dafd17b92b6d7963516f96980a525d3))
+* dashboard shell ([#11](https://github.com/nureka-rodrigo/Sluice/issues/11)) ([eddd2be](https://github.com/nureka-rodrigo/Sluice/commit/eddd2beed86b74af3449a8e89d527bbbf7dd1ffb))
+* first-run setup and service status ([#26](https://github.com/nureka-rodrigo/Sluice/issues/26)) ([49f9ae6](https://github.com/nureka-rodrigo/Sluice/commit/49f9ae65484680586050d2c80f62dbcfe228eefe))
+* live per-app capture, IPC server and sluice top ([#8](https://github.com/nureka-rodrigo/Sluice/issues/8)) ([c49f73d](https://github.com/nureka-rodrigo/Sluice/commit/c49f73dd3854743f7063f63963efbaf9a13b041c))
+* NSIS installer for Windows ([#31](https://github.com/nureka-rodrigo/Sluice/issues/31)) ([86e35d6](https://github.com/nureka-rodrigo/Sluice/commit/86e35d648ea362286385a498fcd01f4e8a41680e))
+* run sluiced as a Windows service ([#24](https://github.com/nureka-rodrigo/Sluice/issues/24)) ([d46292d](https://github.com/nureka-rodrigo/Sluice/commit/d46292dcc9b3de9202803fe01c03482b07b24dcd))
+* Settings screen ([#28](https://github.com/nureka-rodrigo/Sluice/issues/28)) ([574044b](https://github.com/nureka-rodrigo/Sluice/commit/574044b2b90580d4a46c06d90abaac97c6362344))
+* smooth 5 minute graph and curved chart lines ([#23](https://github.com/nureka-rodrigo/Sluice/issues/23)) ([5d5b665](https://github.com/nureka-rodrigo/Sluice/commit/5d5b6653b548eec72cf17dd12aa1f2dbb443ea48))
+* traffic analytics with per-host and per-type usage ([#21](https://github.com/nureka-rodrigo/Sluice/issues/21)) ([7a1973b](https://github.com/nureka-rodrigo/Sluice/commit/7a1973b4c28a46feba9af774fc26507c671878ca))
+* usage history (phase 3) ([#15](https://github.com/nureka-rodrigo/Sluice/issues/15)) ([7bf3ba9](https://github.com/nureka-rodrigo/Sluice/commit/7bf3ba98e31b3678d77464f313e4fb3d54a9ad8d))
+
+
+### Bug Fixes
+
+* **app:** dashboard follow-ups ([#12](https://github.com/nureka-rodrigo/Sluice/issues/12)) ([9bbe0d1](https://github.com/nureka-rodrigo/Sluice/commit/9bbe0d1819e2e1382091b0803cecb2af8a769a68))
+
+
+### Documentation
+
+* add Buy Me a Coffee funding link ([#4](https://github.com/nureka-rodrigo/Sluice/issues/4)) ([947b56f](https://github.com/nureka-rodrigo/Sluice/commit/947b56ffb41f6802a6224d81f1a5e3254e0543d5))
+* commit and PR messages are one short paragraph ([#17](https://github.com/nureka-rodrigo/Sluice/issues/17)) ([78bfb90](https://github.com/nureka-rodrigo/Sluice/commit/78bfb90472ecf1dab77d4d87a7dd69c9c272ea61))
+* dashboard mockup as the v1 UI target ([#10](https://github.com/nureka-rodrigo/Sluice/issues/10)) ([588769c](https://github.com/nureka-rodrigo/Sluice/commit/588769c9d6d47574145e74f82e3f8b126167b7b1))
+* full v1 design and Material Design 3 for the GUI ([#7](https://github.com/nureka-rodrigo/Sluice/issues/7)) ([72f0a1b](https://github.com/nureka-rodrigo/Sluice/commit/72f0a1bf18f77a1331ec6c5ea2ccbe2aee423119))
+* move Limiting out of the v1 scope ([#18](https://github.com/nureka-rodrigo/Sluice/issues/18)) ([071a774](https://github.com/nureka-rodrigo/Sluice/commit/071a77492b00d7e16caca33ef431f13951cd64b6))
+* record the first-run setup live check ([#27](https://github.com/nureka-rodrigo/Sluice/issues/27)) ([5214b1d](https://github.com/nureka-rodrigo/Sluice/commit/5214b1d026e604f0e9f21b6f597a3e116e7299df))
+* record the service live check ([#25](https://github.com/nureka-rodrigo/Sluice/issues/25)) ([53101d9](https://github.com/nureka-rodrigo/Sluice/commit/53101d9d40160b2493849e6abfd60503dac531df))
+* target audience is standard PC users, not gamers ([#19](https://github.com/nureka-rodrigo/Sluice/issues/19)) ([7efde30](https://github.com/nureka-rodrigo/Sluice/commit/7efde30acd035ca2811788292869265a50121e62))
+* traffic analytics target ([#13](https://github.com/nureka-rodrigo/Sluice/issues/13)) ([210fc40](https://github.com/nureka-rodrigo/Sluice/commit/210fc40c006537aa681ab799bbfc159e5ac0ddc9))
+* trunk-based releases with the release PR as the gate ([#30](https://github.com/nureka-rodrigo/Sluice/issues/30)) ([262a3e2](https://github.com/nureka-rodrigo/Sluice/commit/262a3e25d32556399ef75abac75a5f149df5d1bd))
+
+## Changelog
+
 All notable changes to Sluice are documented here. This file is generated by
 [release-please](https://github.com/googleapis/release-please) from
 [Conventional Commits](https://www.conventionalcommits.org/); do not edit it by hand.
