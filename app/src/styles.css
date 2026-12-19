@@ -1675,13 +1675,15 @@ button.scope[aria-pressed="true"] {
 }
 button.scope[aria-pressed="true"] .scope__label { color: inherit; }
 
-/* Settings: a column of cards. */
+/* Settings: cards that fill the width. The Service card spans a full row,
+   the rest sit side by side while there is room and stack when there is not. */
 .settings {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 16px;
-  max-width: 720px;
+  align-items: start;
 }
+.settings > :first-child { grid-column: 1 / -1; }
 .settings-card {
   padding: 20px 24px;
   display: flex;
