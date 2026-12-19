@@ -406,7 +406,7 @@ Estimates assume part-time work.
 ## 14. Repository, contributions and releases
 
 - `main` is protected: changes land only through squash-merged pull requests with green CI and Conventional Commit titles.
-- **Versioning:** semantic versions through release-please, tags `vX.Y.Z`, starting at `0.1.0`. The Release workflow runs **manually only** until the MVP; release-please pull requests are not merged before then.
+- **Versioning:** semantic versions through release-please, tags `vX.Y.Z`, starting at `0.1.0`. There is no `dev` branch: release-please's open release PR is the gate, and a person always merges it (the service runs as LocalSystem and a bad tag is permanent, so it is never auto-merged). The first release, `v0.1.0`, is cut by hand with the Release workflow started manually. After it ships, the workflow also runs on every push to `main` so the release PR stays current, and the rest is automatic: version, changelog, tag, installer and portable ZIP builds, `SHA256SUMS.txt` and attestations on a draft release that is published once the assets are good.
 - **Release assets (from phase 6):**
 
 | Environment | File (example) | Notes |

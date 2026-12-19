@@ -6,6 +6,8 @@ Trunk-based. `main` is the only long-lived branch and is always releasable.
 Work happens on short-lived branches (`feat/…`, `fix/…`, `docs/…`) merged by squash PR.
 release-please owns `release-please--branches--main`; do not push to it by hand.
 
+There is deliberately no `dev` or release branch. release-please keeps one open release PR that gathers the changelog and the next version, so changes already accumulate without a second branch, and merging that PR is the "release now" decision. A `dev` branch would add a merge-back after every release, would need merge commits (so no linear history on `main`) and would gate each release twice. Revisit this only if there are several maintainers or a long stabilisation period before a release. A hotfix for an older release branches from its tag.
+
 ## Repository rules (rulesets)
 
 Created with `gh api` (see "Recreate the rulesets" below).
@@ -31,14 +33,23 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 
 ## Releasing
 
-Until the MVP ships, the Release workflow runs only by hand, so no release PR sits open to be merged by mistake.
+**The release PR is the gate, and a person always merges it.** Sluice installs a service that runs as LocalSystem, the installers are unsigned for now, and the `v*` tag ruleset makes a bad tag permanent. So nothing auto-merges the release PR and nothing publishes without that one click. Everything else is automatic.
+
+**First release (`v0.1.0`), by hand.** The Release workflow runs only when started manually, so no release PR sits open to be merged by mistake.
 
 1. Merge PRs with Conventional Commit titles into `main`.
 2. Run **Actions > Release > Run workflow**. release-please opens or updates a PR named `chore: release X.Y.Z`. It bumps `version.txt`, `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`, syncs `Cargo.lock`, and writes `CHANGELOG.md`.
 3. When ready, review and squash-merge that PR.
-4. Run **Release** again. It tags `vX.Y.Z`, creates the GitHub Release, builds the NSIS and MSI installers plus a CLI/daemon zip, attaches build provenance attestations and `SHA256SUMS.txt`.
+4. Run **Release** again. It tags `vX.Y.Z`, creates the GitHub Release and builds and attaches the assets.
 
-The first release is `v0.1.0` (`initial-version` in `release-please-config.json`). Tags have no component prefix, so the `release tags` ruleset (`v*`) protects them. After the MVP, add `push: branches: [main]` back to the workflow's `on:` to release on every merge again.
+**Every release after that.** Add `push: branches: [main]` back to the workflow's `on:` so the release PR is opened and kept current on every merge to `main`. Then a release is just step 3, merging the release PR. A merge that contains only `docs`, `ci` or `chore` commits opens no release PR.
+
+**Release pipeline (PR 5, not built yet).** Today the workflow publishes the release first and then builds `*.exe` and `*.msi` files. The target is:
+- the assets (the NSIS setup `Sluice_<version>_x64-setup.exe`, the portable ZIP, `SHA256SUMS.txt` and build provenance attestations) attach to a **draft** GitHub Release, so a failed build is fixed before anything is public
+- the draft is published once the assets are good
+- NSIS only, since the MSI target was dropped
+
+The first release is `v0.1.0` (`initial-version` in `release-please-config.json`). Tags have no component prefix, so the `release tags` ruleset (`v*`) protects them.
 
 Version rules before 1.0: `feat` → minor, `fix`/`perf` → patch, breaking → minor. Force a version by adding `Release-As: 1.0.0` in a commit body.
 

@@ -86,4 +86,4 @@ CI runs the same checks, so skipping hooks only moves the failure to CI.
 
 ## Releases
 
-Versions follow [Semantic Versioning](https://semver.org/) and are automated with release-please. You never edit version numbers or `CHANGELOG.md` by hand. Details for maintainers: [docs/MAINTAINING.md](docs/MAINTAINING.md).
+Versions follow [Semantic Versioning](https://semver.org/) and are automated with release-please. Pull requests target `main`, and there is no separate development branch. You never edit version numbers or `CHANGELOG.md` by hand: a maintainer decides when to release by merging the release PR that release-please keeps open. Details for maintainers: [docs/MAINTAINING.md](docs/MAINTAINING.md).
