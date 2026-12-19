@@ -59,6 +59,45 @@ pub fn is_safe_location(exe: &Path, roots: &[PathBuf]) -> bool {
         .any(|root| exe.len() > root.len() && exe.iter().zip(&root).all(|(a, b)| a == b))
 }
 
+/// What `sluiced setup` does about the exe before it installs the service.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SetupPlan {
+    /// The exe already sits where the service may run from.
+    InPlace,
+    /// Copy the exe to this path first.
+    CopyTo(PathBuf),
+}
+
+/// Where the service's exe should live, given the running exe `exe`.
+///
+/// Without `dir`, an exe already under a root stays where it is, and any
+/// other is copied to `<first root>\Sluice\sluiced.exe`. With `dir` (dev and
+/// test only, the caller has chosen to skip the safe-location rule), the
+/// destination is `dir\sluiced.exe`. Either way an exe that already is the
+/// destination is not copied onto itself.
+pub fn setup_destination(
+    exe: &Path,
+    roots: &[PathBuf],
+    dir: Option<&Path>,
+) -> Result<SetupPlan, String> {
+    let destination = match dir {
+        Some(dir) => dir.join("sluiced.exe"),
+        None => {
+            if is_safe_location(exe, roots) {
+                return Ok(SetupPlan::InPlace);
+            }
+            let root = roots.first().ok_or(
+                "the ProgramFiles folder is not set, so Sluice cannot choose where to install",
+            )?;
+            root.join("Sluice").join("sluiced.exe")
+        }
+    };
+    match (components(exe), components(&destination)) {
+        (Some(from), Some(to)) if from == to => Ok(SetupPlan::InPlace),
+        _ => Ok(SetupPlan::CopyTo(destination)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,5 +203,78 @@ mod tests {
     fn unset_or_empty_variables_give_no_root() {
         let env = |name: &str| (name == "ProgramFiles").then(std::ffi::OsString::new);
         assert!(roots_from(env).is_empty());
+    }
+
+    fn plan(exe: &str, dir: Option<&str>) -> Result<SetupPlan, String> {
+        setup_destination(Path::new(exe), &roots(), dir.map(Path::new))
+    }
+
+    fn program_files_sluice() -> PathBuf {
+        PathBuf::from(r"C:\Program Files")
+            .join("Sluice")
+            .join("sluiced.exe")
+    }
+
+    #[test]
+    fn setup_in_program_files_stays_in_place() {
+        for exe in [
+            r"C:\Program Files\Sluice\sluiced.exe",
+            r"C:\Program Files\Other App\sluiced.exe",
+        ] {
+            assert_eq!(plan(exe, None), Ok(SetupPlan::InPlace), "{exe}");
+        }
+    }
+
+    #[test]
+    fn setup_elsewhere_copies_to_program_files_sluice() {
+        assert_eq!(
+            plan(r"C:\Users\me\Downloads\sluiced.exe", None),
+            Ok(SetupPlan::CopyTo(program_files_sluice()))
+        );
+    }
+
+    #[test]
+    fn setup_destination_ignores_case() {
+        assert_eq!(
+            plan(r"C:\PROGRAM FILES\sluice\SLUICED.EXE", None),
+            Ok(SetupPlan::InPlace)
+        );
+    }
+
+    #[test]
+    fn a_program_files_lookalike_is_copied() {
+        assert_eq!(
+            plan(r"C:\Program Files Evil\sluiced.exe", None),
+            Ok(SetupPlan::CopyTo(program_files_sluice()))
+        );
+    }
+
+    #[test]
+    fn setup_with_dir_copies_there() {
+        assert_eq!(
+            plan(r"C:\Temp\a\sluiced.exe", Some(r"C:\Temp\b")),
+            Ok(SetupPlan::CopyTo(
+                PathBuf::from(r"C:\Temp\b").join("sluiced.exe")
+            ))
+        );
+    }
+
+    #[test]
+    fn setup_with_dir_already_there_stays_in_place() {
+        assert_eq!(
+            plan(r"C:\Temp\b\sluiced.exe", Some(r"C:\Temp\b")),
+            Ok(SetupPlan::InPlace)
+        );
+        // The same file spelled with other letter case.
+        assert_eq!(
+            plan(r"c:\temp\B\SLUICED.EXE", Some(r"C:\Temp\b")),
+            Ok(SetupPlan::InPlace)
+        );
+    }
+
+    #[test]
+    fn setup_without_program_files_is_an_error() {
+        let err = setup_destination(Path::new(r"C:\Users\me\sluiced.exe"), &[], None);
+        assert!(err.unwrap_err().contains("ProgramFiles"));
     }
 }

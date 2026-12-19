@@ -292,6 +292,32 @@ body {
   color: var(--md-sys-color-error);
 }
 .banner__text { margin: 0; }
+/* M3 filled tonal button: the one thing the banner offers. */
+.banner__action {
+  flex: none;
+  margin-left: auto;
+  height: 40px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-family: var(--md-sys-typescale-label-large-font);
+  font-size: var(--md-sys-typescale-label-large-size);
+  line-height: var(--md-sys-typescale-label-large-line-height);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+  letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  cursor: pointer;
+}
+.banner__action:hover:not(:disabled) { filter: brightness(1.12); }
+.banner__action:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.banner__action:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
 
 /* The table sits on a surface-container card. */
 .card {

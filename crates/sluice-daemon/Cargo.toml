@@ -26,12 +26,13 @@ tracing-subscriber.workspace = true
 sluice-capture-win.workspace = true
 # Registering and running the Windows service (service.rs).
 windows-service.workspace = true
-# ACL of the data folder in datadir.rs; GetLocalTime in peak.rs; GetTimeZoneInformation in history.rs; process memory and times in selfstats.rs.
+# ACL of the data folder in datadir.rs; GetLocalTime in peak.rs; GetTimeZoneInformation in history.rs; process memory and times in selfstats.rs; naming the running exe in service.rs (setup).
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
+    "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

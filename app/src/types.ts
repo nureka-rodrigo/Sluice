@@ -211,3 +211,15 @@ export interface TrafficReply {
   kinds: TrafficKind[];
   scopes: ScopeTotals;
 }
+
+// Mirrors the Tauri backend's ServiceState (the command `service_state`): where
+// the Sluice service is in the Windows Service Control Manager.
+export type ServiceState = "not_installed" | "stopped" | "starting" | "running" | "stopping" | "unknown";
+
+// Mirrors the Tauri backend's Elevated (the commands `setup_service` and
+// `start_service`): how a run with a UAC prompt ended.
+export type Elevated =
+  | { result: "done" }
+  | { result: "cancelled" }
+  | { result: "failed"; code: number }
+  | { result: "no_daemon_exe" };
