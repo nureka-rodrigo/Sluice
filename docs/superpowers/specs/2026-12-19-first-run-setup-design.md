@@ -49,7 +49,7 @@ A person who has just unzipped or installed Sluice sees a window with no data. T
 - Missing: "Sluice needs its background service to see per-app traffic. Windows will ask for administrator rights once to install it." Button: Set up.
 - Stopped: "The Sluice service is installed but stopped." Button: Start.
 - Starting or stopping: "The Sluice service is starting." with no button. Running but not yet connected: "Connecting to the Sluice service."
-- After cancel: "Setup was cancelled. Sluice cannot show live traffic without it." After failure: "Setup failed." plus the first line of the error. The button stays.
+- After cancel: "Setup was cancelled. Sluice cannot show live traffic without it." After failure: "Setup failed" with the exit code and a pointer to run `sluiced setup` from an administrator terminal to see why (a process started with `runas` cannot hand back its output). The button stays.
 - Version mismatch keeps its current text. Repair comes with PR 3.
 - `sluiced.exe` missing next to the app: "Sluice cannot find sluiced.exe next to the app." No button.
 
