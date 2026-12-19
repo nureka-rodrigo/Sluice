@@ -34,3 +34,21 @@ test("formatBytes is unchanged", () => {
   assert.equal(formatBytes(1450), "1.4 KB");
   assert.equal(formatBytes(2050), "2.0 KB");
 });
+
+test("formatRate in bytes keeps the byte rate and uses B/s units", () => {
+  const cases: [number, string][] = [
+    [0, "0 B/s"],
+    [124, "124 B/s"],
+    [125_000, "125 KB/s"],
+    [1_000_000, "1.0 MB/s"],
+    [12_500_000, "12.5 MB/s"],
+    [2_500_000_000, "2.5 GB/s"],
+  ];
+  for (const [bytes, want] of cases) assert.equal(formatRate(bytes, "bytes"), want);
+});
+
+test("formatRate defaults to bits, and the same speed reads 8 times larger in bits", () => {
+  assert.equal(formatRate(125_000), "1.0 Mbps");
+  assert.equal(formatRate(125_000, "bits"), "1.0 Mbps");
+  assert.equal(formatRate(125_000, "bytes"), "125 KB/s");
+});

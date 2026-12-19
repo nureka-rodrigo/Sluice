@@ -11,7 +11,7 @@ A gamer who has just run Set up wants one place to check on Sluice and to change
 
 - A **Settings** destination in the drawer, with four cards.
   - **Service:** the state, and the actions that fit it: Repair, Start, Stop, Uninstall, each with its own UAC prompt.
-  - **Appearance:** theme as Follow Windows, Light or Dark.
+  - **Appearance:** theme as Follow Windows, Light or Dark, and speed units as bits per second (the default) or bytes per second.
   - **Startup:** "Open Sluice when I sign in", off by default.
   - **Data:** how long history is kept, and where it lives.
 - The top-bar theme toggle keeps working and stays in step with the Appearance card.
@@ -19,7 +19,7 @@ A gamer who has just run Set up wants one place to check on Sluice and to change
 ## Non-goals
 
 - Editing retention. Any local user could shorten the machine-wide history, and the daemon has no settings path. Shown read-only: "Per-minute detail is kept 31 days and per-day totals 2 years." Left for after v1.
-- Language, bits versus bytes, the tray, an update check, a Repair button on the version-mismatch banner.
+- Language, the tray, an update check (designed separately in `2026-12-19-update-check-design.md`), a Repair button on the version-mismatch banner.
 
 ## Anti-goals
 
@@ -44,6 +44,8 @@ Retention: **read-only** (chosen) versus editable through a new daemon message r
 **Elevated launcher.** PR 2's `elevate.rs` grows from the two commands `setup_service` and `start_service` to one command that takes a fixed action name from a list (`setup`, `start`, `stop`, `uninstall`, `uninstall_purge`), maps it to the fixed arguments, and picks the exe as above. An unknown name is refused. My call.
 
 **Appearance card.** Three choices, Follow Windows, Light, Dark, saved in local storage like today. Follow Windows clears the saved choice, so the theme tracks Windows again. Light and Dark save it. Pressing the top-bar toggle sets an explicit choice and the card shows it.
+
+**Speed units.** A second row in the Appearance card: Bits per second (Kbps, Mbps) or Bytes per second (KB/s, MB/s), saved in local storage as `sluice.rateUnit`, bits by default. A signal holds it, so every screen that shows a speed changes at once. The chart keeps its series in bits and draws them divided by 8 in bytes mode, with the y axis picking its steps in the chosen unit.
 
 **Startup card.** One switch. On writes the value `Sluice` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` as the quoted path of the GUI's own exe. Off deletes it. It reads as on only when that value points at this exe, so a moved portable folder shows off and turning it on repoints it. No elevation. The Run key and the value name are my call. Without a tray, the window opens at sign-in, and the card says so in a line.
 

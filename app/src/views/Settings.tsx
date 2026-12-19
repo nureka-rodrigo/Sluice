@@ -18,6 +18,8 @@ import {
   STARTUP_NOTE,
   type ServiceAction,
 } from "../settings";
+import type { RateUnit } from "../format";
+import { chooseRateUnit, rateUnit } from "../rateUnitStore";
 import { choosePreference, preference } from "../themeStore";
 import type { ThemePreference } from "../theme";
 import type { Elevated, ElevatedAction, ServiceState } from "../types";
@@ -31,6 +33,11 @@ interface Props {
   inTauri: boolean;
   onAction: (action: ElevatedAction, shown: ServiceAction) => void;
 }
+
+const UNITS: { value: RateUnit; label: string }[] = [
+  { value: "bits", label: "Bits per second" },
+  { value: "bytes", label: "Bytes per second" },
+];
 
 const THEMES: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "Follow Windows" },
@@ -231,7 +238,7 @@ export default function Settings(props: Props) {
         id="settings-appearance"
         title="Appearance"
         icon={<AppearanceIcon size={24} />}
-        description="How Sluice looks."
+        description="How Sluice looks and how it writes speeds."
       >
         <SettingRow
           label="Theme"
@@ -239,6 +246,13 @@ export default function Settings(props: Props) {
           helper="Follow Windows matches your Windows colour mode."
         >
           <Segmented name="theme" labelledBy="settings-theme" options={THEMES} value={preference()} onChange={choosePreference} />
+        </SettingRow>
+        <SettingRow
+          label="Speed units"
+          labelId="settings-units"
+          helper="Applies to every speed in Sluice. Amounts of data are always in bytes."
+        >
+          <Segmented name="units" labelledBy="settings-units" options={UNITS} value={rateUnit()} onChange={chooseRateUnit} />
         </SettingRow>
       </SettingsCard>
 

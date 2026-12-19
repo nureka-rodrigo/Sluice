@@ -234,7 +234,7 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
 **Units** *(user decision, 2026-12-17)*:
 - Rates default to **bits per second** (Mbps, Kbps), matching ISP plans and the mockup.
 - Volumes are shown in **bytes** (MB, GB).
-- A Settings option can switch rates to bytes per second later.
+- Settings has a "Speed units" choice: bits per second (the default) or bytes per second. It changes every speed in the tables, rate cards, peak notes and charts. Amounts of data stay in bytes, and the `sluice top` CLI keeps its own format.
 - The GUI and `sluice top` show bits per second (since the dashboard shell).
 
 **What each part needs.** The mockup is the target for the finished v1, not one release:
