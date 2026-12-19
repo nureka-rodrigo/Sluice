@@ -1,0 +1,94 @@
+# Release pipeline (phase 6, PR 5)
+
+Date: 2026-12-19. Status: written, waiting for the user's review. The approach was agreed in conversation: unsigned `v0.1.0` now, signing later through SignPath Foundation, and `v1.0.0` as the first signed release.
+
+## Intent
+
+Cut the first public release, `v0.1.0`, so that anyone can download the installer or the portable ZIP, verify it, and install it. The pipeline must build exactly what CI already tests, and a failed build must never leave a public release or a permanent tag behind.
+
+## Goals
+
+- `Sluice_<version>_x64-setup.exe` (the NSIS installer from PR 4), `Sluice_<version>_x64-portable.zip` and `SHA256SUMS.txt` attached to a GitHub Release.
+- Build provenance attestations for the setup file and the ZIP.
+- The release is a draft until a person publishes it. Publishing creates the `vX.Y.Z` tag.
+- The release packaging is tested on every pull request, not first at release time.
+- README and `docs/MAINTAINING.md` say how to download, verify and release.
+
+## Non-goals
+
+- Code signing. It is a later PR, see "Signing later". `v0.1.0` is unsigned and the README says so.
+- Version resources on `sluiced.exe` and `sluice.exe` (SignPath needs them, so they go with the signing PR).
+- Automatic releases on every merge to `main`. The workflow stays `workflow_dispatch` only until `v0.1.0` is out, then the push trigger comes back (already described in `docs/MAINTAINING.md`).
+- Linux packages, winget, the Tauri updater and `latest.json`.
+- An MSI. NSIS only.
+
+## Anti-goals
+
+- A release that is public before anyone has looked at the assets.
+- A permanent `v*` tag for a build that failed. The tag ruleset forbids deleting or moving tags.
+- A release workflow that only runs at release time with logic nobody has run before.
+
+## Constraints
+
+- `main` is PR-only, squash-only. The release PR is merged by a person and never auto-merged (the service runs as LocalSystem and tags are permanent).
+- release-please owns versions and `CHANGELOG.md`. Nothing edits them by hand.
+- The installer is only meaningful when built by `scripts/build-installer.ps1`, because that adds the `sluiced` and `sluice` sidecars, the hooks and per-machine mode through `tauri.installer.conf.json`. A plain `tauri build` makes an installer without the service.
+- The download window rule is about the maintainer's own data, not CI, so it does not apply.
+
+## Approaches
+
+1. **Keep `tauri-action` and add sidecars to it.** Smallest diff, but it uploads to a published release before anything is checked, cannot take the second Tauri config cleanly, and the packaging logic lives only in YAML that nothing runs before a release.
+2. **Scripts do the work, the workflow is thin (chosen).** `scripts/package-release.ps1` builds the installer through `build-installer.ps1`, makes the ZIP and the checksums. The release workflow checks out the right commit, runs the script and uploads. CI runs the same script on every PR, so the packaging is tested early. Costs one more script.
+3. **Sign now.** Would block `v0.1.0` on SignPath's review, which has no stated turnaround and can be refused. Rejected for now, and signing slots into approach 2 later.
+
+## Design
+
+### `scripts/package-release.ps1 [-Version x.y.z] [-SkipBuild]`
+
+Writes everything into `target/release/dist/`:
+
+- `Sluice_<version>_x64-setup.exe`: the output of `scripts/build-installer.ps1` (not rebuilt with `-SkipBuild`, so CI can reuse the installer it already built).
+- `Sluice_<version>_x64-portable.zip`: a flat ZIP with `sluice-app.exe`, `sluiced.exe`, `sluice.exe`, `THIRD-PARTY-NOTICES.md`, `LICENSE` and a short `README.txt` saying it needs the WebView2 runtime and that the first start offers to set up the background service. The first-run setup from PR 2 finds `sluiced.exe` next to the app.
+- `SHA256SUMS.txt`: `sha256sum`-compatible lines (lowercase hash, two spaces, file name) for the setup file and the ZIP.
+
+It then checks its own output and fails loudly: the ZIP lists exactly the expected entries, none is empty, and every line of `SHA256SUMS.txt` matches the file.
+
+### `release.yml`
+
+- `release-please-config.json` gets `"draft": true`. release-please then creates a draft GitHub Release and the tag is created only when a person publishes it.
+- The Windows build job runs when a release was created. It checks out the release `sha` output, not the tag name, because a draft has no tag yet. It sets up the same toolchain as the CI `installer` job, runs `package-release.ps1`, attests the setup file and the ZIP with `actions/attest-build-provenance`, and uploads the three files to the draft.
+- The separate `checksums` job and the old CLI/daemon zip go away. The checksums are made in the same job, and the CLI is inside the portable ZIP.
+- If the build fails, "Re-run failed jobs" keeps release-please's outputs and retries only the build. The draft is never deleted to retry, because the release PR is already marked as released and release-please could not recreate it.
+- The Cargo.lock sync steps stay as they are.
+
+### CI
+
+The existing `installer` job gains one step after it builds the old installer: `package-release.ps1 -SkipBuild`, so the ZIP and checksum logic are exercised on every PR. The job's two-installer version logic is unchanged.
+
+### Documentation
+
+- README: correct file names (`Sluice_` capital S, from Tauri's product name), how to verify with `Get-FileHash` and `gh attestation verify`, the SmartScreen warning for the unsigned file and what "More info, Run anyway" means, the WebView2 note for the ZIP, and no claim of signing.
+- `docs/MAINTAINING.md`: the publish-the-draft step and a short checklist to run before publishing (install on a real machine, run the interactive upgrade and uninstall pages, check the checksum file against the assets).
+- The v1 design's asset table uses the real file names and drops the MSI.
+
+### Releasing `v0.1.0`
+
+1. Merge this PR.
+2. Run **Release**. release-please opens `chore: release 0.1.0`.
+3. Review and merge it.
+4. Run **Release** again. It creates the draft and attaches the assets.
+5. Run the checklist, then publish the draft. That creates `v0.1.0`.
+
+## Signing later (a separate PR, not part of this one)
+
+After the user applies to SignPath Foundation and is approved: add version resources (product name `Sluice`, one version) to `sluiced.exe` and `sluice.exe`, sign the inner executables, build the installer from the signed files, sign the installer, and add the README "Code signing policy" section. SignPath is asynchronous and needs a manual approval per request, so it is two submissions per release and not Tauri's `signCommand`. The first signed release is `v1.0.0` (forced with `Release-As: 1.0.0`). The stage split in `package-release.ps1` is kept clean so those steps slot in.
+
+## What is left to the builder
+
+- Exact script parameters and check messages.
+- A spike before relying on it: confirm `gh release upload` works on a draft release that has no tag yet, using a throwaway draft that is deleted afterwards. If it does not, upload by release id with `gh api` instead.
+- Whether `attest-build-provenance` can take the files from `target/release/dist/` as is.
+
+## Not verified until the real release
+
+The release workflow end to end, the draft upload, the attestations and the portable ZIP on a clean machine cannot run before a release exists. The packaging script and the ZIP contents are tested in CI on every PR. The spike removes the one assumption about draft uploads.
