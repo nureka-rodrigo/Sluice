@@ -54,7 +54,9 @@ jobs:
   # Builds two installers (the current version and one patch version higher)
   # and runs scripts/installer-check.ps1 against the real Service Control
   # Manager: install, upgrade, a refused downgrade and uninstall. The runner
-  # is an administrator, so no UAC prompt.
+  # is an administrator, so no UAC prompt. It also runs the release packaging
+  # (portable ZIP and checksums) straight after the first build, so the ZIP
+  # holds the same app build as the setup file beside it.
   installer:
     name: Windows installer (install, upgrade, uninstall)
     runs-on: windows-latest
@@ -82,6 +84,9 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: ./scripts/build-installer.ps1
+      - name: Package the release files
+        shell: pwsh
+        run: ./scripts/package-release.ps1 -SkipBuild
       - name: Build a newer installer
         shell: pwsh
         run: ./scripts/build-installer.ps1 -Version ${{ steps.versions.outputs.new }}
