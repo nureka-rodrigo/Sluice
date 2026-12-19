@@ -6,7 +6,8 @@
 //! only asks the SCM for query rights, so any user can run it.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -564,7 +565,11 @@ fn setup_command(name: &str, allow_any_path: bool, dir: Option<&Path>) -> Result
     let target = match plan {
         SetupPlan::InPlace => exe,
         SetupPlan::CopyTo(destination) => {
-            copy_exe(name, &exe, &destination)?;
+            // Hold the source open against renames and writes, and check it
+            // is the file this process is running, so what is copied into
+            // Program Files is what the user approved at the UAC prompt.
+            let (mut image, _) = open_own_image()?;
+            copy_exe(name, &mut image, &destination)?;
             destination
         }
     };
@@ -574,11 +579,97 @@ fn setup_command(name: &str, allow_any_path: bool, dir: Option<&Path>) -> Result
     Ok(())
 }
 
-/// Copy `from` to `to`, replacing an older exe there. A service holds its exe
-/// open, so one that is installed is stopped first. The copy lands beside
-/// the destination and is renamed over it, so the service never has a half
-/// written exe to run.
-fn copy_exe(name: &str, from: &Path, to: &Path) -> Result<()> {
+/// Open `path` for reading and refuse every other process a write, a rename
+/// or a delete while the handle lives. Windows lets a running exe be renamed
+/// (only writes and deletes are blocked), so without this, someone who can
+/// write the folder could swap the file under a path that was checked.
+fn open_no_swap(path: &Path) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_SHARE_READ and nothing else.
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(path)
+}
+
+/// The file this process is running, opened with `open_no_swap`, and its
+/// path. Fails if the file at that path is not the one mapped into this
+/// process, which means it was renamed and replaced after the process began.
+fn open_own_image() -> Result<(File, PathBuf)> {
+    let path = std::env::current_exe().context("could not find sluiced's own path")?;
+    let file = open_no_swap(&path)
+        .with_context(|| format!("could not open {} for reading", path.display()))?;
+    let opened = final_path_nt(&file).context("could not name the opened exe")?;
+    let running = mapped_image_path().context("could not name the running exe")?;
+    if !opened.eq_ignore_ascii_case(&running) {
+        bail!(
+            "{} is not the file this process is running; it was replaced after it started",
+            path.display()
+        );
+    }
+    Ok((file, path))
+}
+
+/// The NT path (`\Device\HarddiskVolume3\...`) of an open file.
+fn final_path_nt(file: &File) -> std::io::Result<String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{GetFinalPathNameByHandleW, VOLUME_NAME_NT};
+
+    let mut buffer = vec![0u16; 1024];
+    loop {
+        // SAFETY: the handle is open and `buffer` is the length passed.
+        let len = unsafe {
+            GetFinalPathNameByHandleW(
+                file.as_raw_handle(),
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+                VOLUME_NAME_NT,
+            )
+        } as usize;
+        match len {
+            0 => return Err(std::io::Error::last_os_error()),
+            n if n < buffer.len() => return Ok(String::from_utf16_lossy(&buffer[..n])),
+            n => buffer.resize(n + 1, 0),
+        }
+    }
+}
+
+/// The NT path of the file mapped as this process's own image.
+fn mapped_image_path() -> std::io::Result<String> {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::ProcessStatus::GetMappedFileNameW;
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    // SAFETY: a null name asks for this process's own module (its exe).
+    let base = unsafe { GetModuleHandleW(std::ptr::null()) };
+    if base.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut buffer = vec![0u16; 1024];
+    loop {
+        // SAFETY: `base` is the address of this process's image and `buffer`
+        // is the length passed.
+        let len = unsafe {
+            GetMappedFileNameW(
+                GetCurrentProcess(),
+                base.cast_const(),
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+            )
+        } as usize;
+        match len {
+            0 => return Err(std::io::Error::last_os_error()),
+            n if n < buffer.len() - 1 => return Ok(String::from_utf16_lossy(&buffer[..n])),
+            n => buffer.resize(n * 2, 0),
+        }
+    }
+}
+
+/// Copy the exe held in `image` to `to`, replacing an older exe there. A
+/// service holds its exe open, so one that is installed is stopped first. The
+/// copy lands beside the destination and is renamed over it, so the service
+/// never has a half written exe to run.
+fn copy_exe(name: &str, image: &mut File, to: &Path) -> Result<()> {
     if let Some(service) = open(name, ServiceAccess::STOP | ServiceAccess::QUERY_STATUS)? {
         stop_service(&service)?;
     }
@@ -586,8 +677,16 @@ fn copy_exe(name: &str, from: &Path, to: &Path) -> Result<()> {
     std::fs::create_dir_all(folder)
         .with_context(|| format!("could not create {}", folder.display()))?;
     let partial = to.with_extension("exe.new");
-    std::fs::copy(from, &partial)
-        .with_context(|| format!("could not copy sluiced.exe to {}", partial.display()))?;
+    let copied = (|| -> std::io::Result<()> {
+        let mut out = File::create(&partial)?;
+        std::io::copy(image, &mut out)?;
+        out.sync_all()
+    })();
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(&partial);
+        return Err(e)
+            .with_context(|| format!("could not copy sluiced.exe to {}", partial.display()));
+    }
     // The stopped service's process may still be letting go of the file.
     let began = Instant::now();
     loop {
@@ -654,6 +753,31 @@ mod tests {
 
     fn this_exe() -> std::path::PathBuf {
         std::env::current_exe().unwrap()
+    }
+
+    #[test]
+    fn an_open_image_cannot_be_renamed_or_written() {
+        let dir = std::env::temp_dir().join(format!("sluiced-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.exe");
+        std::fs::write(&file, b"image").unwrap();
+        let held = open_no_swap(&file).unwrap();
+        assert!(std::fs::rename(&file, dir.join("b.exe")).is_err());
+        assert!(std::fs::OpenOptions::new().write(true).open(&file).is_err());
+        assert!(std::fs::remove_file(&file).is_err());
+        drop(held);
+        std::fs::rename(&file, dir.join("b.exe")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn own_image_is_the_running_exe() {
+        let (image, path) = open_own_image().unwrap();
+        assert_eq!(path, this_exe());
+        assert_eq!(
+            image.metadata().unwrap().len(),
+            std::fs::metadata(this_exe()).unwrap().len()
+        );
     }
 
     #[test]

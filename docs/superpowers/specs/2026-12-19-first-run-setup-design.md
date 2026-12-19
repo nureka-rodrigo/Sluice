@@ -34,10 +34,10 @@ A person who has just unzipped or installed Sluice sees a window with no data. T
 
 ## Design
 
-**Service state in the GUI.** A new `service_state` command in the Tauri backend asks the Service Control Manager directly (query rights only, no admin), the same states as `sluiced status`. The GUI polls it while the daemon is not connected. The state names mirror `sluiced status --json`. My call: a small direct query in the app crate, not spawning `sluiced status` every 2 s, so it works when `sluiced.exe` cannot be found.
+**Service state in the GUI.** A new `service_state` command in the Tauri backend asks the Service Control Manager directly (query rights only, no admin), the same states as `sluiced status`. The GUI polls it while the daemon is not connected. The state names follow `sluiced status --json`, except `starting` and `stopping` for `start_pending` and `stop_pending`, and an extra `unknown` for a state that could not be read. My call: a small direct query in the app crate, not spawning `sluiced status` every 2 s, so it works when `sluiced.exe` cannot be found.
 
 **`sluiced setup`.** New command, exit codes as in PR 1 (0 ok, 1 failed, 2 usage, 3 needs administrator rights).
-- Source is the running exe. It is the file the process is executing, so Windows blocks anyone from changing it between the UAC prompt and the copy.
+- Source is the running exe, opened so nobody else can write, rename or delete it while it is copied, and checked to be the file mapped into the process. Windows does allow renaming a running exe, so the check is needed: without it someone who can write the folder could swap the file after the prompt. This does not cover a DLL planted beside the exe, which the elevated process would load (an exposure shared with any installer run from a folder others can write).
 - If the source is already in a safe location, skip the copy.
 - Otherwise the destination is `%ProgramFiles%\Sluice\sluiced.exe`. If the service already exists, stop it first, wait out pending states, then copy over the old file, so Set up also upgrades. Program Files is writable only by administrators, so a pre-existing `Sluice` folder there needs no ownership check.
 - Then install (which already repairs an existing registration), then start, then wait for running.
@@ -68,4 +68,6 @@ A person who has just unzipped or installed Sluice sees a window with no data. T
 ## Open items
 
 - The live check above.
+- A start whose registered exe is gone offers Set up, since Set up re-copies and re-registers (found in review).
+- Not done: the `/DEPENDENTLOADFLAG` link option that would stop the elevated exe loading DLLs from its own folder.
 - Windows 10 not checked.

@@ -67,7 +67,10 @@ function withLast(i: BannerInput, kind: Action, text: string): Banner {
   const last = i.last?.action === kind ? i.last.result : null;
   const name = NAMES[kind];
   if (last?.result === "no_daemon_exe") {
-    return { text: "Sluice cannot find sluiced.exe next to the app.", action: null };
+    // Set up looks for sluiced.exe next to the app: nothing to press if it is not there.
+    if (kind === "setup") return { text: "Sluice cannot find sluiced.exe next to the app.", action: null };
+    // Start runs the installed copy. When that is gone, Set up puts a new one in place.
+    return { text: "The installed copy of Sluice is missing. Set up will put it back.", action: offer("setup", i.busy) };
   }
   if (last?.result === "cancelled") {
     return { text: `${name} was cancelled. Sluice cannot show live traffic without it.`, action: offer(kind, i.busy) };

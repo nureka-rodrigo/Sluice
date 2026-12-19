@@ -102,6 +102,16 @@ test("a missing sluiced.exe has no button to press", () => {
   assert.deepEqual(b, { text: "Sluice cannot find sluiced.exe next to the app.", action: null });
 });
 
+test("a start whose installed exe is gone offers Set up, which puts it back", () => {
+  const b = banner("stopped", { last: { action: "start", result: { result: "no_daemon_exe" } } });
+  assert.equal(b?.text, "The installed copy of Sluice is missing. Set up will put it back.");
+  assert.deepEqual(b?.action, { kind: "setup", label: "Set up", busy: false });
+  assert.deepEqual(
+    banner("stopped", { busy: "setup", last: { action: "start", result: { result: "no_daemon_exe" } } })?.action,
+    { kind: "setup", label: "Setting up", busy: true },
+  );
+});
+
 test("an old result is not shown once the service has moved on", () => {
   // Setup was cancelled earlier, but the service is now starting.
   const b = banner("starting", { last: { action: "setup", result: { result: "cancelled" } } });
