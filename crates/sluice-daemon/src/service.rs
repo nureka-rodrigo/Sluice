@@ -24,6 +24,7 @@ use windows_service::service_dispatcher;
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 use crate::cli::{Command, EXIT_FAILED, EXIT_NEEDS_ADMIN, EXIT_OK, EXIT_USAGE};
+use crate::installpath::SetupPlan;
 use crate::logfile::{RotatingFile, LOG_CAP};
 use crate::{datadir, installpath, server};
 
@@ -515,8 +516,11 @@ pub fn run(command: Command) -> u8 {
                 println!("{}", state.as_str());
             }
         }),
-        // Task 2 implements setup.
-        Command::Setup { .. } | Command::Console | Command::Service => return EXIT_USAGE,
+        Command::Setup {
+            allow_any_path,
+            dir,
+        } => setup_command(&name, allow_any_path, dir.as_deref()),
+        Command::Console | Command::Service => return EXIT_USAGE,
     };
     match result {
         Ok(()) => EXIT_OK,
@@ -529,7 +533,14 @@ pub fn run(command: Command) -> u8 {
 
 fn install_command(name: &str, allow_any_path: bool) -> Result<()> {
     let exe = std::env::current_exe().context("could not find sluiced's own path")?;
-    install(name, &exe, allow_any_path)?;
+    install_from(name, &exe, allow_any_path)?;
+    println!("The {name} service is installed. Start it with `sluiced start`.");
+    Ok(())
+}
+
+/// Register `exe` as the service and lock the data folder.
+fn install_from(name: &str, exe: &Path, allow_any_path: bool) -> Result<()> {
+    install(name, exe, allow_any_path)?;
     if allow_any_path {
         eprintln!(
             "sluiced: warning: installed from {} without the safe-location check",
@@ -540,8 +551,63 @@ fn install_command(name: &str, allow_any_path: bool) -> Result<()> {
     let dir = datadir::data_dir();
     datadir::prepare(&dir, datadir::is_default())
         .with_context(|| format!("could not set up {}", dir.display()))?;
-    println!("The {name} service is installed. Start it with `sluiced start`.");
     Ok(())
+}
+
+/// What the GUI's Set up button runs: put the exe where the service may run
+/// from (Program Files, unless it is already somewhere safe), then install
+/// and start the service. Also repairs and upgrades an existing install.
+fn setup_command(name: &str, allow_any_path: bool, dir: Option<&Path>) -> Result<()> {
+    let exe = std::env::current_exe().context("could not find sluiced's own path")?;
+    let plan = installpath::setup_destination(&exe, &installpath::install_roots(), dir)
+        .map_err(|e| anyhow!(e))?;
+    let target = match plan {
+        SetupPlan::InPlace => exe,
+        SetupPlan::CopyTo(destination) => {
+            copy_exe(name, &exe, &destination)?;
+            destination
+        }
+    };
+    install_from(name, &target, allow_any_path)?;
+    start(name)?;
+    println!("Sluice is set up and running from {}.", target.display());
+    Ok(())
+}
+
+/// Copy `from` to `to`, replacing an older exe there. A service holds its exe
+/// open, so one that is installed is stopped first. The copy lands beside
+/// the destination and is renamed over it, so the service never has a half
+/// written exe to run.
+fn copy_exe(name: &str, from: &Path, to: &Path) -> Result<()> {
+    if let Some(service) = open(name, ServiceAccess::STOP | ServiceAccess::QUERY_STATUS)? {
+        stop_service(&service)?;
+    }
+    let folder = to.parent().context("the destination has no folder")?;
+    std::fs::create_dir_all(folder)
+        .with_context(|| format!("could not create {}", folder.display()))?;
+    let partial = to.with_extension("exe.new");
+    std::fs::copy(from, &partial)
+        .with_context(|| format!("could not copy sluiced.exe to {}", partial.display()))?;
+    // The stopped service's process may still be letting go of the file.
+    let began = Instant::now();
+    loop {
+        match std::fs::rename(&partial, to) {
+            Ok(()) => return Ok(()),
+            Err(e) if began.elapsed() < COPY_LIMIT && is_in_use(&e) => std::thread::sleep(POLL),
+            Err(e) => {
+                let _ = std::fs::remove_file(&partial);
+                return Err(e).with_context(|| format!("could not replace {}", to.display()));
+            }
+        }
+    }
+}
+
+/// How long to wait for a stopped service to release its exe.
+const COPY_LIMIT: Duration = Duration::from_secs(10);
+
+/// Sharing violation, access denied or user-mapped file: the exe is still open.
+fn is_in_use(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5 | 32 | 1224))
 }
 
 fn uninstall_command(name: &str, purge_data: bool) -> Result<()> {
