@@ -105,5 +105,5 @@ Audience: standard PC users (§2).
 
 ## Open items
 
-- Elevated live check of history across a service restart (needs an administrator terminal).
+- Elevated live check of history across a service restart: done on 2026-12-19. History showed the earlier days after a reboot, with the daemon running as the service.
 - Database ACL and data-folder setup: done by the daemon at every start and by `sluiced install` (service plumbing design). The installer only has to call `sluiced install`.

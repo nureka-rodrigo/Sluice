@@ -1,6 +1,6 @@
 # Service plumbing: design
 
-Date: 2026-12-18. Status: approved and built (PR 1 of phase 6), pending the elevated live check below. The user chose approach 1 (below). The service account, start type, data-folder rule and the `uninstall` default are my calls, marked as such.
+Date: 2026-12-18. Status: approved, built and live-checked (PR 1 of phase 6, PR #24). The user chose approach 1 (below). The service account, start type, data-folder rule and the `uninstall` default are my calls, marked as such.
 Parent spec: `2026-12-16-sluice-v1-design.md` §9 (installation), §11 (phase 6). Builds on `2026-12-18-history-design.md` (data folder, database).
 
 ## Intent
@@ -111,7 +111,7 @@ In `crates/sluice-daemon/src`, all `cfg(windows)` except where noted: `cli.rs` (
 
 ## Open items
 
-- Elevated live check of the whole chain (above). Not possible in an unelevated dev session, and not yet done. The elevated tests (`service::tests`, `datadir::tests::acl`, `tests/service_lifecycle.rs`) skipped in the unelevated dev session where this was built; they run on CI, which is elevated.
+- Elevated live check of the whole chain: done on 2026-12-19 on Windows 11 with the release build. The service installed from Program Files as LocalSystem with automatic start and the 5 s, 30 s and 60 s restart actions. The data folder was locked to a normal user. `sluice top` and the GUI read live data over the pipe as a normal user. After a reboot the service was running in session 0 with no console window, and History still showed the earlier days. Killing the process twice restarted it after 5 s and then 30 s. `stop` and `uninstall` left no service and no process, and kept `history.db`. The elevated tests (`service::tests`, `datadir::tests::acl`, `tests/service_lifecycle.rs`) skip in an unelevated dev session and run on CI, which is elevated.
 - Changed after the whole-branch review: `install` opens the service with SERVICE_START as well (restart actions need it), Repair sets the account to LocalSystem, stop, start and uninstall wait out a pending start or stop, `%SystemRoot%` is not an install root, and the data folder rule above.
 - Built differently from the first draft: the `windows-service` crate quotes the registered command line itself, so there is no own quoting helper, and the log file and data-folder lock start inside the service thread, so a console run of `sluiced service` never touches the data folder.
 - The portable first-run copy into Program Files (PR 2) and the installer's own copy (PR 4) must meet the safe-location rule.
