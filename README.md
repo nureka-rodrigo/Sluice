@@ -30,16 +30,23 @@ Releases will appear on the [Releases](../../releases) page.
 
 | Your system | File |
 |---|---|
-| Windows 10/11 x64 (recommended) | `sluice_<version>_x64-setup.exe` |
-| Windows 10/11 x64, portable | `sluice_<version>_x64-portable.zip` |
+| Windows 10/11 x64 (recommended) | `Sluice_<version>_x64-setup.exe` |
+| Windows 10/11 x64, portable | `Sluice_<version>_x64-portable.zip` |
 
 Setup asks for administrator rights **once**, to install the background service that reads per-app network activity. The app itself always runs as a normal user.
+
+Use the installer **or** the portable ZIP, not both. Both put the background service in `C:\Program Files\Sluice`. The portable ZIP also needs the Microsoft Edge WebView2 runtime. Windows 11 includes it, and on Windows 10 you install it first from [Microsoft's WebView2 page](https://developer.microsoft.com/microsoft-edge/webview2/). The installer fetches it for you if it is missing.
+
+**The downloads are not code signed yet.** Windows SmartScreen will warn that the publisher is unknown. Choose "More info", then "Run anyway", but only after you have checked the download as below. Signing is planned.
 
 Verify a download (PowerShell):
 
 ```powershell
-Get-FileHash .\sluice_<version>_x64-setup.exe -Algorithm SHA256
-# compare with SHA256SUMS.txt from the same release
+Get-FileHash .\Sluice_<version>_x64-setup.exe -Algorithm SHA256
+# the hash must match the line for that file in SHA256SUMS.txt from the same release
+
+gh attestation verify .\Sluice_<version>_x64-setup.exe --repo nureka-rodrigo/Sluice
+# proves the file was built by this repository's release workflow
 ```
 
 ## Build from source
