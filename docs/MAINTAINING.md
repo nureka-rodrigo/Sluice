@@ -17,6 +17,12 @@ Created with `gh api` (see "Recreate the rulesets" below).
 - no force pushes, no deletion, linear history
 - 0 required approvals while there is one maintainer; raise to 1 when a second maintainer joins
 
+**`dev` ruleset** (branch `dev`, the branch feature PRs target): same protection as `main` without the linear-history rule, so a merge commit can be allowed later for the `main` to `dev` merge-back:
+- no direct pushes: changes only through pull requests, squash merge only
+- required status checks: `CI OK`, `Conventional Commit title`; branch must be up to date
+- conversations must be resolved before merge
+- no force pushes, no deletion, no bypass actors (administrators included)
+
 **`release tags` ruleset** (tags `v*`): no deletion, no update, no force push. Only release-please creates them.
 
 Repository settings: squash merge only, squash commit title = PR title, squash commit message = PR description (one short paragraph, see CONTRIBUTING), delete branches after merge, Discussions on, private vulnerability reporting on.
@@ -26,6 +32,7 @@ Repository settings: squash merge only, squash commit title = PR title, squash c
 ```sh
 gh api repos/nureka-rodrigo/Sluice/rulesets               # list
 gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/main.json
+gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/dev.json
 gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/release-tags.json
 ```
 
