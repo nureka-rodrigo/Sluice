@@ -34,6 +34,7 @@ $dist = Join-Path $release 'dist'
 $setupName = "Sluice_${Version}_x64-setup.exe"
 $zipName = "Sluice_${Version}_x64-portable.zip"
 $sumsName = 'SHA256SUMS.txt'
+$webView2Link = 'https://developer.microsoft.com/microsoft-edge/webview2/'
 $expectedEntries = @('sluice-app.exe', 'sluiced.exe', 'sluice.exe', 'THIRD-PARTY-NOTICES.md', 'LICENSE', 'README.txt')
 
 function Fail([string]$Message) { throw "Release check failed: $Message" }
@@ -66,6 +67,10 @@ function Test-Dist {
         $missing = @($expectedEntries | Where-Object { $names -cnotcontains $_ })
         if ($unexpected.Count -gt 0) { Fail "$zipName holds unexpected entries: $($unexpected -join ', ')." }
         if ($missing.Count -gt 0) { Fail "$zipName is missing entries: $($missing -join ', ')." }
+        $readmeEntry = $archive.GetEntry('README.txt')
+        $reader = New-Object System.IO.StreamReader($readmeEntry.Open())
+        try { $readmeText = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        if (-not $readmeText.Contains($webView2Link)) { Fail "README.txt in $zipName does not link the WebView2 download page." }
         foreach ($entry in $archive.Entries) {
             if ($entry.Length -le 0) { Fail "$($entry.FullName) in $zipName is empty." }
             if ($entry.FullName -like '*.exe') {
@@ -136,7 +141,8 @@ if (-not $VerifyOnly) {
         $readme = @(
             'Sluice, portable.',
             '',
-            'Sluice needs the Microsoft Edge WebView2 runtime, which Windows 11 includes.',
+            'Sluice needs the Microsoft Edge WebView2 runtime. Windows 11 includes it.',
+            "On Windows 10, install it first from $webView2Link",
             'Start sluice-app.exe. When it offers to set up the background service, accept the one administrator prompt.',
             'Use either this ZIP or the installer, not both, because both put the service in C:\Program Files\Sluice.',
             '',

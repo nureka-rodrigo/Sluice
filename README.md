@@ -35,7 +35,7 @@ Releases will appear on the [Releases](../../releases) page.
 
 Setup asks for administrator rights **once**, to install the background service that reads per-app network activity. The app itself always runs as a normal user.
 
-Use the installer **or** the portable ZIP, not both. Both put the background service in `C:\Program Files\Sluice`. The portable ZIP also needs the Microsoft Edge WebView2 runtime, which Windows 11 includes.
+Use the installer **or** the portable ZIP, not both. Both put the background service in `C:\Program Files\Sluice`. The portable ZIP also needs the Microsoft Edge WebView2 runtime. Windows 11 includes it, and on Windows 10 you install it first from [Microsoft's WebView2 page](https://developer.microsoft.com/microsoft-edge/webview2/). The installer fetches it for you if it is missing.
 
 **The downloads are not code signed yet.** Windows SmartScreen will warn that the publisher is unknown. Choose "More info", then "Run anyway", but only after you have checked the download as below. Signing is planned.
 

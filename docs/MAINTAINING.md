@@ -40,7 +40,7 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 1. Merge PRs with Conventional Commit titles into `main`.
 2. Run **Actions > Release > Run workflow**. release-please opens or updates a PR named `chore: release X.Y.Z`. It bumps `version.txt`, `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`, syncs `Cargo.lock`, and writes `CHANGELOG.md`.
 3. When ready, review and squash-merge that PR.
-4. Run **Release** again. release-please creates a **draft** GitHub Release (there is no tag yet), then the Windows job builds from the release commit and attaches `Sluice_<version>_x64-setup.exe`, `Sluice_<version>_x64-portable.zip` and `SHA256SUMS.txt`, with build provenance attestations. If the release shows up as published and not as a draft, stop and tell the maintainer, because the `draft` setting did not take.
+4. Run **Release** again. release-please creates a **draft** GitHub Release (there is no tag yet). The run that creates the draft opens no release PR, so a "release 0.1.0" PR must not appear after it. Then the Windows job builds from the release commit and attaches `Sluice_<version>_x64-setup.exe`, `Sluice_<version>_x64-portable.zip` and `SHA256SUMS.txt`, with build provenance attestations. If the release shows up as published and not as a draft, stop and tell the maintainer, because the `draft` setting did not take.
 5. Run the checklist below on the draft's own files, then **publish the draft**. Publishing creates the `vX.Y.Z` tag, which can never be moved or deleted afterwards.
 
 **An unpublished draft blocks the next Release run.** A draft has no tag, so release-please could not see it as the last release and would build the next release PR from the wrong base. The workflow fails at the start with a clear message. Publish the draft or delete it first.
@@ -54,7 +54,8 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 
 **If a release run fails**
 - Build failed and the code is fine: **Re-run failed jobs**. release-please's outputs are kept and only the build repeats. (Do not use "Re-run all jobs", because the guard sees the draft and stops.)
-- The draft has no assets and a re-run says no release was created, or the build fails for a reason in the code: delete the draft. No tag exists, so nothing permanent is lost. Then set the merged release PR's label back to `autorelease: pending` so release-please creates the release again, or fix the problem on `main` and let the next release PR carry the next patch version.
+- The release-please job itself failed after it created the draft, so the build never ran, and the code is fine: delete the draft (no tag exists, so nothing permanent is lost), remove the `autorelease: tagged` label from the merged release PR and add `autorelease: pending`, then run Release again. release-please creates the release again.
+- The build fails for a reason in the code: delete the draft, then land the fix on `main` in a commit whose body has `Release-As: X.Y.Z` with the version you want. Without it release-please cannot see the deleted draft, falls back to `initial-version` with the whole history, and proposes a wrong version. Read the new release PR's changelog by hand before merging it.
 
 **Every release after the first.** Add `push: branches: [main]` back to the workflow's `on:` so the release PR is opened and kept current on every merge to `main`. Then a release is just merging the release PR and publishing the draft. A merge that contains only `docs`, `ci` or `chore` commits opens no release PR.
 

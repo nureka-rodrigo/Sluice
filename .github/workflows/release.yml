@@ -5,7 +5,8 @@ name: Release
 #
 # Each run opens or updates a "chore: release X.Y.Z" PR built from the
 # Conventional Commits on main. Merging that PR and running this workflow
-# again creates a DRAFT GitHub Release (a draft has no tag yet), builds the
+# again creates a DRAFT GitHub Release (a draft has no tag yet, and the run
+# that creates it opens no release PR), builds the
 # installer, the portable ZIP and SHA256SUMS.txt from the release commit, and
 # attaches them to the draft. A person checks them and publishes the draft,
 # and publishing creates the vX.Y.Z tag.
@@ -58,26 +59,42 @@ jobs:
             exit 1
           fi
 
-      - name: release-please
+      # Step 1: create the draft release for a merged release PR. It does not
+      # open a release PR. release-please cannot see a draft (it has no tag),
+      # so in the same run it would build a bogus "release 0.1.0" PR from the
+      # whole history.
+      - name: release-please (draft release)
         id: rp
         uses: googleapis/release-please-action@v4
         with:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
+
+      # Step 2: open or update the release PR, only when step 1 made no release.
+      - name: release-please (release PR)
+        id: rp-pr
+        if: steps.rp.outputs.release_created != 'true'
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
 
       # The release PR bumps the workspace version in Cargo.toml; refresh
       # Cargo.lock on that branch so `--locked` builds in CI pass.
       - name: Check out release PR branch
-        if: steps.rp.outputs.pr
+        if: steps.rp-pr.outputs.pr
         uses: actions/checkout@v7
         with:
-          ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          ref: ${{ fromJSON(steps.rp-pr.outputs.pr).headBranchName }}
           token: ${{ steps.app-token.outputs.token }}
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.rp.outputs.pr
+        if: steps.rp-pr.outputs.pr
       - name: Sync Cargo.lock
-        if: steps.rp.outputs.pr
+        if: steps.rp-pr.outputs.pr
         run: |
           cargo metadata --format-version 1 > /dev/null
           if git diff --quiet -- Cargo.lock; then
@@ -103,12 +120,14 @@ jobs:
     env:
       TAG: ${{ needs.release-please.outputs.tag_name }}
       VERSION: ${{ needs.release-please.outputs.version }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      # The draft has no tag yet, so check out the release commit itself.
+      # The draft has no tag yet, so check out the release commit itself. The
+      # token is not left in .git/config, and it is given only to the upload
+      # step, so build scripts and proc macros never see a write token.
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release-please.outputs.sha }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v6
@@ -139,6 +158,8 @@ jobs:
 
       - name: Attach the files to the draft release
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $files = Get-ChildItem target/release/dist -File | ForEach-Object { $_.FullName }
           gh release upload $env:TAG @files --clobber

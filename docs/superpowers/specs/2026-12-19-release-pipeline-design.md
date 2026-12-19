@@ -59,7 +59,8 @@ It then checks its own output and fails loudly: the ZIP lists exactly the expect
 - The Windows build job runs when a release was created. It checks out the release `sha` output, not the tag name, because a draft has no tag yet. It sets up the same toolchain as the CI `installer` job, runs `package-release.ps1`, attests the setup file and the ZIP with `actions/attest-build-provenance`, and uploads the three files to the draft.
 - The separate `checksums` job and the old CLI/daemon zip go away. The checksums are made in the same job, and the CLI is inside the portable ZIP.
 - If the build fails, "Re-run failed jobs" keeps release-please's outputs and retries only the build. The draft is never deleted to retry, because the release PR is already marked as released and release-please could not recreate it.
-- The Cargo.lock sync steps stay as they are.
+- release-please runs as two steps. The first creates the release and is told not to open a release PR. The second opens or updates the release PR and runs only when the first made no release. One step doing both would, in the run that creates the draft, also open a bogus "release 0.1.0" PR built from the whole history, because release-please cannot see a draft (it has no tag). The Cargo.lock sync steps stay, and key off the second step's PR.
+- The write token reaches only the upload step, and the build job's checkout does not persist credentials, so build scripts and proc macros never see it.
 - **Guard.** Before release-please runs, a step lists the repository's releases and fails with a clear message if an unpublished draft exists. A draft has no tag yet, so release-please could not see it as the last release and would build the next release PR from the wrong base. The rule is therefore "publish or abandon the draft before the next Release run". The draft's target is the release commit (release-please sets it from the release SHA), so publishing later tags that commit and not whatever `main` is by then.
 - **No forced tag.** `force-tag-creation` stays off. It would create the tag with the draft, and a tag for a build that failed can never be removed.
 
@@ -77,7 +78,8 @@ The existing `installer` job runs `package-release.ps1 -SkipBuild` straight afte
 ### If a release run fails
 
 - Build failed, same commit is fine: **Re-run failed jobs**. release-please's outputs are kept and only the build repeats.
-- The draft has no assets and a re-run says no release was created, or the build fails for a reason in the code: delete the draft. No tag exists, so nothing permanent is lost. Then set the merged release PR's label back to `autorelease: pending` to make release-please create the release again, or fix the problem on `main` and let the next release PR carry the next patch version.
+- The release-please job itself failed after it created the draft, so the build never ran, and the code is fine: delete the draft (no tag exists, so nothing permanent is lost), remove the `autorelease: tagged` label from the merged release PR and add `autorelease: pending`, then run Release again.
+- The build fails for a reason in the code: delete the draft and land the fix on `main` in a commit with a `Release-As: X.Y.Z` footer. Without it release-please cannot see the deleted draft and proposes a wrong version. Read the new release PR's changelog by hand.
 - Both paths go in `docs/MAINTAINING.md` as a short runbook.
 
 ### Releasing `v0.1.0`
