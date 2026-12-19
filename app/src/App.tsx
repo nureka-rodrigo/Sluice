@@ -7,11 +7,13 @@ import { WarningIcon } from "./icons";
 import Shell from "./Shell";
 import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, type State, type View } from "./store";
 import { bannerFor, type Action, type Banner } from "./serviceBanner";
-import type { DaemonStatus, Elevated, ServiceState, Snapshot } from "./types";
+import { elevatedAction, type ServiceAction } from "./settings";
+import type { DaemonStatus, Elevated, ElevatedAction, ServiceState, Snapshot } from "./types";
 import Apps from "./views/Apps";
 import Connections from "./views/Connections";
 import Traffic from "./views/Traffic";
 import Live from "./views/Live";
+import Settings from "./views/Settings";
 
 const PNG_DATA_URL = "data:image/png;base64,";
 
@@ -32,11 +34,11 @@ export default function App() {
 
   const status = () => state().status;
 
-  // The service in the Service Control Manager, and the Set up or Start run in progress.
+  // The service in the Service Control Manager, and the elevated run in progress.
   const [service, setService] = createSignal<ServiceState | null>(null);
-  const [busy, setBusy] = createSignal<Action | null>(null);
-  // How the last Set up or Start ended, until the service state changes.
-  const [last, setLast] = createSignal<{ action: Action; result: Elevated } | null>(null);
+  const [busy, setBusy] = createSignal<ElevatedAction | null>(null);
+  // How the last run ended and which button it was, until the service state changes.
+  const [last, setLast] = createSignal<{ action: ServiceAction; result: Elevated } | null>(null);
   let alive = true;
   onCleanup(() => (alive = false));
 
@@ -53,15 +55,16 @@ export default function App() {
   }
 
   // One UAC prompt, started by a click. A second click while one is open does nothing.
-  async function act(kind: Action) {
+  // `shown` is the button that was pressed, for the text that follows.
+  async function act(action: ElevatedAction, shown: ServiceAction) {
     if (busy() !== null) return;
-    setBusy(kind);
+    setBusy(action);
     setLast(null);
     try {
-      const result = await invoke<Elevated>("run_service_action", { action: kind });
-      if (alive && result.result !== "done") setLast({ action: kind, result });
+      const result = await invoke<Elevated>("run_service_action", { action });
+      if (alive && result.result !== "done") setLast({ action: shown, result });
     } catch {
-      if (alive) setLast({ action: kind, result: { result: "failed", code: 0 } });
+      if (alive) setLast({ action: shown, result: { result: "failed", code: 0 } });
     } finally {
       if (alive) setBusy(null);
       void refreshService();
@@ -123,9 +126,18 @@ export default function App() {
   });
 
   const connected = () => status()?.state === "connected";
-  const banner = createMemo(() =>
-    inTauri ? bannerFor({ status: status(), service: service(), busy: busy(), last: last() }) : null,
-  );
+  // The banner only knows Set up and Start: it shows those runs and ignores the rest.
+  const banner = createMemo(() => {
+    if (!inTauri) return null;
+    const b = busy();
+    const l = last();
+    return bannerFor({
+      status: status(),
+      service: service(),
+      busy: b === "setup" || b === "start" ? b : null,
+      last: l && (l.action === "setup" || l.action === "start") ? { action: l.action, result: l.result } : null,
+    });
+  });
   const visibleApps = createMemo(() => filterApps(state().snap.apps, query()));
 
   const openSupport = (e: MouseEvent) => {
@@ -143,7 +155,7 @@ export default function App() {
       inTauri={inTauri}
       onSupport={openSupport}
     >
-      <Show when={banner()}>{(b) => <ServiceBanner banner={b()} onAction={act} />}</Show>
+      <Show when={banner()}>{(b) => <ServiceBanner banner={b()} onAction={(kind) => void act(elevatedAction(kind, false), kind)} />}</Show>
 
       <Switch
         fallback={
@@ -175,6 +187,15 @@ export default function App() {
             inTauri={inTauri}
             icons={icons()}
             onRows={(rows) => inTauri && requestIcons(rows)}
+          />
+        </Match>
+        <Match when={view() === "settings"}>
+          <Settings
+            service={service()}
+            busy={busy()}
+            last={last()}
+            inTauri={inTauri}
+            onAction={(action, shown) => void act(action, shown)}
           />
         </Match>
         <Match when={view() === "traffic"}>

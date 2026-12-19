@@ -1674,3 +1674,79 @@ button.scope[aria-pressed="true"] {
   color: var(--md-sys-color-on-secondary-container);
 }
 button.scope[aria-pressed="true"] .scope__label { color: inherit; }
+
+/* Settings: a column of cards. */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+}
+.settings-card {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.settings-card__title {
+  margin: 0;
+  font-family: var(--md-sys-typescale-title-small-font);
+  font-size: var(--md-sys-typescale-title-small-size);
+  line-height: var(--md-sys-typescale-title-small-line-height);
+  font-weight: var(--md-sys-typescale-title-small-weight);
+  letter-spacing: var(--md-sys-typescale-title-small-tracking);
+}
+.settings-card__text,
+.settings-card__note {
+  margin: 0;
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--md-sys-typescale-body-medium-line-height);
+}
+.settings-card__note { color: var(--md-sys-color-on-surface-variant); }
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+.settings-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.settings-check input { accent-color: var(--md-sys-color-primary); }
+.settings-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container-high);
+}
+/* M3 filled tonal button, and its text-only form. */
+.settings-btn {
+  height: 40px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.settings-btn--text {
+  background: transparent;
+  color: var(--md-sys-color-primary);
+}
+.settings-btn:hover:not(:disabled) { filter: brightness(1.12); }
+.settings-btn:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.settings-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.top-bar .search input:disabled { cursor: not-allowed; }

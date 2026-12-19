@@ -1,7 +1,19 @@
 import type { JSX } from "solid-js";
 import { Show } from "solid-js";
 import { collapsed, setCollapsed } from "./drawerStore";
-import { AppsIcon, ConnectionsIcon, HeartIcon, HistoryIcon, LiveIcon, LogoIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./icons";
+import {
+  AppsIcon,
+  ConnectionsIcon,
+  HeartIcon,
+  HistoryIcon,
+  LiveIcon,
+  LogoIcon,
+  MenuIcon,
+  MoonIcon,
+  SearchIcon,
+  SettingsIcon,
+  SunIcon,
+} from "./icons";
 import type { View } from "./store";
 import Toast from "./Toast";
 import { flipTheme, theme } from "./themeStore";
@@ -13,9 +25,16 @@ const NAV: { view: View; label: string; Icon: typeof LiveIcon }[] = [
   { view: "apps", label: "Apps", Icon: AppsIcon },
   { view: "connections", label: "Connections", Icon: ConnectionsIcon },
   { view: "traffic", label: "Traffic", Icon: HistoryIcon },
+  { view: "settings", label: "Settings", Icon: SettingsIcon },
 ];
 
-const TITLES: Record<View, string> = { live: "Dashboard", apps: "Apps", connections: "Connections", traffic: "Traffic" };
+const TITLES: Record<View, string> = {
+  live: "Dashboard",
+  apps: "Apps",
+  connections: "Connections",
+  traffic: "Traffic",
+  settings: "Settings",
+};
 
 /** What the top-bar search looks through on each screen. */
 const SEARCH: Record<View, string> = {
@@ -23,6 +42,7 @@ const SEARCH: Record<View, string> = {
   apps: "Search apps",
   connections: "Search apps, hosts or IPs",
   traffic: "Search apps, hosts or traffic types",
+  settings: "Search",
 };
 
 interface Props {
@@ -97,6 +117,7 @@ export default function Shell(props: Props) {
               placeholder={SEARCH[props.view]}
               aria-label={SEARCH[props.view]}
               value={props.query}
+              disabled={props.view === "settings"}
               onInput={(e) => props.onQuery(e.currentTarget.value)}
             />
           </label>
