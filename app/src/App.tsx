@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { createMemo, createSignal, Match, onCleanup, onMount, Switch } from "solid-js";
+import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { demoSnapshot } from "./demo";
 import { filterApps } from "./filter";
 import { WarningIcon } from "./icons";
 import Shell from "./Shell";
 import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, type State, type View } from "./store";
-import type { DaemonStatus, Snapshot } from "./types";
+import { bannerFor, type Action, type Banner } from "./serviceBanner";
+import type { DaemonStatus, Elevated, ServiceState, Snapshot } from "./types";
 import Apps from "./views/Apps";
 import Connections from "./views/Connections";
 import Traffic from "./views/Traffic";
@@ -30,6 +31,42 @@ export default function App() {
   const requested = new Set<string>();
 
   const status = () => state().status;
+
+  // The service in the Service Control Manager, and the Set up or Start run in progress.
+  const [service, setService] = createSignal<ServiceState | null>(null);
+  const [busy, setBusy] = createSignal<Action | null>(null);
+  // How the last Set up or Start ended, until the service state changes.
+  const [last, setLast] = createSignal<{ action: Action; result: Elevated } | null>(null);
+  let alive = true;
+  onCleanup(() => (alive = false));
+
+  const refreshService = () =>
+    invoke<ServiceState>("service_state").then(
+      (s) => applyService(s),
+      () => applyService("unknown"),
+    );
+
+  function applyService(s: ServiceState) {
+    if (!alive) return;
+    if (service() !== s) setLast(null);
+    setService(s);
+  }
+
+  // One UAC prompt, started by a click. A second click while one is open does nothing.
+  async function act(kind: Action) {
+    if (busy() !== null) return;
+    setBusy(kind);
+    setLast(null);
+    try {
+      const result = await invoke<Elevated>(kind === "setup" ? "setup_service" : "start_service");
+      if (alive && result.result !== "done") setLast({ action: kind, result });
+    } catch {
+      if (alive) setLast({ action: kind, result: { result: "failed", code: 0 } });
+    } finally {
+      if (alive) setBusy(null);
+      void refreshService();
+    }
+  }
 
   const accept = (s: Snapshot) => {
     setState((st) => onSnapshot(st, s));
@@ -73,18 +110,22 @@ export default function App() {
       (s) => !disposed && status() === null && applyStatus(s),
       () => !disposed && status() === null && applyStatus({ state: "not_running" }),
     );
+    // Ask for the service state now and every 2 s while the daemon is not connected.
+    void refreshService();
+    const poll = setInterval(() => {
+      if (status()?.state !== "connected") void refreshService();
+    }, 2000);
     onCleanup(() => {
       disposed = true;
+      clearInterval(poll);
       for (const p of pending) p.then((unlisten) => unlisten(), () => {});
     });
   });
 
-  const mismatch = () => {
-    const s = status();
-    return s?.state === "version_mismatch" ? s : null;
-  };
-
   const connected = () => status()?.state === "connected";
+  const banner = createMemo(() =>
+    inTauri ? bannerFor({ status: status(), service: service(), busy: busy(), last: last() }) : null,
+  );
   const visibleApps = createMemo(() => filterApps(state().snap.apps, query()));
 
   const openSupport = (e: MouseEvent) => {
@@ -102,18 +143,7 @@ export default function App() {
       inTauri={inTauri}
       onSupport={openSupport}
     >
-      <Switch>
-        <Match when={status()?.state === "not_running"}>
-          <ServiceBanner text="Sluice service is not running (start sluiced as administrator)" />
-        </Match>
-        <Match when={mismatch()}>
-          {(s) => (
-            <ServiceBanner
-              text={`Sluice service ${s().daemon_version} (protocol ${s().daemon_protocol}) does not match this app ${s().client_version} (protocol ${s().client_protocol}). Run the same build of both.`}
-            />
-          )}
-        </Match>
-      </Switch>
+      <Show when={banner()}>{(b) => <ServiceBanner banner={b()} onAction={act} />}</Show>
 
       <Switch
         fallback={
@@ -161,11 +191,18 @@ export default function App() {
   );
 }
 
-function ServiceBanner(props: { text: string }) {
+function ServiceBanner(props: { banner: Banner; onAction: (kind: Action) => void }) {
   return (
     <div class="banner" role="status">
       <WarningIcon class="banner__icon" size={24} />
-      <p class="banner__text">{props.text}</p>
+      <p class="banner__text">{props.banner.text}</p>
+      <Show when={props.banner.action}>
+        {(a) => (
+          <button type="button" class="banner__action" disabled={a().busy} onClick={() => props.onAction(a().kind)}>
+            {a().label}
+          </button>
+        )}
+      </Show>
     </div>
   );
 }
