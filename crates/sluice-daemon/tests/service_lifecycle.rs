@@ -69,8 +69,15 @@ struct Cleanup {
 
 impl Drop for Cleanup {
     fn drop(&mut self) {
-        let _ = sluiced(&self.exe, &["stop"]);
-        let _ = sluiced(&self.exe, &["uninstall"]);
+        // Never panic here: this runs while a failed test unwinds, where a
+        // second panic aborts the process and hides the first. The exe may not
+        // exist yet if the test failed before it was copied.
+        for word in ["stop", "uninstall"] {
+            let _ = Command::new(&self.exe)
+                .arg(word)
+                .env("SLUICE_SERVICE_NAME", NAME)
+                .output();
+        }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
