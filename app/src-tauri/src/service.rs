@@ -51,7 +51,6 @@ pub fn service_state() -> ServiceState {
 }
 
 /// The exe the Sluice service is registered to run, if it is installed.
-#[allow(dead_code)] // Used by the elevated Start command (elevate.rs).
 pub fn registered_exe() -> Option<PathBuf> {
     registered_command_line(SERVICE_NAME).and_then(|cmd| exe_from_command_line(&cmd))
 }
