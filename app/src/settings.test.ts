@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   actionLabel,
+  clearsResult,
   DATA_FOLDER_TEXT,
   elevatedAction,
   resultText,
@@ -96,4 +97,16 @@ test("no Settings text contains a semicolon", () => {
     for (const r of results) texts.push(resultText(a, r) ?? "");
   }
   for (const t of texts) assert.ok(!t.includes(";"), t);
+});
+
+test("a result stays while its own run settles, even if the run changed the state", () => {
+  // Repair stopped the service then failed, or a purge removed it then failed.
+  assert.equal(clearsResult(true, "running", "stopped"), false);
+  assert.equal(clearsResult(true, "stopped", "not_installed"), false);
+});
+
+test("after the run settles, a later change of state clears the result and no change keeps it", () => {
+  assert.equal(clearsResult(false, "stopped", "running"), true);
+  assert.equal(clearsResult(false, null, "stopped"), true);
+  assert.equal(clearsResult(false, "not_installed", "not_installed"), false);
 });

@@ -1,13 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { demoSnapshot } from "./demo";
 import { filterApps } from "./filter";
 import { WarningIcon } from "./icons";
 import Shell from "./Shell";
 import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, type State, type View } from "./store";
 import { bannerFor, type Action, type Banner } from "./serviceBanner";
-import { elevatedAction, type ServiceAction } from "./settings";
+import { clearsResult, elevatedAction, type ServiceAction } from "./settings";
 import type { DaemonStatus, Elevated, ElevatedAction, ServiceState, Snapshot } from "./types";
 import Apps from "./views/Apps";
 import Connections from "./views/Connections";
@@ -41,6 +41,8 @@ export default function App() {
   const [last, setLast] = createSignal<{ action: ServiceAction; result: Elevated } | null>(null);
   let alive = true;
   onCleanup(() => (alive = false));
+  // True from a click until its run and the refresh after it are done.
+  let settling = false;
 
   const refreshService = () =>
     invoke<ServiceState>("service_state").then(
@@ -50,7 +52,7 @@ export default function App() {
 
   function applyService(s: ServiceState) {
     if (!alive) return;
-    if (service() !== s) setLast(null);
+    if (clearsResult(settling, service(), s)) setLast(null);
     setService(s);
   }
 
@@ -60,6 +62,7 @@ export default function App() {
     if (busy() !== null) return;
     setBusy(action);
     setLast(null);
+    settling = true;
     try {
       const result = await invoke<Elevated>("run_service_action", { action });
       if (alive && result.result !== "done") setLast({ action: shown, result });
@@ -67,7 +70,9 @@ export default function App() {
       if (alive) setLast({ action: shown, result: { result: "failed", code: 0 } });
     } finally {
       if (alive) setBusy(null);
-      void refreshService();
+      // Wait for the state the run left behind, so its message is not cleared by it.
+      await refreshService();
+      settling = false;
     }
   }
 
@@ -115,8 +120,9 @@ export default function App() {
     );
     // Ask for the service state now and every 2 s while the daemon is not connected.
     void refreshService();
+    // The Settings screen shows the state even when connected, so it keeps asking.
     const poll = setInterval(() => {
-      if (status()?.state !== "connected") void refreshService();
+      if (status()?.state !== "connected" || view() === "settings") void refreshService();
     }, 2000);
     onCleanup(() => {
       disposed = true;
@@ -126,6 +132,10 @@ export default function App() {
   });
 
   const connected = () => status()?.state === "connected";
+  // A poll can read "starting" just before the pipe connects, and polling then stops.
+  createEffect(() => {
+    if (connected()) void refreshService();
+  });
   // The banner only knows Set up and Start: it shows those runs and ignores the rest.
   const banner = createMemo(() => {
     if (!inTauri) return null;

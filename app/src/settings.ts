@@ -32,6 +32,16 @@ export function serviceCard(state: ServiceState | null): { label: string; action
   }
 }
 
+/**
+ * Whether a polled service state should wipe the last run's message. A run
+ * often changes the state itself (Repair stops the service and then fails, a
+ * purge removes it and then fails), so the message stays until the run has
+ * settled, and only a later change clears it.
+ */
+export function clearsResult(settling: boolean, prev: ServiceState | null, next: ServiceState): boolean {
+  return !settling && prev !== next;
+}
+
 /** The command a button runs. Only an Uninstall with the box ticked deletes history. */
 export function elevatedAction(action: ServiceAction, deleteHistory: boolean): ElevatedAction {
   switch (action) {
