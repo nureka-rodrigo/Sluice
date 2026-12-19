@@ -1,6 +1,6 @@
 # First-run setup and service status: design
 
-Date: 2026-12-19. Status: approved in conversation, short design (PR 2 of phase 6). The user approved the `sluiced setup` approach (below). The state names, banner copy, exit-code handling and the test hook are my calls, marked as such.
+Date: 2026-12-19. Status: approved, built and live-checked (PR 2 of phase 6, PR #26). The user approved the `sluiced setup` approach (below). The state names, banner copy, exit-code handling and the test hook are my calls, marked as such.
 Parent spec: `2026-12-16-sluice-v1-design.md` §9 (in-app behaviour, portable ZIP), §8.2 (banner). Builds on `2026-12-18-service-plumbing-design.md` (the `sluiced install | uninstall | start | stop | status` commands).
 
 ## Intent
@@ -67,7 +67,7 @@ A person who has just unzipped or installed Sluice sees a window with no data. T
 
 ## Open items
 
-- The live check above.
+- Live check: done on 2026-12-19 on Windows 11 with the release build, run from a normal folder (Downloads). The banner offered Set up. Declining UAC showed the cancelled text and kept the button. Accepting copied `sluiced.exe` over the old one in Program Files, registered it as LocalSystem with automatic start and the restart actions, and the banner cleared with live data. The Program Files folder was writable only by administrators. After `sluiced stop` the banner offered Start, and Start brought the data back.
 - A start whose registered exe is gone offers Set up, since Set up re-copies and re-registers (found in review).
 - Not done: the `/DEPENDENTLOADFLAG` link option that would stop the elevated exe loading DLLs from its own folder.
 - Windows 10 not checked.
