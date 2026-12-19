@@ -35,19 +35,28 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 
 **The release PR is the gate, and a person always merges it.** Sluice installs a service that runs as LocalSystem, the installers are unsigned for now, and the `v*` tag ruleset makes a bad tag permanent. So nothing auto-merges the release PR and nothing publishes without that one click. Everything else is automatic.
 
-**First release (`v0.1.0`), by hand.** The Release workflow runs only when started manually, so no release PR sits open to be merged by mistake.
+**First release (`v0.1.0`), by hand.** The Release workflow runs only when started manually, so no release PR sits open to be merged by mistake. `v0.1.0` is **unsigned**: the README tells people to check the hash and the attestation. The first signed release will be `v1.0.0`, after SignPath Foundation approves the project.
 
 1. Merge PRs with Conventional Commit titles into `main`.
 2. Run **Actions > Release > Run workflow**. release-please opens or updates a PR named `chore: release X.Y.Z`. It bumps `version.txt`, `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`, syncs `Cargo.lock`, and writes `CHANGELOG.md`.
 3. When ready, review and squash-merge that PR.
-4. Run **Release** again. It tags `vX.Y.Z`, creates the GitHub Release and builds and attaches the assets.
+4. Run **Release** again. release-please creates a **draft** GitHub Release (there is no tag yet), then the Windows job builds from the release commit and attaches `Sluice_<version>_x64-setup.exe`, `Sluice_<version>_x64-portable.zip` and `SHA256SUMS.txt`, with build provenance attestations. If the release shows up as published and not as a draft, stop and tell the maintainer, because the `draft` setting did not take.
+5. Run the checklist below on the draft's own files, then **publish the draft**. Publishing creates the `vX.Y.Z` tag, which can never be moved or deleted afterwards.
 
-**Every release after that.** Add `push: branches: [main]` back to the workflow's `on:` so the release PR is opened and kept current on every merge to `main`. Then a release is just step 3, merging the release PR. A merge that contains only `docs`, `ci` or `chore` commits opens no release PR.
+**An unpublished draft blocks the next Release run.** A draft has no tag, so release-please could not see it as the last release and would build the next release PR from the wrong base. The workflow fails at the start with a clear message. Publish the draft or delete it first.
 
-**Release pipeline (PR 5, not built yet).** Today the workflow publishes the release first and then builds `*.exe` and `*.msi` files. The target is:
-- the assets (the NSIS setup `Sluice_<version>_x64-setup.exe`, the portable ZIP, `SHA256SUMS.txt` and build provenance attestations) attach to a **draft** GitHub Release, so a failed build is fixed before anything is public
-- the draft is published once the assets are good
-- NSIS only, since the MSI target was dropped
+**Before publishing the draft.**
+- Download the setup file from the draft, check its hash against `SHA256SUMS.txt` and run `gh attestation verify` on it.
+- Install it on a real machine, and check that the service is running and the app shows live data.
+- Run an interactive upgrade over an older install and check that history and "Open Sluice when I sign in" survive.
+- Uninstall with the history box unticked, then again with it ticked.
+- Unpack the portable ZIP on a machine that has no service and check that the first-run banner offers Set up.
+
+**If a release run fails**
+- Build failed and the code is fine: **Re-run failed jobs**. release-please's outputs are kept and only the build repeats. (Do not use "Re-run all jobs", because the guard sees the draft and stops.)
+- The draft has no assets and a re-run says no release was created, or the build fails for a reason in the code: delete the draft. No tag exists, so nothing permanent is lost. Then set the merged release PR's label back to `autorelease: pending` so release-please creates the release again, or fix the problem on `main` and let the next release PR carry the next patch version.
+
+**Every release after the first.** Add `push: branches: [main]` back to the workflow's `on:` so the release PR is opened and kept current on every merge to `main`. Then a release is just merging the release PR and publishing the draft. A merge that contains only `docs`, `ci` or `chore` commits opens no release PR.
 
 The first release is `v0.1.0` (`initial-version` in `release-please-config.json`). Tags have no component prefix, so the `release tags` ruleset (`v*`) protects them.
 
