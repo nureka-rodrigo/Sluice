@@ -515,7 +515,8 @@ pub fn run(command: Command) -> u8 {
                 println!("{}", state.as_str());
             }
         }),
-        Command::Console | Command::Service => return EXIT_USAGE,
+        // Task 2 implements setup.
+        Command::Setup { .. } | Command::Console | Command::Service => return EXIT_USAGE,
     };
     match result {
         Ok(()) => EXIT_OK,

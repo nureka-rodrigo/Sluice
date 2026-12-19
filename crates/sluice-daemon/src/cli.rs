@@ -5,6 +5,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::fmt;
+use std::path::PathBuf;
 
 /// The command finished.
 pub const EXIT_OK: u8 = 0;
@@ -28,6 +29,14 @@ pub enum Command {
     Uninstall {
         purge_data: bool,
     },
+    /// Copy the exe into Program Files if it is elsewhere, then install and
+    /// start the service: the first-run path of the GUI's Set up button.
+    Setup {
+        allow_any_path: bool,
+        /// Dev and test only: the destination folder, in place of Program
+        /// Files. Needs `allow_any_path`.
+        dir: Option<PathBuf>,
+    },
     Start,
     Stop,
     Status {
@@ -46,7 +55,7 @@ impl fmt::Display for UsageError {
 }
 
 const USAGE: &str = "usage: sluiced [install [--allow-any-path] | uninstall [--purge-data] | \
-                     start | stop | status [--json]]\n\
+                     setup [--allow-any-path [--dir <path>]] | start | stop | status [--json]]\n\
                      With no arguments, runs in this console until Ctrl+C.";
 
 fn usage(problem: &str) -> UsageError {
@@ -80,12 +89,39 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, UsageErr
             flag("--allow-any-path").map(|allow_any_path| Command::Install { allow_any_path })
         }
         "uninstall" => flag("--purge-data").map(|purge_data| Command::Uninstall { purge_data }),
+        "setup" => parse_setup(&rest),
         "start" => none().map(|()| Command::Start),
         "stop" => none().map(|()| Command::Stop),
         "status" => flag("--json").map(|json| Command::Status { json }),
         "--help" | "-h" | "help" => Err(usage("")),
         other => Err(usage(&format!("unknown command: {other}"))),
     }
+}
+
+/// `setup [--allow-any-path] [--dir <path>]`, the flags in either order and
+/// each at most once. `--dir` only makes sense with `--allow-any-path`: a
+/// destination of the caller's choosing skips the safe-location rule.
+fn parse_setup(rest: &[String]) -> Result<Command, UsageError> {
+    let mut allow_any_path = false;
+    let mut dir = None;
+    let mut rest = rest.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--allow-any-path" if !allow_any_path => allow_any_path = true,
+            "--dir" if dir.is_none() => match rest.next() {
+                Some(path) => dir = Some(PathBuf::from(path)),
+                None => return Err(usage("--dir needs a folder")),
+            },
+            other => return Err(usage(&format!("unexpected argument: {other}"))),
+        }
+    }
+    if dir.is_some() && !allow_any_path {
+        return Err(usage("--dir needs --allow-any-path"));
+    }
+    Ok(Command::Setup {
+        allow_any_path,
+        dir,
+    })
 }
 
 #[cfg(test)]
@@ -150,6 +186,69 @@ mod tests {
             parse(args(&["status", "--json"])),
             Ok(Command::Status { json: true })
         );
+    }
+
+    #[test]
+    fn setup_alone() {
+        assert_eq!(
+            parse(args(&["setup"])),
+            Ok(Command::Setup {
+                allow_any_path: false,
+                dir: None
+            })
+        );
+    }
+
+    #[test]
+    fn setup_with_allow_any_path() {
+        assert_eq!(
+            parse(args(&["setup", "--allow-any-path"])),
+            Ok(Command::Setup {
+                allow_any_path: true,
+                dir: None
+            })
+        );
+    }
+
+    #[test]
+    fn setup_with_dir_and_flag_in_either_order() {
+        let want = Ok(Command::Setup {
+            allow_any_path: true,
+            dir: Some(std::path::PathBuf::from(r"C:\x")),
+        });
+        assert_eq!(
+            parse(args(&["setup", "--allow-any-path", "--dir", r"C:\x"])),
+            want
+        );
+        assert_eq!(
+            parse(args(&["setup", "--dir", r"C:\x", "--allow-any-path"])),
+            want
+        );
+    }
+
+    #[test]
+    fn setup_dir_without_allow_any_path_is_refused() {
+        let err = parse(args(&["setup", "--dir", r"C:\x"])).unwrap_err();
+        assert!(err.0.contains("--allow-any-path"), "{}", err.0);
+    }
+
+    #[test]
+    fn setup_dir_needs_a_value() {
+        assert!(parse(args(&["setup", "--allow-any-path", "--dir"])).is_err());
+    }
+
+    #[test]
+    fn setup_repeated_flag_is_refused() {
+        assert!(parse(args(&["setup", "--allow-any-path", "--allow-any-path"])).is_err());
+        assert!(parse(args(&[
+            "setup",
+            "--allow-any-path",
+            "--dir",
+            "a",
+            "--dir",
+            "b"
+        ]))
+        .is_err());
     }
 
     #[test]
