@@ -58,7 +58,7 @@ export default function App() {
     setBusy(kind);
     setLast(null);
     try {
-      const result = await invoke<Elevated>(kind === "setup" ? "setup_service" : "start_service");
+      const result = await invoke<Elevated>("run_service_action", { action: kind });
       if (alive && result.result !== "done") setLast({ action: kind, result });
     } catch {
       if (alive) setLast({ action: kind, result: { result: "failed", code: 0 } });

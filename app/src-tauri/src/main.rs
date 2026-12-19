@@ -28,8 +28,7 @@ fn main() {
             icons::app_icon,
             icons::open_support_page,
             service::service_state,
-            elevate::setup_service,
-            elevate::start_service
+            elevate::run_service_action
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sluice");
