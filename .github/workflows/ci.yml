@@ -58,6 +58,8 @@ jobs:
   installer:
     name: Windows installer (install, upgrade, uninstall)
     runs-on: windows-latest
+    # A silent installer that ever shows a dialog would wait for hours.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

@@ -7,6 +7,40 @@
 ; reaches a command line.
 
 Var SluiceFolderSafe
+; The sign-in entry as it was before an interactive upgrade ran the old uninstaller.
+Var SluiceRunValue
+
+; Waits up to 20 seconds until sluiced.exe can be written to. A stopped or
+; removed service reports its state a moment before its process has really
+; let go of the exe, and replacing or deleting a locked file fails. The
+; uninstaller needs its own copy, named with the un. prefix.
+!macro SluiceWaitFunction PREFIX
+  Function ${PREFIX}SluiceWaitForSluiced
+    Push $0
+    Push $1
+    StrCpy $0 0
+    ${Do}
+      ${IfNot} ${FileExists} "$INSTDIR\sluiced.exe"
+        ${Break}
+      ${EndIf}
+      ClearErrors
+      FileOpen $1 "$INSTDIR\sluiced.exe" a
+      ${IfNot} ${Errors}
+        FileClose $1
+        ${Break}
+      ${EndIf}
+      IntOp $0 $0 + 1
+      ${If} $0 >= 40
+        ${Break}
+      ${EndIf}
+      Sleep 500
+    ${Loop}
+    Pop $1
+    Pop $0
+  FunctionEnd
+!macroend
+!insertmacro SluiceWaitFunction ""
+!insertmacro SluiceWaitFunction "un."
 
 ; Sets $SluiceFolderSafe to 1 when $INSTDIR is inside Program Files, after
 ; resolving any ".." parts, and to 0 otherwise. The service runs with full
@@ -64,6 +98,7 @@ FunctionEnd
   ${If} ${FileExists} "$INSTDIR\sluiced.exe"
     nsExec::ExecToLog '"$INSTDIR\sluiced.exe" stop'
     Pop $0
+    Call SluiceWaitForSluiced
   ${EndIf}
 !macroend
 
@@ -81,12 +116,46 @@ FunctionEnd
       MessageBox MB_OK|MB_ICONEXCLAMATION "Sluice could not set up its background service (code $0). Open an administrator terminal in the install folder and run sluiced setup to see why. You can also open Sluice and press Set up."
     ${EndIf}
   ${EndIf}
+
+  ; An interactive upgrade that ran the old uninstaller lost the sign-in entry,
+  ; because Tauri's uninstaller deletes it. Put it back if it was there.
+  ${If} $SluiceRunValue != ""
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Sluice"
+    ${If} $0 == ""
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Sluice" "$SluiceRunValue"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; Runs once when the wizard opens, before the reinstall page. This macro is
+; inserted at the top level just before the finish page, after the version is
+; defined, and the GUI-init define it sets is read when the language is added.
+!macro NSIS_HOOK_PREFINISHPAGE
+  !define MUI_CUSTOMFUNCTION_GUIINIT SluiceGuiInit
+  Function SluiceGuiInit
+    ; Refuse a downgrade here too. Tauri refuses it for silent installs only,
+    ; and the default choice on the reinstall page would uninstall the newer
+    ; version and then install one that cannot read its history.
+    ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+    ${If} $0 != ""
+      nsis_tauri_utils::SemverCompare "${VERSION}" $0
+      Pop $1
+      ${If} $1 = -1
+        MessageBox MB_OK|MB_ICONSTOP "A newer version of Sluice ($0) is already installed and this setup is version ${VERSION}. An older version can leave Sluice unable to read its history, so this setup will not continue. Download the latest setup instead."
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
+    ${EndIf}
+    ; Remember the sign-in entry. Uninstalling the old version removes it.
+    ReadRegStr $SluiceRunValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Sluice"
+  FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
   ; Stop the service so its exe can be deleted. Fails harmlessly if it is not running.
   nsExec::ExecToLog '"$INSTDIR\sluiced.exe" stop'
   Pop $0
+  Call un.SluiceWaitForSluiced
   ; $UpdateMode is set only by the Tauri updater, which wants the service left alone.
   ${If} $UpdateMode <> 1
     ; The history box is unticked by default. A silent uninstall keeps history
@@ -105,6 +174,7 @@ FunctionEnd
         MessageBox MB_OK|MB_ICONEXCLAMATION "Sluice could not remove its background service (code $0). Run sluiced uninstall from an administrator terminal."
       ${EndIf}
     ${EndIf}
+    Call un.SluiceWaitForSluiced
   ${EndIf}
 !macroend
 

@@ -25,7 +25,6 @@ $DataDir = Join-Path $env:ProgramData 'Sluice'
 $History = Join-Path $DataDir 'history.db'
 $Shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Sluice.lnk'
 $UninstallKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sluice'
-$Pipe = '\\.\pipe\sluice'
 
 $principal = New-Object Security.Principal.WindowsPrincipal(
     [Security.Principal.WindowsIdentity]::GetCurrent())
@@ -87,8 +86,24 @@ function Invoke-Setup([string]$Path, [string]$Extra = '') {
     return $process.ExitCode
 }
 
+# Whether the daemon accepts a connection on its pipe. Listing \\.\pipe\ throws
+# in Windows PowerShell 5.1 when another process has an odd pipe name.
 function Pipe-Up {
-    [System.IO.Directory]::GetFiles('\\.\pipe\') -contains $Pipe
+    $client = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'sluice', [System.IO.Pipes.PipeDirection]::InOut)
+    try {
+        $client.Connect(2000)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $client.Dispose()
+    }
+}
+
+# The version in a setup file's name, Sluice_<version>_x64-setup.exe.
+function Get-SetupVersion([string]$Path) {
+    if ((Split-Path -Leaf $Path) -match '^Sluice_(\d+\.\d+\.\d+)_x64-setup\.exe$') { return $Matches[1] }
+    return $null
 }
 
 # 1. A folder outside Program Files is refused, with nothing installed.
@@ -137,6 +152,11 @@ Check 'upgrade keeps the history and runs the service again' {
     if ($script:pidAfter -eq $pidBefore) { return 'the service process did not change, so it was not restarted' }
     if (-not (Test-Path -LiteralPath $History)) { return 'history.db is gone' }
     if ((Get-Item -LiteralPath $History).Length -lt $sizeBefore) { return 'history.db got smaller' }
+    # The new setup really ran: its registry entry carries its version.
+    $newVersion = Get-SetupVersion $NewSetup
+    if (-not $newVersion) { return "cannot read the version from the file name $NewSetup" }
+    $shown = (Get-ItemProperty -LiteralPath $UninstallKey -ErrorAction SilentlyContinue).DisplayVersion
+    if ($shown -ne $newVersion) { return "the Installed apps entry says version $shown, not $newVersion" }
     return $null
 }
 
@@ -160,8 +180,9 @@ Check 'uninstall removes the service and keeps the history' {
     if (-not (Wait-Until { -not (Get-Sluice) } 60)) { return 'the service is still registered' }
     if (-not (Wait-Until { -not (Test-Path -LiteralPath (Join-Path $InstallDir 'sluiced.exe')) } 30)) { return 'sluiced.exe is still there' }
     if (Test-Path -LiteralPath (Join-Path $InstallDir 'sluice-app.exe')) { return 'sluice-app.exe is still there' }
-    if (Test-Path -LiteralPath $Shortcut) { return 'the Start menu shortcut is still there' }
-    if (Test-Path -LiteralPath $UninstallKey) { return 'the Installed apps entry is still there' }
+    # The uninstaller removes the shortcut and the registry entry after the files.
+    if (-not (Wait-Until { -not (Test-Path -LiteralPath $Shortcut) } 30)) { return 'the Start menu shortcut is still there' }
+    if (-not (Wait-Until { -not (Test-Path -LiteralPath $UninstallKey) } 30)) { return 'the Installed apps entry is still there' }
     if (-not (Test-Path -LiteralPath $History)) { return 'history.db was deleted' }
     return $null
 }

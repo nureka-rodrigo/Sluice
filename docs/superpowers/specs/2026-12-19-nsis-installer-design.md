@@ -41,8 +41,8 @@ People install Sluice like any Windows app: a setup wizard, one UAC prompt, an e
 6. After the files are copied, setup runs `sluiced.exe setup`. The exe is already in Program Files, so setup registers the service in place (automatic start, restart on failure) and starts it. If that fails, setup shows the exit code and the command to try by hand, and exits with a non-zero code so a silent install notices.
 
 **Upgrade** (an older Sluice is installed).
-- Tauri runs the old version's uninstaller first, so an upgrade removes the service and registers it again. It does not rely on the `/UPDATE` flag, which Tauri passes only when the Tauri updater runs the installer (the spike confirms the real flow). The old uninstaller stops and removes the service, the new setup copies the files, and `sluiced.exe setup` registers and starts the service again.
-- History is never purged on this path. It is purged only when a person ticks the box in an interactive uninstall.
+- An interactive upgrade runs the old version's uninstaller first (a silent or passive one overwrites the files in place, because NSIS skips the reinstall page), so an upgrade removes the service and registers it again. It does not rely on the `/UPDATE` flag, which Tauri passes only when the Tauri updater runs the installer (the spike confirms the real flow). The old uninstaller stops and removes the service, the new setup copies the files, and `sluiced.exe setup` registers and starts the service again.
+- History is only purged if the user ticks the box on the old uninstaller's page in an interactive upgrade. It is purged only when a person ticks the box in an interactive uninstall.
 - If the Sluice window is open, Tauri's installer asks the user to close it.
 
 **Downgrade** (a newer Sluice is installed). Refused, with `bundle.windows.allowDowngrades` set to false, and the message says to uninstall first. Without this an older `sluiced` fails on the newer history schema, setup fails, and the user is left with no running service.
