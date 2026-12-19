@@ -4,6 +4,7 @@
 mod daemon;
 mod export;
 mod icons;
+mod service;
 
 fn main() {
     tauri::Builder::default()
@@ -24,7 +25,8 @@ fn main() {
             daemon::recent_query,
             export::save_export,
             icons::app_icon,
-            icons::open_support_page
+            icons::open_support_page,
+            service::service_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sluice");
