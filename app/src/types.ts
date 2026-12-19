@@ -223,3 +223,7 @@ export type Elevated =
   | { result: "cancelled" }
   | { result: "failed"; code: number }
   | { result: "no_daemon_exe" };
+
+// The names the `run_service_action` command accepts: each runs `sluiced.exe`
+// with fixed arguments, elevated. Mirrors the Tauri backend's Action.
+export type ElevatedAction = "setup" | "start" | "stop" | "uninstall" | "uninstall_purge";

@@ -1,0 +1,74 @@
+// What the Settings screen says and offers. No Solid or Tauri imports, so
+// Node's type stripping can run the tests without a bundler.
+import type { Elevated, ElevatedAction, ServiceState } from "./types";
+
+/** A button on the Service card. Repair and Set up both run `sluiced setup`. */
+export type ServiceAction = "setup" | "start" | "stop" | "repair" | "uninstall";
+
+/** How long history is kept. Mirrors MINUTE_RETENTION_DAYS (31) and DAY_RETENTION_DAYS (730) in sluice-store. */
+export const RETENTION_TEXT = "Per-minute detail is kept 31 days and per-day totals 2 years.";
+
+/** Where history lives. It is locked to administrators, so this is shown as text, not a link. */
+export const DATA_FOLDER_TEXT = "%ProgramData%\\Sluice";
+
+/** Under the sign-in switch: there is no tray yet to open into. */
+export const STARTUP_NOTE = "Without a tray, the window opens when you sign in.";
+
+/** The service state in words, and the buttons that fit it. Pending and unknown states offer none. */
+export function serviceCard(state: ServiceState | null): { label: string; actions: ServiceAction[] } {
+  switch (state) {
+    case "not_installed":
+      return { label: "Not installed", actions: ["setup"] };
+    case "stopped":
+      return { label: "Stopped", actions: ["start", "repair", "uninstall"] };
+    case "running":
+      return { label: "Running", actions: ["stop", "repair", "uninstall"] };
+    case "starting":
+      return { label: "Starting", actions: [] };
+    case "stopping":
+      return { label: "Stopping", actions: [] };
+    default:
+      return { label: "Unknown", actions: [] };
+  }
+}
+
+/** The command a button runs. Only an Uninstall with the box ticked deletes history. */
+export function elevatedAction(action: ServiceAction, deleteHistory: boolean): ElevatedAction {
+  switch (action) {
+    case "setup":
+    case "repair":
+      return "setup";
+    case "uninstall":
+      return deleteHistory ? "uninstall_purge" : "uninstall";
+    default:
+      return action;
+  }
+}
+
+const LABELS: Record<ServiceAction, string> = {
+  setup: "Set up",
+  start: "Start",
+  stop: "Stop",
+  repair: "Repair",
+  uninstall: "Uninstall",
+};
+
+export function actionLabel(action: ServiceAction): string {
+  return LABELS[action];
+}
+
+/** What to tell the user after a run, or `null` when it worked. */
+export function resultText(action: ServiceAction, result: Elevated): string | null {
+  switch (result.result) {
+    case "done":
+      return null;
+    case "cancelled":
+      return `${LABELS[action]} was cancelled.`;
+    case "failed": {
+      const word = elevatedAction(action, false);
+      return `${LABELS[action]} failed (code ${result.code}). Run sluiced ${word} from an administrator terminal to see why.`;
+    }
+    case "no_daemon_exe":
+      return "Sluice cannot find sluiced.exe.";
+  }
+}
