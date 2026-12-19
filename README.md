@@ -1,53 +1,74 @@
 # Sluice
 
+[![Latest release](https://img.shields.io/github/v/release/nureka-rodrigo/Sluice)](https://github.com/nureka-rodrigo/Sluice/releases/latest)
 [![CI](https://github.com/nureka-rodrigo/Sluice/actions/workflows/ci.yml/badge.svg)](https://github.com/nureka-rodrigo/Sluice/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
-[![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196.svg)](https://www.conventionalcommits.org)
 
-**See which app is using your connection, and cap it.** A light, local, open-source per-app network monitor and bandwidth limiter for Windows, built in Rust.
+**See which app is using your connection.** A light, local, open-source per-app network monitor for Windows, built in Rust.
 
-> Status: early development (pre-alpha). Nothing to download yet.
+<p align="center">
+  <img src="docs/images/sluice-live.png" alt="Sluice's Live screen: download and upload rates, a network activity graph and the top apps">
+</p>
 
-## Why Sluice
+## Features
 
-- **Light.** The background service targets under 30 MB RAM and under 1% CPU. Close the window and the UI is gone, not hiding.
-- **No added lag.** Sluice never routes an uncapped app's packets through itself, so it adds no latency to calls, streams or games.
-- **Local and private.** No account, no cloud, no telemetry. Your history stays in a SQLite file on your machine.
-- **Open.** GPLv3. Read every line, build it yourself.
+- **Live, per app.** See the download and upload rate of every app right now, with a rolling activity graph and today's peaks. The graph can also show the last hour, day or week.
+- **Apps.** A table of every app using the network, with its download, upload and total, and a short trend line for the last minute.
+- **Connections.** Every open TCP connection and UDP flow, grouped by app, with its state and remote address. Search, sort, and filter by protocol or by internet versus local traffic.
+- **Traffic history.** Usage by app, by remote host and by type of traffic over the last 5 minutes up to a year, with an internet-versus-local split. Drag the time scrubber to zoom, click an app, host or type to filter, and export what you see to CSV.
+- **Long memory.** Per-minute detail is kept for 31 days and per-day totals for 2 years, in a local database.
+- **Settings.** Check, start, stop, repair or remove the background service, follow Windows' light or dark theme (or pick one), show speeds in bits or bytes, and open Sluice when you sign in.
+- **A command line.** `sluice top` prints the same live per-app rates in a terminal, and `sluice top --json` prints one JSON line per update for scripts.
+- **Light and private.** The window is a normal app that closes completely. There is no account, no cloud and no telemetry, and your history never leaves your machine.
+- **Open source.** GPLv3. Read every line and build it yourself.
 
-## Planned features
+## Install
 
-| Release | Features |
-|---|---|
-| v1 | Live per-app upload/download, connections view, usage history (per app, per day) |
-| After v1 | Limiting: upload caps per app and block an app |
-| v1.x | Download caps (optional driver), Game mode (auto-cap everything else while you play), limit presets and schedules, per-app ping, data quotas with reset time |
-| Later | Linux (eBPF), new-app alerts, anomaly detection |
+**You need** Windows 10 or 11 (64-bit) and the permission to approve one administrator prompt.
 
-## Download
+### Option 1: the installer (recommended)
 
-Releases will appear on the [Releases](../../releases) page.
+1. Open the [latest release](https://github.com/nureka-rodrigo/Sluice/releases/latest) and download `Sluice_<version>_x64-setup.exe`.
+2. Run it. Windows may say **"Windows protected your PC"**, because the download is not code signed yet. Choose **More info**, then **Run anyway**. (Check the download first if you like, see [Verify your download](#verify-your-download).)
+3. Approve the administrator prompt. This happens **once**, because Sluice installs a small background service that can see which app is using the network. The Sluice window itself never runs as administrator.
+4. Finish the wizard. Sluice installs to `C:\Program Files\Sluice`, adds a **Sluice** entry to the Start menu and starts the service. If WebView2 is missing, the installer downloads it, so you need an internet connection only in that case.
+5. Open **Sluice** from the Start menu. Live numbers appear within a few seconds.
 
-| Your system | File |
-|---|---|
-| Windows 10/11 x64 (recommended) | `Sluice_<version>_x64-setup.exe` |
-| Windows 10/11 x64, portable | `Sluice_<version>_x64-portable.zip` |
+### Option 2: the portable ZIP
 
-Setup asks for administrator rights **once**, to install the background service that reads per-app network activity. The app itself always runs as a normal user.
+1. Download `Sluice_<version>_x64-portable.zip` from the latest release and unpack it anywhere.
+2. On Windows 10, install the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) first. Windows 11 includes it.
+3. Run `sluice-app.exe`. A banner offers to **Set up** the background service. Click it and approve the one administrator prompt. If you decline, nothing is installed and the banner stays so you can try again later.
 
-Use the installer **or** the portable ZIP, not both. Both put the background service in `C:\Program Files\Sluice`. The portable ZIP also needs the Microsoft Edge WebView2 runtime. Windows 11 includes it, and on Windows 10 you install it first from [Microsoft's WebView2 page](https://developer.microsoft.com/microsoft-edge/webview2/). The installer fetches it for you if it is missing.
+Use the installer **or** the portable ZIP, not both. Both put the service in `C:\Program Files\Sluice`.
 
-**The downloads are not code signed yet.** Windows SmartScreen will warn that the publisher is unknown. Choose "More info", then "Run anyway", but only after you have checked the download as below. Signing is planned.
+### Check that it works
 
-Verify a download (PowerShell):
+In Sluice, open **Settings**. The Service card should say the service is running. If the app shows a banner saying the service is stopped or missing, click **Start** or **Set up** on it, or use **Repair** in Settings.
+
+### Update
+
+Run the newer `Sluice_<version>_x64-setup.exe` over the old one. It upgrades in place and keeps your history. Installing an older version over a newer one is refused, because an older Sluice may not understand newer history.
+
+### Uninstall
+
+Open **Settings**, then **Apps**, then **Installed apps**, find **Sluice** and choose **Uninstall**. By default your history and settings are kept. Tick **Also delete my history and settings** to remove them too. History lives in `C:\ProgramData\Sluice`, which only administrators can open.
+
+If you used the portable ZIP, open Sluice's **Settings** and use the Service card's **Uninstall** to remove the service, then delete the unpacked folder and `C:\Program Files\Sluice`.
+
+### Verify your download
+
+The downloads are **not code signed yet**, so check them. Each release has a `SHA256SUMS.txt` and build attestations.
 
 ```powershell
 Get-FileHash .\Sluice_<version>_x64-setup.exe -Algorithm SHA256
 # the hash must match the line for that file in SHA256SUMS.txt from the same release
 
 gh attestation verify .\Sluice_<version>_x64-setup.exe --repo nureka-rodrigo/Sluice
-# proves the file was built by this repository's release workflow
+# proves the file was built by this repository's release workflow (needs the GitHub CLI)
 ```
+
+Do the same for the ZIP if you use it. Code signing is planned.
 
 ## Build from source
 
@@ -59,24 +80,29 @@ cd Sluice
 pnpm install    # front-end packages and git hooks
 cargo build     # daemon, CLI, libraries
 cargo test
-pnpm app:dev    # GUI only (no live data without the service)
+pnpm app:dev    # GUI only, with demo data and no service
 pnpm dev:live   # service + GUI in one step, one admin prompt
 ```
 
-## Layout
+To build the same installer and portable ZIP the releases use, run `scripts\package-release.ps1`. It writes them to `target\release\dist`.
+
+<details>
+<summary>Repository layout</summary>
 
 ```
 crates/sluice-core          types, Capture/Limiter traits, rate engine
 crates/sluice-store         SQLite history and rollups
 crates/sluice-ipc           daemon <-> client protocol
 crates/sluice-capture-win   ETW + Win32 connection tables
-crates/sluice-limit-win     QoS policies (first limiting release), WinDivert (v1.x)
+crates/sluice-limit-win     limiting backend (not used yet)
 crates/sluice-*-linux       Linux backends (stubs for now)
 crates/sluice-daemon        sluiced, the privileged service
 crates/sluice-cli           sluice, scriptable CLI with JSON output
 app/                        Tauri 2 + SolidJS desktop app
-docs/                       plan and design docs
+docs/                       maintainer notes and design docs
 ```
+
+</details>
 
 ## Contributing
 
