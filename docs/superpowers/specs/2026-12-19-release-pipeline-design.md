@@ -1,6 +1,6 @@
 # Release pipeline (phase 6, PR 5)
 
-Date: 2026-12-19. Status: written, waiting for the user's review. The approach was agreed in conversation: unsigned `v0.1.0` now, signing later through SignPath Foundation, and `v1.0.0` as the first signed release.
+Date: 2026-12-19. Status: written and checked by a fresh reviewer, waiting for the user's approval. The approach was agreed in conversation: unsigned `v0.1.0` now, signing later through SignPath Foundation, and `v1.0.0` as the first signed release.
 
 ## Intent
 
@@ -60,16 +60,25 @@ It then checks its own output and fails loudly: the ZIP lists exactly the expect
 - The separate `checksums` job and the old CLI/daemon zip go away. The checksums are made in the same job, and the CLI is inside the portable ZIP.
 - If the build fails, "Re-run failed jobs" keeps release-please's outputs and retries only the build. The draft is never deleted to retry, because the release PR is already marked as released and release-please could not recreate it.
 - The Cargo.lock sync steps stay as they are.
+- **Guard.** Before release-please runs, a step lists the repository's releases and fails with a clear message if an unpublished draft exists. A draft has no tag yet, so release-please could not see it as the last release and would build the next release PR from the wrong base. The rule is therefore "publish or abandon the draft before the next Release run". The draft's target is the release commit (release-please sets it from the release SHA), so publishing later tags that commit and not whatever `main` is by then.
+- **No forced tag.** `force-tag-creation` stays off. It would create the tag with the draft, and a tag for a build that failed can never be removed.
 
 ### CI
 
-The existing `installer` job gains one step after it builds the old installer: `package-release.ps1 -SkipBuild`, so the ZIP and checksum logic are exercised on every PR. The job's two-installer version logic is unchanged.
+The existing `installer` job runs `package-release.ps1 -SkipBuild` straight after it builds the current-version installer and before it builds the patch-higher one, so the ZIP holds the same app build as the setup file it sits beside. The job's two-installer version logic is otherwise unchanged. The release job rebuilds from the release commit on a fresh runner and does not run `installer-check.ps1` again, because CI already tested that content on the pull request and `main` requires branches to be up to date. The pre-publish checklist installs the real draft asset by hand, which covers the gap.
 
 ### Documentation
 
+- README: use the installer **or** the portable ZIP, not both. The portable app's Set up copies `sluiced.exe` into `Program Files\Sluice`, the installer's own folder, so an older portable download could overwrite a newer installed service, and removing the service from the portable app leaves files that no uninstaller owns. Making the two coexist would be a code change and is not part of this PR. The ZIP's `README.txt` says the same.
 - README: correct file names (`Sluice_` capital S, from Tauri's product name), how to verify with `Get-FileHash` and `gh attestation verify`, the SmartScreen warning for the unsigned file and what "More info, Run anyway" means, the WebView2 note for the ZIP, and no claim of signing.
 - `docs/MAINTAINING.md`: the publish-the-draft step and a short checklist to run before publishing (install on a real machine, run the interactive upgrade and uninstall pages, check the checksum file against the assets).
 - The v1 design's asset table uses the real file names and drops the MSI.
+
+### If a release run fails
+
+- Build failed, same commit is fine: **Re-run failed jobs**. release-please's outputs are kept and only the build repeats.
+- The draft has no assets and a re-run says no release was created, or the build fails for a reason in the code: delete the draft. No tag exists, so nothing permanent is lost. Then set the merged release PR's label back to `autorelease: pending` to make release-please create the release again, or fix the problem on `main` and let the next release PR carry the next patch version.
+- Both paths go in `docs/MAINTAINING.md` as a short runbook.
 
 ### Releasing `v0.1.0`
 
@@ -88,6 +97,7 @@ After the user applies to SignPath Foundation and is approved: add version resou
 - Exact script parameters and check messages.
 - A spike before relying on it: confirm `gh release upload` works on a draft release that has no tag yet, using a throwaway draft that is deleted afterwards. If it does not, upload by release id with `gh api` instead.
 - Whether `attest-build-provenance` can take the files from `target/release/dist/` as is.
+- The exact guard query for unpublished drafts (`gh release list --json isDraft,tagName`).
 
 ## Not verified until the real release
 
