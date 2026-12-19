@@ -1,11 +1,19 @@
 name: Release
 
-# Run by hand (Actions > Release > Run workflow) until the MVP ships; it no
-# longer runs on every push to main, so no release PR sits open to be merged
-# by mistake. Each run opens or updates a "chore: release X.Y.Z" PR built from
-# the Conventional Commits on main. Merging that PR and running this workflow
-# again tags vX.Y.Z and creates the GitHub Release; the jobs below then build
-# and attach the installers.
+# Run by hand (Actions > Release > Run workflow). It stays manual until the
+# first release, v0.1.0, is out.
+#
+# Each run opens or updates a "chore: release X.Y.Z" PR built from the
+# Conventional Commits on main. Merging that PR and running this workflow
+# again creates a DRAFT GitHub Release (a draft has no tag yet), builds the
+# installer, the portable ZIP and SHA256SUMS.txt from the release commit, and
+# attaches them to the draft. A person checks them and publishes the draft,
+# and publishing creates the vX.Y.Z tag.
+#
+# An unpublished draft blocks the next run: a draft has no tag, so
+# release-please could not see it as the last release and would build the
+# next release PR from the wrong base. Publish or delete the draft first
+# (see docs/MAINTAINING.md for what to do when a run fails).
 #
 # Needs a GitHub App (see docs/MAINTAINING.md): PRs and tags made with the
 # default GITHUB_TOKEN do not trigger other workflows, so required checks
@@ -29,6 +37,7 @@ jobs:
       release_created: ${{ steps.rp.outputs.release_created }}
       tag_name: ${{ steps.rp.outputs.tag_name }}
       version: ${{ steps.rp.outputs.version }}
+      sha: ${{ steps.rp.outputs.sha }}
     steps:
       - name: Get GitHub App token
         id: app-token
@@ -36,6 +45,18 @@ jobs:
         with:
           app-id: ${{ vars.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      # A draft release has no tag, so release-please cannot see it. Stop
+      # before it builds anything on a wrong base.
+      - name: No unpublished draft release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          drafts=$(gh release list --repo "$GITHUB_REPOSITORY" --json isDraft --jq '[.[] | select(.isDraft)] | length')
+          if [ "$drafts" != "0" ]; then
+            echo "::error::An unpublished draft release exists. Publish it or delete it before running Release again (see docs/MAINTAINING.md)."
+            exit 1
+          fi
 
       - name: release-please
         id: rp
@@ -69,10 +90,12 @@ jobs:
           git push
 
   build-windows:
-    name: Build Windows installers
+    name: Build and attach the release files
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: windows-latest
+    # A silent installer build that ever waits on a dialog would hang for hours.
+    timeout-minutes: 45
     permissions:
       contents: write
       id-token: write
@@ -82,9 +105,10 @@ jobs:
       VERSION: ${{ needs.release-please.outputs.version }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      # The draft has no tag yet, so check out the release commit itself.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ needs.release-please.outputs.sha }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v6
@@ -94,48 +118,28 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
-      - name: Build and upload app installers
-        uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: app
-          tauriScript: pnpm tauri
-          tagName: ${{ needs.release-please.outputs.tag_name }}
-
-      - name: Build daemon and CLI
-        run: cargo build --release --locked -p sluice-daemon -p sluice-cli
-
-      - name: Package daemon and CLI
+      - name: The app version matches the release
         shell: pwsh
         run: |
-          $zip = "sluice_${env:VERSION}_x64-cli.zip"
-          Compress-Archive -Path target/release/sluiced.exe, target/release/sluice.exe, LICENSE, README.md -DestinationPath $zip
-          gh release upload $env:TAG $zip --clobber
+          $config = Get-Content -Raw app/src-tauri/tauri.conf.json | ConvertFrom-Json
+          if ($config.version -ne $env:VERSION) {
+            throw "tauri.conf.json is at $($config.version) but the release is $env:VERSION."
+          }
+
+      - name: Build the installer, the portable ZIP and the checksums
+        shell: pwsh
+        run: ./scripts/package-release.ps1
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
-            target/release/bundle/nsis/*.exe
-            target/release/bundle/msi/*.msi
-            sluice_*_x64-cli.zip
+            target/release/dist/*.exe
+            target/release/dist/*.zip
 
-  checksums:
-    name: SHA256SUMS
-    needs: [release-please, build-windows]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ needs.release-please.outputs.tag_name }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - name: Hash every release asset
+      - name: Attach the files to the draft release
+        shell: pwsh
         run: |
-          mkdir assets && cd assets
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --skip-existing
-          rm -f SHA256SUMS.txt
-          sha256sum * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          $files = Get-ChildItem target/release/dist -File | ForEach-Object { $_.FullName }
+          gh release upload $env:TAG @files --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Uploading to the draft release failed." }
