@@ -1,0 +1,84 @@
+# NSIS installer design
+
+Date: 2026-12-19. Status: approach approved by the user (NSIS only for this PR, MSI later). Phase 6, PR 4. It implements section 9 of the v1 design (`2026-12-16-sluice-v1-design.md`) and builds on the service commands from PR 1 (`2026-12-18-service-plumbing-design.md`) and PR 2 (`2026-12-19-first-run-setup-design.md`).
+
+## Intent
+
+People install Sluice like any Windows app: a setup wizard, one UAC prompt, an entry in the Start menu that Windows search finds, an entry in Installed apps, and an uninstaller that leaves nothing running. Nobody should have to run `sluiced` commands or hunt for a folder of exe files.
+
+## Goals
+
+- One file, `Sluice_<version>_x64-setup.exe`, that installs the GUI, the background service and the `sluice` CLI per machine, and starts the service.
+- A welcome page that says in plain words why administrator rights are needed.
+- Upgrade in place: installing a newer version over an older one keeps the service and the history and ends with the service running.
+- Uninstall removes the service and the files. It keeps the history unless the user ticks a box.
+- Everything the installer does to the service goes through the existing `sluiced` commands, so there is one implementation of "install the service".
+- A silent mode (`/S`) that CI uses to test install, upgrade and uninstall for real.
+
+## Non-goals
+
+- An MSI, which comes later if wanted.
+- The portable ZIP, code signing, checksums and the release workflow. They belong to PR 5. Until then the installer is unsigned and Windows SmartScreen will warn.
+- The WinDivert driver component, a language picker, per-user installs, Windows on ARM, and adding `sluice` to the PATH.
+- "Start with Windows" in the installer. The Settings screen has the sign-in switch, off by default. The service itself already starts at boot.
+- Updating the app from inside the app.
+
+## Anti-goals
+
+- An installer that leaves the service pointing at a folder a normal user can write to. The service runs as LocalSystem, so whoever can replace its exe owns the machine.
+- An upgrade that fails halfway because the running service locks `sluiced.exe`.
+- An uninstall that silently deletes the user's history.
+
+## Behaviour
+
+**Install.**
+1. Windows asks for administrator rights when the setup file starts (the one UAC prompt). The design in section 9 said "when the user clicks Install", but an NSIS per-machine installer elevates at launch, so the prompt comes first and the welcome page follows. Section 9 is updated to say so.
+2. Welcome page text: "Sluice needs administrator rights once. It installs a small background service that can see which app is using the network. The Sluice window itself never runs as administrator." No semicolons.
+3. The install folder defaults to `C:\Program Files\Sluice`. If the user picks a folder outside Program Files, setup stops before copying anything with a message that explains it must be in Program Files so that only administrators can change what the service runs. This is a security rule, not a preference.
+4. Files go to the install folder: `sluice-app.exe`, `sluiced.exe`, `sluice.exe` and `THIRD-PARTY-NOTICES.md`.
+5. A Start menu shortcut named Sluice and an Installed apps entry with an uninstaller are created. These are what make Sluice findable in Windows search. Tauri's installer already does both.
+6. After the files are copied, setup runs `sluiced.exe setup`. The exe is already in Program Files, so setup registers the service in place (automatic start, restart on failure) and starts it. If that fails, setup shows the exit code and the command to try by hand, and exits with a non-zero code so a silent install notices.
+
+**Upgrade** (an older Sluice is installed).
+- Before any file is replaced, setup stops the service with `sluiced.exe stop` from the installed folder, then replaces the files, then runs `sluiced.exe setup` again, which re-registers and starts the service. History is untouched.
+- If the Sluice window is open, Tauri's installer asks the user to close it.
+
+**Uninstall** (from Installed apps, or the uninstaller).
+- Stops and removes the service with `sluiced.exe stop` and `sluiced.exe uninstall`, then removes the files and shortcuts.
+- Tauri's uninstaller already has a "delete the application data" tick box, unticked by default. It is relabelled "Also delete my history" and, when ticked, runs `sluiced.exe uninstall --purge-data`.
+- A silent uninstall (`/S`) keeps the history.
+- The uninstall that runs as part of an upgrade (Tauri passes `/UPDATE`) must not remove the service or the history. It only makes sure the service is stopped.
+
+## How
+
+- **Tooling:** the Tauri bundler with `bundle.targets: ["nsis"]`, `bundle.windows.nsis.installMode: "perMachine"`, and `installerHooks` pointing at `app/src-tauri/windows/hooks.nsh`. The hook macros are `NSIS_HOOK_PREINSTALL` (folder check, stop the service), `NSIS_HOOK_POSTINSTALL` (`setup`), `NSIS_HOOK_PREUNINSTALL` (stop, `uninstall`, optional purge) and `NSIS_HOOK_POSTUNINSTALL`.
+- **Shipping the other exes:** `bundle.externalBin` lists `binaries/sluiced` and `binaries/sluice`. Tauri needs each named with the target triple (`sluiced-x86_64-pc-windows-msvc.exe`) and installs it next to the app as `sluiced.exe`, which is where the GUI already looks for it. The `binaries/` folder is git-ignored and filled by the build script.
+- **Build script:** `scripts/build-installer.ps1` builds the release `sluiced` and `sluice`, copies them into `binaries/` with the triple suffix, then runs `pnpm tauri build --bundles nsis`. It prints the path of the setup file. The version comes from the existing release-please files, so nothing new has to be kept in step.
+- **Command lines:** hook commands are fixed strings with the install folder in quotes. No user input reaches a command line.
+- **Welcome text, the relabelled box and the folder check** depend on what the default Tauri NSIS template lets a hook or a language override change. The first task of the plan is a spike that settles this. If a hook cannot do it, the fallback is a copy of the default template as `bundle.windows.nsis.template`, which is more to maintain but does the same thing.
+- **CI:** a new Windows job in `ci.yml` (it is already elevated) builds the installer and runs `scripts/installer-check.ps1` with `/S`: install and check the service is running, the files exist, the Start menu shortcut and the Installed apps entry exist, and `sluice top` answers. Then install the same file again over itself (the upgrade path) and check the service is still running. Then uninstall and check no service, no files, and `history.db` still there. The same script is what a person runs by hand.
+
+## Approaches considered
+
+- **A. Tauri NSIS with hooks (chosen).** Least code. It reuses the `sluiced` commands, Tauri's own shortcuts, uninstaller and Installed apps entry, and has a proven silent mode. The cost is limits on custom pages, which the spike checks.
+- **B. A full custom NSIS template.** Total control of every page. It means maintaining a fork of Tauri's template on every Tauri upgrade, so it is the fallback only.
+- **C. MSI first.** Suits IT deployment, but custom steps need WiX custom actions and the wizard pages are hard to change. Deferred as agreed.
+
+## Tests
+
+- The CI installer check above: install, upgrade, uninstall, each against the real Windows Service Control Manager.
+- A folder outside Program Files is refused. This is checked by running the installer silently with `/D=` set to a temporary folder and expecting a non-zero exit and nothing installed.
+- A silent uninstall keeps `history.db`. A second run through `sluiced uninstall --purge-data` is already covered by the lifecycle tests from PR 1.
+- The build script is checked by CI producing the file at the expected path.
+
+## What cannot be verified in CI
+
+- The look of the wizard, including the welcome text and the relabelled box.
+- The real UAC prompt and the SmartScreen warning on an unsigned file.
+- Windows 10, and a machine that had the portable first-run setup applied before the installer.
+- That the Start menu entry is found by Windows search, which needs a person.
+
+## Left to the builder
+
+- The exact NSIS macros, the registry values and the installer's file name, once the spike shows what the template allows.
+- The wording of the error messages. They name the problem and the command to try, and use no semicolons.
