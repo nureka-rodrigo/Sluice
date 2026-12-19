@@ -4,12 +4,16 @@
 
 export type Theme = "light" | "dark";
 
+/** What the user picked: a fixed theme, or to follow Windows. */
+export type ThemePreference = "system" | "light" | "dark";
+
 export const THEME_KEY = "sluice.theme";
 
 /** The part of `Storage` the theme uses, so tests can pass a stand-in. */
 export interface ThemeStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 /** A saved value is trusted only if it is exactly "light" or "dark". */
@@ -20,6 +24,11 @@ export function parseSaved(v: string | null): Theme | null {
 /** The saved choice wins; with none, follow the system. */
 export function resolveTheme(saved: Theme | null, systemDark: boolean): Theme {
   return saved ?? (systemDark ? "dark" : "light");
+}
+
+/** Nothing saved means the theme follows Windows. */
+export function preferenceOf(saved: Theme | null): ThemePreference {
+  return saved ?? "system";
 }
 
 export function toggleTheme(t: Theme): Theme {
@@ -41,6 +50,15 @@ export function saveTheme(storage: ThemeStorage | undefined, t: Theme): void {
     storage?.setItem(THEME_KEY, t);
   } catch {
     // Nothing to do: the choice just won't survive a restart.
+  }
+}
+
+/** Forgets the saved choice, so the theme follows Windows. Missing or blocked storage is ignored. */
+export function clearSaved(storage: ThemeStorage | undefined): void {
+  try {
+    storage?.removeItem?.(THEME_KEY);
+  } catch {
+    // Nothing to do: the old choice just stays saved.
   }
 }
 

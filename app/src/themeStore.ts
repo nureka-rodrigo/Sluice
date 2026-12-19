@@ -1,11 +1,24 @@
 // The current theme as a Solid signal, and the browser wiring around it.
 // Kept apart from theme.ts so the pure helpers stay testable under Node.
 import { createSignal } from "solid-js";
-import { applyTheme, readSaved, resolveTheme, saveTheme, toggleTheme, type Theme } from "./theme.ts";
+import {
+  applyTheme,
+  clearSaved,
+  preferenceOf,
+  readSaved,
+  resolveTheme,
+  saveTheme,
+  toggleTheme,
+  type Theme,
+  type ThemePreference,
+} from "./theme.ts";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 export const [theme, setTheme] = createSignal<Theme>("dark");
+
+/** What the user picked in Settings (or by pressing the toggle): Follow Windows, Light or Dark. */
+export const [preference, setPreference] = createSignal<ThemePreference>("system");
 
 // True once the user has pressed the toggle, even if storage refused the save.
 let pressed = false;
@@ -30,7 +43,9 @@ function show(t: Theme) {
  */
 export function initTheme(): void {
   const media = window.matchMedia(DARK_QUERY);
-  show(resolveTheme(readSaved(storage()), media.matches));
+  const saved = readSaved(storage());
+  setPreference(preferenceOf(saved));
+  show(resolveTheme(saved, media.matches));
   media.addEventListener("change", () => {
     const saved = readSaved(storage());
     if (!pressed && saved === null) show(resolveTheme(null, media.matches));
@@ -43,4 +58,23 @@ export function flipTheme(): void {
   const next = toggleTheme(theme());
   show(next);
   saveTheme(storage(), next);
+  setPreference(next);
+}
+
+/**
+ * Settings: Follow Windows forgets the saved choice and takes Windows' theme
+ * now, and from then on whenever Windows changes. Light and Dark save the
+ * choice and apply it.
+ */
+export function choosePreference(p: ThemePreference): void {
+  setPreference(p);
+  if (p === "system") {
+    pressed = false;
+    clearSaved(storage());
+    show(resolveTheme(null, window.matchMedia(DARK_QUERY).matches));
+  } else {
+    pressed = true;
+    saveTheme(storage(), p);
+    show(p);
+  }
 }
