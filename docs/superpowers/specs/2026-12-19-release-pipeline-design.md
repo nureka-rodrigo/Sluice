@@ -102,3 +102,12 @@ After the user applies to SignPath Foundation and is approved: add version resou
 ## Not verified until the real release
 
 The release workflow end to end, the draft upload, the attestations and the portable ZIP on a clean machine cannot run before a release exists. The packaging script and the ZIP contents are tested in CI on every PR. The spike removes the one assumption about draft uploads.
+
+## Spike result
+
+Run on 2026-12-19 with a throwaway draft release (named `spike-draft-delete-me`, deleted straight afterwards, deleted without `--cleanup-tag`).
+
+- A draft release creates no tag. `git ls-remote --tags origin` showed nothing for it, and the release page URL carried an `untagged-` placeholder.
+- `gh release upload <tag_name> <file>` works on a draft with no tag. The file showed up as an asset of the draft (listed through `gh api repos/<owner>/<repo>/releases`, where the draft has `"draft": true` and the `tag_name` it will get when published). So the release job uploads by tag name and needs no release id.
+- The guard query is `gh release list --json isDraft,tagName --jq '[.[] | select(.isDraft)] | length'`. It printed `1` while the draft existed and `0` after it was deleted. `gh api repos/<owner>/<repo>/releases --jq '[.[] | select(.draft)] | length'` gave the same answers and is the fallback.
+- After deleting the draft there were no releases and no tags left, so deleting an unpublished draft really is harmless.
