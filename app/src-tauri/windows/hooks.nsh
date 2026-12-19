@@ -40,6 +40,8 @@ Function .onVerifyInstDir
   ${EndIf}
 FunctionEnd
 
+!define MUI_WELCOMEPAGE_TEXT "Sluice needs administrator rights once. It installs a small background service that can see which app is using the network. The Sluice window itself never runs as administrator.$\r$\n$\r$\nClick Next to continue."
+
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Sluice must be installed in Program Files. Its background service runs with full system rights, so only administrators may change the folder it runs from."
 
 !macro NSIS_HOOK_PREINSTALL
@@ -82,6 +84,28 @@ FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; Stop the service so its exe can be deleted. Fails harmlessly if it is not running.
+  nsExec::ExecToLog '"$INSTDIR\sluiced.exe" stop'
+  Pop $0
+  ; $UpdateMode is set only by the Tauri updater, which wants the service left alone.
+  ${If} $UpdateMode <> 1
+    ; The history box is unticked by default. A silent uninstall keeps history
+    ; unless it was given /DELETEAPPDATA.
+    ${If} $DeleteAppDataCheckboxState = 1
+      nsExec::ExecToLog '"$INSTDIR\sluiced.exe" uninstall --purge-data'
+    ${Else}
+      nsExec::ExecToLog '"$INSTDIR\sluiced.exe" uninstall'
+    ${EndIf}
+    Pop $0
+    ${If} $0 != 0
+      ; The files are still removed, so this only says what is left behind.
+      ${If} ${Silent}
+        !insertmacro WriteErrorToConsole "Sluice could not remove its background service (code $0). Run sluiced uninstall from an administrator terminal.$\r$\n"
+      ${Else}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Sluice could not remove its background service (code $0). Run sluiced uninstall from an administrator terminal."
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
