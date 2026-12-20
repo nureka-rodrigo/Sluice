@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appsLine, avatarLetter, axisRate, connectionsCard, formatAxisTime, formatClockSeconds, LIVE_DELAY_S, LIVE_SPAN_S, liveRange, peakLine, topApps, trackClock, withAlpha, yScale } from "./live.ts";
+import { appsLine, avatarLetter, axisRate, connectionsCard, formatAxisTime, formatClockSeconds, LIVE_DELAY_S, LIVE_SPAN_S, liveRange, followRange, carryOver, blend, peakLine, topApps, trackClock, withAlpha, yScale } from "./live.ts";
 import type { AppStat } from "./types";
 
 const app = (name: string): AppStat => ({
@@ -152,4 +152,22 @@ test("liveRange is a fixed span that ends at the clock plus the offset", () => {
   assert.equal(lo2 - lo, 10);
   // Before any sample the edge still trails by the delay.
   assert.equal(liveRange(2000, null)[1], 2000 - LIVE_DELAY_S);
+});
+
+test("followRange keeps its span and ends a lag before the clock", () => {
+  assert.deepEqual(followRange(1000, 300, 5), [695, 995]);
+  const [a, b] = followRange(1010, 300, 5);
+  assert.deepEqual([a, b], [705, 1005]);
+});
+
+test("carryOver starts known times at their old value and new ones at their own", () => {
+  assert.deepEqual(carryOver([1, 2, 3], [10, 20, 30], [2, 3, 4], [25, 35, 45]), [20, 30, 45]);
+  // Other times altogether: nothing to ease from.
+  assert.deepEqual(carryOver([1, 2], [10, 20], [7, 8], [1, 2]), [1, 2]);
+});
+
+test("blend moves each value the given share of the way", () => {
+  assert.deepEqual(blend([0, 10], [10, 20], 0), [0, 10]);
+  assert.deepEqual(blend([0, 10], [10, 20], 0.5), [5, 15]);
+  assert.deepEqual(blend([0, 10], [10, 20], 1), [10, 20]);
 });

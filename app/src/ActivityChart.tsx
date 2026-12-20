@@ -2,7 +2,7 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { formatRate } from "./format";
-import { axisRate, formatAxisTime, formatClockSeconds, liveRange, trackClock, withAlpha, yScale } from "./live";
+import { axisRate, blend, carryOver, followRange, formatAxisTime, formatClockSeconds, liveRange, trackClock, withAlpha, yScale } from "./live";
 import type { Series } from "./store";
 import { rateUnit } from "./rateUnitStore";
 import { theme } from "./themeStore";
@@ -14,10 +14,18 @@ const LINE_WIDTH = 1.2;
 // or dips below the points it joins, so it cannot invent a peak or go under zero.
 const smooth = uPlot.paths.spline?.();
 
+/** How long a changed value takes to ease to its new height, in milliseconds. */
+const TWEEN_MS = 600;
+
 interface Props {
   series: Series;
   /** A fixed time window, `[from, to]` in unix seconds, for history. Without it the chart follows live samples. */
   window?: [number, number];
+  /**
+   * With `window`: keep the window's length but slide it along with the clock, ending `lag` seconds
+   * ago, and ease changed values instead of jumping. For a range that ends now.
+   */
+  follow?: { span: number; lag: number };
   /** The data is from the previous range and a new one is on its way: dim the chart if that takes a moment. */
   stale?: boolean;
 }
@@ -29,6 +37,9 @@ export default function ActivityChart(props: Props) {
   let plot: uPlot | undefined;
   // The samples' clock against the local one, so the live chart's edge can move between samples.
   let clockOffset: number | null = null;
+  // What is drawn now, and the move towards new values in progress (for `follow`).
+  let current: uPlot.AlignedData | undefined;
+  let anim: { from: uPlot.AlignedData; to: uPlot.AlignedData; start: number } | null = null;
 
   // The series are in bits per second. In bytes mode the chart draws them divided by 8, so the axis is in B/s.
   const data = (): uPlot.AlignedData => {
@@ -63,7 +74,11 @@ export default function ActivityChart(props: Props) {
         scales: {
           x: {
             // History is a fixed window. Live is a fixed span that ends at "now" and is moved every frame.
-            range: () => props.window ?? liveRange(Date.now() / 1000, clockOffset),
+            range: () => {
+              const f = props.follow;
+              if (props.window && f) return followRange(Date.now() / 1000, f.span, f.lag);
+              return props.window ?? liveRange(Date.now() / 1000, clockOffset);
+            },
           },
           y: {
             range: (_u, _min, max) => {
@@ -109,9 +124,10 @@ export default function ActivityChart(props: Props) {
           { label: "Upload", stroke: up, width: LINE_WIDTH, paths: smooth, points: { show: false } },
         ],
       },
-      data(),
+      (current = data()),
       mount,
     );
+    anim = null;
   }
 
   // Colours come from the theme, so rebuild when it changes (not on the media query).
@@ -121,7 +137,17 @@ export default function ActivityChart(props: Props) {
     void props.window;
     const t = props.series.t;
     if (t.length > 0) clockOffset = trackClock(clockOffset, t[t.length - 1], Date.now() / 1000);
-    plot?.setData(data());
+    const next = data();
+    if (plot && props.follow && props.window && current) {
+      // Ease the values that changed (the bucket still filling) instead of jumping to them.
+      const [t, d, u] = next as [number[], number[], number[]];
+      const [pt, pd, pu] = current as [number[], number[], number[]];
+      anim = { from: [t, carryOver(pt, pd, t, d), carryOver(pt, pu, t, u)], to: next, start: performance.now() };
+    } else {
+      anim = null;
+      current = next;
+      plot?.setData(next);
+    }
   });
 
   // Live: slide the x range along with the clock on every frame, so the curve scrolls
@@ -129,7 +155,24 @@ export default function ActivityChart(props: Props) {
   let frame = 0;
   const scroll = () => {
     frame = requestAnimationFrame(scroll);
-    if (!plot || props.window) return;
+    if (!plot) return;
+    if (props.window && props.follow) {
+      if (anim) {
+        const p = Math.min(1, (performance.now() - anim.start) / TWEEN_MS);
+        const e = 1 - (1 - p) ** 3;
+        const [t, d, u] = anim.to as [number[], number[], number[]];
+        const [, fd, fu] = anim.from as [number[], number[], number[]];
+        current = [t, blend(fd, d, e), blend(fu, u, e)];
+        // setData works the scales out again, which puts the x range at the clock too.
+        plot.setData(current);
+        if (p >= 1) anim = null;
+      } else {
+        const [min, max] = followRange(Date.now() / 1000, props.follow.span, props.follow.lag);
+        plot.setScale("x", { min, max });
+      }
+      return;
+    }
+    if (props.window) return;
     const [min, max] = liveRange(Date.now() / 1000, clockOffset);
     plot.setScale("x", { min, max });
   };
