@@ -129,3 +129,31 @@ export function liveRange(nowS: number, offset: number | null): [number, number]
   const hi = nowS + (offset ?? -LIVE_DELAY_S);
   return [hi - LIVE_SPAN_S, hi];
 }
+
+/**
+ * The x range of a chart that follows the clock over fixed-length history:
+ * `span` seconds ending `lag` seconds before `nowS`. With `lag` set to the
+ * bucket length, the newest bucket's point (drawn at its start) lies just past
+ * the right edge, so the line always reaches the edge and a new bucket slides
+ * in from outside instead of popping up.
+ */
+export function followRange(nowS: number, span: number, lag: number): [number, number] {
+  return [nowS - lag - span, nowS - lag];
+}
+
+/**
+ * Where each point of a new series starts when it is animated in from the one
+ * on show: the value it had at the same time, or its own value when it is a new
+ * point. A bucket that is still filling therefore eases to its new height, and
+ * a whole new range (other times) is not morphed.
+ */
+export function carryOver(prevT: number[], prevV: number[], nextT: number[], nextV: number[]): number[] {
+  const before = new Map<number, number>();
+  for (let i = 0; i < prevT.length; i++) before.set(prevT[i], prevV[i]);
+  return nextT.map((t, i) => before.get(t) ?? nextV[i]);
+}
+
+/** `from` moved `p` (0 to 1) of the way to `to`. Both have the same length. */
+export function blend(from: number[], to: number[], p: number): number[] {
+  return to.map((v, i) => from[i] + (v - from[i]) * p);
+}
