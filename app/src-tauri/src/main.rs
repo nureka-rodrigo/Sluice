@@ -8,6 +8,17 @@ mod export;
 mod icons;
 mod service;
 
+/// How long the window may stay hidden if the page never says it is ready, so a
+/// broken page can never leave the app with no window at all.
+const SHOW_FALLBACK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Shows the main window. The window is created hidden (and maximised) so the
+/// user never sees an empty frame, and the page calls this after its first paint.
+#[tauri::command]
+fn show_main_window(window: tauri::WebviewWindow) {
+    let _ = window.show();
+}
+
 fn main() {
     tauri::Builder::default()
         // Managed before `setup` so the state exists before any command runs.
@@ -16,9 +27,17 @@ fn main() {
         .manage(daemon::ConnectionsTask::default())
         .setup(|app| {
             daemon::spawn(app.handle().clone());
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(SHOW_FALLBACK);
+                if let Some(w) = tauri::Manager::get_webview_window(&handle, "main") {
+                    let _ = w.show();
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            show_main_window,
             daemon::daemon_status,
             daemon::connections_start,
             daemon::connections_stop,
