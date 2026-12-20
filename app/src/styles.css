@@ -1634,23 +1634,32 @@ col.col-num {
   inset: 0 8px;
   box-shadow: 0 0 0 2px var(--md-sys-color-surface-container-highest), 0 0 0 4px var(--md-sys-color-primary);
 }
+/* Three columns, the outer two equal, so what is in the middle (the button) is centred on the strip. */
 .scrubber__foot {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  min-height: 24px;
+  /* As tall as the button, so the card does not grow when the button replaces the hint. */
+  min-height: 28px;
   color: var(--md-sys-color-on-surface-variant);
   font-family: var(--md-ref-typeface-mono);
   font-size: var(--md-sys-typescale-label-medium-size);
 }
-.scrubber__foot .text-btn { height: 28px; }
+.scrubber__foot .text-btn { height: 28px; grid-column: 2; }
+.scrubber__hint { grid-column: 2; }
+.scrubber__foot > :last-child { justify-self: end; }
 .scrubber__hint,
 .scrubber__picked {
   font-family: var(--md-ref-typeface-plain);
   text-align: center;
 }
-.scrubber__picked { color: var(--md-sys-color-on-surface); }
+/* Above the strip, centred, in a line of its own that is kept even when empty. */
+.scrubber__picked {
+  min-height: 20px;
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-sys-typescale-label-medium-size);
+}
 
 /* A scope bar is a button too: it filters by internet or local network. */
 .scope { cursor: pointer; }

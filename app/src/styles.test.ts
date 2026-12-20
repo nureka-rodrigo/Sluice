@@ -549,3 +549,10 @@ test("the activity chart draws smooth curves, not straight segments", () => {
   assert.ok(chart.includes("uPlot.paths.spline"), "uses uPlot's monotone spline");
   assert.equal((chart.match(/paths: smooth/g) ?? []).length, 2, "both the download and the upload line");
 });
+
+test("the activity chart keeps its axis and its lines from jumping", () => {
+  const chart = readFileSync(new URL("./ActivityChart.tsx", import.meta.url), "utf8");
+  assert.equal((chart.match(/pxAlign: 0/g) ?? []).length, 2, "the lines are not snapped to whole pixels, so they scroll smoothly");
+  assert.ok(chart.includes("holdScale") && chart.includes("easeTop"), "the y scale is held and eased");
+  assert.ok(chart.includes("axisWidth = Math.max(axisWidth"), "the y axis only ever grows wider");
+});

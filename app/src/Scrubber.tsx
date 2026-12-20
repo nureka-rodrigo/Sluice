@@ -145,6 +145,12 @@ export default function Scrubber(props: Props) {
 
   return (
     <div class="scrubber" classList={{ "scrubber--off": props.disabled === true }}>
+      {/* Always there, so the strip does not move down when a range is picked. */}
+      <div class="scrubber__picked">
+        <Show when={props.value !== null}>
+          {label(pair().from)} to {props.value?.to === null ? "now" : label(pair().to)}
+        </Show>
+      </div>
       <div class="scrubber__track" ref={track}>
         <svg class="scrubber__area" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
           <path d={path()} />
@@ -181,9 +187,6 @@ export default function Scrubber(props: Props) {
           when={props.value !== null}
           fallback={<span class="scrubber__hint">Drag the handles to look at part of this range. Drag the middle to move it.</span>}
         >
-          <span class="scrubber__picked">
-            {label(pair().from)} to {props.value?.to === null ? "now" : label(pair().to)}
-          </span>
           <button type="button" class="text-btn" onClick={() => props.onChange(null)}>
             Show whole range
           </button>

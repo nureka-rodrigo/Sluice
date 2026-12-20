@@ -2,7 +2,23 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { formatRate } from "./format";
-import { axisRate, blend, carryOver, followRange, formatAxisTime, formatClockSeconds, liveRange, trackClock, withAlpha, yScale } from "./live";
+import {
+  approach,
+  axisRate,
+  carryOver,
+  easeTop,
+  followRange,
+  formatAxisTime,
+  formatClockSeconds,
+  holdScale,
+  liveRange,
+  peakSince,
+  settled,
+  trackClock,
+  withAlpha,
+  yScale,
+  type AxisHold,
+} from "./live";
 import type { Series } from "./store";
 import { rateUnit } from "./rateUnitStore";
 import { theme } from "./themeStore";
@@ -14,8 +30,9 @@ const LINE_WIDTH = 1.2;
 // or dips below the points it joins, so it cannot invent a peak or go under zero.
 const smooth = uPlot.paths.spline?.();
 
-/** How long a changed value takes to ease to its new height, in milliseconds. */
-const TWEEN_MS = 600;
+// The widest label an axis is likely to need, so the gutter is sized once and the plot does not shift sideways
+// when the labels change (the font is monospaced).
+const WIDEST_LABEL = "88.88 Mbps";
 
 interface Props {
   series: Series;
@@ -23,7 +40,7 @@ interface Props {
   window?: [number, number];
   /**
    * With `window`: keep the window's length but slide it along with the clock, ending `lag` seconds
-   * ago, and ease changed values instead of jumping. For a range that ends now.
+   * ago. For a range that ends now.
    */
   follow?: { span: number; lag: number };
   /** The data is from the previous range and a new one is on its way: dim the chart if that takes a moment. */
@@ -37,9 +54,22 @@ export default function ActivityChart(props: Props) {
   let plot: uPlot | undefined;
   // The samples' clock against the local one, so the live chart's edge can move between samples.
   let clockOffset: number | null = null;
-  // What is drawn now, and the move towards new values in progress (for `follow`).
+  // What is drawn now, and the values it is easing towards (live and `follow`: values ease, they do not jump).
   let current: uPlot.AlignedData | undefined;
-  let anim: { from: uPlot.AlignedData; to: uPlot.AlignedData; start: number } | null = null;
+  let target: uPlot.AlignedData | null = null;
+  // The y axis: the scale held between frames, and the top it is easing to (live and `follow`).
+  let hold: AxisHold | null = null;
+  let shownTop: number | null = null;
+  let shownAt = 0;
+  // The widest the y axis has needed to be since it was built. It only grows.
+  let axisWidth = 0;
+  // A static window is drawn once and has no frames to ease over.
+  const eased = () => !props.window || !!props.follow;
+  const xRange = (): [number, number] => {
+    const f = props.follow;
+    if (props.window && f) return followRange(Date.now() / 1000, f.span, f.lag);
+    return props.window ?? liveRange(Date.now() / 1000, clockOffset);
+  };
 
   // The series are in bits per second. In bytes mode the chart draws them divided by 8, so the axis is in B/s.
   const data = (): uPlot.AlignedData => {
@@ -60,6 +90,9 @@ export default function ActivityChart(props: Props) {
     // The y scale for the current peak; set when uPlot asks for the range, read for the splits.
     const unit = rateUnit();
     let scale = yScale(0, unit);
+    hold = null;
+    shownTop = null;
+    axisWidth = 0;
 
     const axis = { stroke: text, font, grid: { stroke: grid, width: 1 }, ticks: { show: false } };
     plot = new uPlot(
@@ -74,16 +107,22 @@ export default function ActivityChart(props: Props) {
         scales: {
           x: {
             // History is a fixed window. Live is a fixed span that ends at "now" and is moved every frame.
-            range: () => {
-              const f = props.follow;
-              if (props.window && f) return followRange(Date.now() / 1000, f.span, f.lag);
-              return props.window ?? liveRange(Date.now() / 1000, clockOffset);
-            },
+            range: xRange,
           },
           y: {
             range: (_u, _min, max) => {
-              scale = yScale(max ?? 0, unit);
-              return [0, scale.top];
+              if (!eased() || !current) {
+                scale = yScale(max ?? 0, unit);
+                return [0, scale.top];
+              }
+              // Fit what is in view and what is about to scroll in, so the axis has settled by the time a peak arrives.
+              const peak = peakSince(current[0] as number[], [current[1] as number[], current[2] as number[]], xRange()[0]);
+              const now = performance.now();
+              hold = holdScale(hold, peak, unit, now);
+              scale = hold.scale;
+              shownTop = easeTop(shownTop, scale.top, now - shownAt);
+              shownAt = now;
+              return [0, shownTop];
             },
           },
         },
@@ -102,11 +141,12 @@ export default function ActivityChart(props: Props) {
           {
             ...axis,
             gap: 8,
-            // 4 to 6 gridlines from 0 to the top, whatever the size of the chart.
-            splits: () => Array.from({ length: Math.round(scale.top / scale.step) + 1 }, (_, i) => i * scale.step),
+            // 4 to 6 gridlines from 0 to the top, whatever the size of the chart. While the top eases to a new
+            // scale, the lines of that scale slide along with it.
+            splits: (_u, _axis, _min, max) => Array.from({ length: Math.floor(max / scale.step + 1e-6) + 1 }, (_, i) => i * scale.step),
             values: (_u, splits) => splits.map((v) => axisRate(v, scale.top, unit)),
             size: (self, values) => {
-              const widest = (values ?? []).reduce((a, v) => (v.length > a.length ? v : a), "");
+              const widest = (values ?? []).reduce((a, v) => (v.length > a.length ? v : a), WIDEST_LABEL);
               // uPlot keeps its own (pixel-ratio scaled) font on this context:
               // measure with the CSS-px font, then put the old font back. The
               // width is already in CSS px.
@@ -114,66 +154,81 @@ export default function ActivityChart(props: Props) {
               self.ctx.font = font;
               const w = self.ctx.measureText(widest).width;
               self.ctx.font = prev;
-              return Math.ceil(w + 8 + 4);
+              axisWidth = Math.max(axisWidth, Math.ceil(w + 8 + 4));
+              return axisWidth;
             },
           },
         ],
         series: [
           {},
-          { label: "Download", stroke: down, width: LINE_WIDTH, fill: withAlpha(down, 0.2), paths: smooth, points: { show: false } },
-          { label: "Upload", stroke: up, width: LINE_WIDTH, paths: smooth, points: { show: false } },
+          { label: "Download", stroke: down, width: LINE_WIDTH, fill: withAlpha(down, 0.2), paths: smooth, pxAlign: 0, points: { show: false } },
+          { label: "Upload", stroke: up, width: LINE_WIDTH, paths: smooth, pxAlign: 0, points: { show: false } },
         ],
       },
       (current = data()),
       mount,
     );
-    anim = null;
+    target = null;
   }
 
   // Colours come from the theme, so rebuild when it changes (not on the media query).
   createEffect(on([theme, rateUnit], build));
+  // Another kind of chart or range has a scale of its own: do not hold on to the old one.
+  createEffect(
+    on(
+      () => (props.window ? (props.follow ? `follow ${props.follow.span}` : "static") : "live"),
+      () => {
+        hold = null;
+        shownTop = null;
+      },
+      { defer: true },
+    ),
+  );
   createEffect(() => {
     // A new window needs the scales worked out again, which setData does.
     void props.window;
     const t = props.series.t;
     if (t.length > 0) clockOffset = trackClock(clockOffset, t[t.length - 1], Date.now() / 1000);
     const next = data();
-    if (plot && props.follow && props.window && current) {
-      // Ease the values that changed (the bucket still filling) instead of jumping to them.
+    if (plot && current && eased()) {
+      // Ease towards the new values instead of jumping: a bucket still filling rises to its height, and a new
+      // point grows from the last one. The line is then never reshaped in one step, even out of view.
       const [t, d, u] = next as [number[], number[], number[]];
       const [pt, pd, pu] = current as [number[], number[], number[]];
-      anim = { from: [t, carryOver(pt, pd, t, d), carryOver(pt, pu, t, u)], to: next, start: performance.now() };
+      current = [t, carryOver(pt, pd, t, d), carryOver(pt, pu, t, u)];
+      target = next;
     } else {
-      anim = null;
+      target = null;
       current = next;
       plot?.setData(next);
     }
   });
 
-  // Live: slide the x range along with the clock on every frame, so the curve scrolls
-  // left continuously and old points leave at the left edge, rather than stepping once a second.
+  // Every frame: ease the values towards their targets, and slide the x range along with the clock, so the
+  // curve scrolls left continuously and old points leave at the left edge, rather than stepping once a second.
   let frame = 0;
-  const scroll = () => {
+  let lastFrame = 0;
+  const scroll = (now: number) => {
     frame = requestAnimationFrame(scroll);
-    if (!plot) return;
-    if (props.window && props.follow) {
-      if (anim) {
-        const p = Math.min(1, (performance.now() - anim.start) / TWEEN_MS);
-        const e = 1 - (1 - p) ** 3;
-        const [t, d, u] = anim.to as [number[], number[], number[]];
-        const [, fd, fu] = anim.from as [number[], number[], number[]];
-        current = [t, blend(fd, d, e), blend(fu, u, e)];
-        // setData works the scales out again, which puts the x range at the clock too.
-        plot.setData(current);
-        if (p >= 1) anim = null;
+    const dt = lastFrame ? now - lastFrame : 0;
+    lastFrame = now;
+    if (!plot || !eased()) return;
+    if (target && current) {
+      const [t, d, u] = target as [number[], number[], number[]];
+      const [, sd, su] = current as [number[], number[], number[]];
+      const nd = approach(sd, d, dt);
+      const nu = approach(su, u, dt);
+      if (settled(nd, d) && settled(nu, u)) {
+        current = target;
+        target = null;
       } else {
-        const [min, max] = followRange(Date.now() / 1000, props.follow.span, props.follow.lag);
-        plot.setScale("x", { min, max });
+        current = [t, nd, nu];
       }
+      // setData works the scales out again, which puts the x range at the clock too.
+      plot.setData(current);
       return;
     }
-    if (props.window) return;
-    const [min, max] = liveRange(Date.now() / 1000, clockOffset);
+    const [min, max] = xRange();
     plot.setScale("x", { min, max });
   };
 

@@ -143,17 +143,83 @@ export function followRange(nowS: number, span: number, lag: number): [number, n
 
 /**
  * Where each point of a new series starts when it is animated in from the one
- * on show: the value it had at the same time, or its own value when it is a new
- * point. A bucket that is still filling therefore eases to its new height, and
- * a whole new range (other times) is not morphed.
+ * on show. A point that was on show keeps the value it had, so a bucket that is
+ * still filling eases to its new height. A point newer than everything on show
+ * starts at the newest value on show and grows to its own, so the curve it
+ * bends does not change shape in one step. Anything else (a whole new range,
+ * older history put in front) is not morphed and starts at its own value.
  */
 export function carryOver(prevT: number[], prevV: number[], nextT: number[], nextV: number[]): number[] {
   const before = new Map<number, number>();
   for (let i = 0; i < prevT.length; i++) before.set(prevT[i], prevV[i]);
-  return nextT.map((t, i) => before.get(t) ?? nextV[i]);
+  const last = prevT.length - 1;
+  const continues = last >= 0 && nextT.some((t) => before.has(t));
+  return nextT.map((t, i) => before.get(t) ?? (continues && t > prevT[last] ? prevV[last] : nextV[i]));
 }
 
-/** `from` moved `p` (0 to 1) of the way to `to`. Both have the same length. */
-export function blend(from: number[], to: number[], p: number): number[] {
-  return to.map((v, i) => from[i] + (v - from[i]) * p);
+/** How quickly the plotted values close on their targets: the share left falls by 1/e every this many ms. */
+export const VALUE_TAU_MS = 250;
+
+/**
+ * `from` moved towards `to` over `dtMs`, as a share that does not depend on the
+ * frame rate. Both have the same length. Unlike an animation with a fixed
+ * duration, a new target in mid-move bends the motion instead of restarting it.
+ */
+export function approach(from: number[], to: number[], dtMs: number, tauMs: number = VALUE_TAU_MS): number[] {
+  const k = 1 - Math.exp(-Math.max(0, dtMs) / tauMs);
+  return to.map((v, i) => from[i] + (v - from[i]) * k);
+}
+
+/** True when every value of `a` is within a fifth of a percent of the series' peak of `b`: nothing left to see. */
+export function settled(a: number[], b: number[]): boolean {
+  let peak = 0;
+  for (const v of b) peak = Math.max(peak, Math.abs(v));
+  const tol = peak * 0.002 + 1e-9;
+  return b.every((v, i) => Math.abs(a[i] - v) <= tol);
+}
+
+/** The highest value of any of `series` at or after time `from`: what the y axis has to fit, plus what is about to scroll in. */
+export function peakSince(t: number[], series: number[][], from: number): number {
+  let peak = 0;
+  for (let i = t.length - 1; i >= 0 && t[i] >= from; i--) {
+    for (const s of series) if (s[i] > peak) peak = s[i];
+  }
+  return peak;
+}
+
+/** What the y axis keeps between frames: the scale on show, and when a lower one was first wanted (if it is). */
+export interface AxisHold {
+  scale: { top: number; step: number };
+  since: number | null;
+}
+
+/** How long a lower scale has to be wanted without a break before the axis steps down to it, in milliseconds. */
+export const SHRINK_AFTER_MS = 4000;
+
+/**
+ * The y scale to show for a peak, steadied so the axis does not twitch. A higher
+ * scale is taken at once, since the data would not fit. A lower one is taken only
+ * when it has been wanted for `SHRINK_AFTER_MS` without a break, so a peak that
+ * comes and goes does not make the axis go up and down. Never below the idle
+ * scale, so a trickle of traffic does not keep rescaling. `prev` is null the
+ * first time.
+ */
+export function holdScale(prev: AxisHold | null, peak: number, unit: RateUnit, nowMs: number): AxisHold {
+  const idle = yScale(0, unit);
+  const fit = yScale(peak, unit);
+  const wanted = fit.top < idle.top ? idle : fit;
+  if (prev === null || wanted.top > prev.scale.top) return { scale: wanted, since: null };
+  if (wanted.top === prev.scale.top) return { scale: prev.scale, since: null };
+  const since = prev.since ?? nowMs;
+  return nowMs - since >= SHRINK_AFTER_MS ? { scale: wanted, since: null } : { scale: prev.scale, since };
+}
+
+/** How quickly the axis top closes on its scale, in milliseconds (see `VALUE_TAU_MS`). */
+export const AXIS_TAU_MS = 160;
+
+/** The axis top `shown` moved towards `target` over `dtMs`; it is `target` outright the first time (null) and once close. */
+export function easeTop(shown: number | null, target: number, dtMs: number): number {
+  if (shown === null) return target;
+  const next = shown + (target - shown) * (1 - Math.exp(-Math.max(0, dtMs) / AXIS_TAU_MS));
+  return Math.abs(target - next) <= target * 0.002 ? target : next;
 }
