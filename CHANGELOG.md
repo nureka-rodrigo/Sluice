@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2](https://github.com/nureka-rodrigo/Sluice/compare/v0.1.1...v0.1.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* no blank window flash at startup ([#37](https://github.com/nureka-rodrigo/Sluice/issues/37)) ([4dfc4c0](https://github.com/nureka-rodrigo/Sluice/commit/4dfc4c06a02c57df928f43dc4eed0b82725a3257))
+* smooth, continuous updates on the Traffic chart ([#38](https://github.com/nureka-rodrigo/Sluice/issues/38)) ([4f32ef0](https://github.com/nureka-rodrigo/Sluice/commit/4f32ef069a2fa25e6f120ca9a7d54ebf74f4ae39))
+
 ## [0.1.1](https://github.com/nureka-rodrigo/Sluice/compare/v0.1.0...v0.1.1) (2026-12-20)
 
 
