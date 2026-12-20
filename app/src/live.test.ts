@@ -1,6 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appsLine, avatarLetter, axisRate, connectionsCard, formatAxisTime, formatClockSeconds, LIVE_DELAY_S, LIVE_SPAN_S, liveRange, followRange, carryOver, blend, peakLine, topApps, trackClock, withAlpha, yScale } from "./live.ts";
+import {
+  appsLine,
+  approach,
+  avatarLetter,
+  axisRate,
+  carryOver,
+  connectionsCard,
+  easeTop,
+  followRange,
+  formatAxisTime,
+  formatClockSeconds,
+  holdScale,
+  LIVE_DELAY_S,
+  LIVE_SPAN_S,
+  liveRange,
+  peakLine,
+  peakSince,
+  settled,
+  SHRINK_AFTER_MS,
+  topApps,
+  trackClock,
+  withAlpha,
+  yScale,
+} from "./live.ts";
 import type { AppStat } from "./types";
 
 const app = (name: string): AppStat => ({
@@ -161,13 +184,80 @@ test("followRange keeps its span and ends a lag before the clock", () => {
 });
 
 test("carryOver starts known times at their old value and new ones at their own", () => {
-  assert.deepEqual(carryOver([1, 2, 3], [10, 20, 30], [2, 3, 4], [25, 35, 45]), [20, 30, 45]);
+  // Older history put in front, and a time that is not new: their own values.
+  assert.deepEqual(carryOver([2, 3], [20, 30], [1, 2, 3], [11, 25, 35]), [11, 20, 30]);
   // Other times altogether: nothing to ease from.
   assert.deepEqual(carryOver([1, 2], [10, 20], [7, 8], [1, 2]), [1, 2]);
+  assert.deepEqual(carryOver([], [], [7, 8], [1, 2]), [1, 2]);
 });
 
-test("blend moves each value the given share of the way", () => {
-  assert.deepEqual(blend([0, 10], [10, 20], 0), [0, 10]);
-  assert.deepEqual(blend([0, 10], [10, 20], 0.5), [5, 15]);
-  assert.deepEqual(blend([0, 10], [10, 20], 1), [10, 20]);
+test("carryOver grows a point newer than all on show from the newest value on show", () => {
+  assert.deepEqual(carryOver([1, 2, 3], [10, 20, 30], [2, 3, 4], [25, 35, 45]), [20, 30, 30]);
+  assert.deepEqual(carryOver([1, 2, 3], [10, 20, 30], [3, 4, 5], [35, 45, 55]), [30, 30, 30]);
+});
+
+test("approach moves a share of the way that does not depend on the frame rate", () => {
+  assert.deepEqual(approach([0, 10], [10, 20], 0), [0, 10]);
+  const once = approach([0], [100], 100)[0];
+  const twice = approach(approach([0], [100], 50), [100], 50)[0];
+  assert.ok(Math.abs(once - twice) < 1e-9, "two half steps equal one whole step");
+  assert.ok(approach([0], [100], 10_000)[0] > 99.99, "a long gap gets there");
+});
+
+test("settled is true once every value is within a fifth of a percent of the peak", () => {
+  assert.equal(settled([99.9, 50], [100, 50]), true);
+  assert.equal(settled([99, 50], [100, 50]), false);
+  assert.equal(settled([], []), true);
+});
+
+test("peakSince is the highest value of any series from a time on", () => {
+  const t = [1, 2, 3, 4];
+  assert.equal(peakSince(t, [[5, 1, 2, 3], [0, 0, 9, 0]], 2), 9);
+  assert.equal(peakSince(t, [[50, 1, 2, 3]], 2), 3);
+  assert.equal(peakSince(t, [[5, 5, 5, 5]], 5), 0);
+});
+
+test("holdScale takes a higher scale at once and the idle scale as a floor", () => {
+  const idle = holdScale(null, 0, "bits", 0);
+  assert.deepEqual(idle.scale, { top: 8000, step: 2000 });
+  assert.deepEqual(holdScale(null, 1000, "bits", 0).scale, idle.scale, "a trickle does not rescale");
+  assert.deepEqual(holdScale(idle, 61_400_000, "bits", 10).scale, yScale(61_400_000));
+});
+
+test("holdScale steps down only after a lower scale has been wanted for a while", () => {
+  const high = holdScale(null, 61_400_000, "bits", 0);
+  const low = 1_000_000;
+  const a = holdScale(high, low, "bits", 100);
+  assert.deepEqual(a.scale, high.scale, "kept for now");
+  assert.equal(a.since, 100);
+  const b = holdScale(a, low, "bits", 100 + SHRINK_AFTER_MS - 1);
+  assert.deepEqual(b.scale, high.scale, "still kept just before the time is up");
+  const c = holdScale(b, low, "bits", 100 + SHRINK_AFTER_MS);
+  assert.deepEqual(c.scale, yScale(low), "taken when the time is up");
+  assert.equal(c.since, null);
+});
+
+test("holdScale forgets a lower scale that was wanted only for a moment", () => {
+  const high = holdScale(null, 61_400_000, "bits", 0);
+  const dip = holdScale(high, 1_000_000, "bits", 1000);
+  const back = holdScale(dip, 61_400_000, "bits", 2000);
+  assert.equal(back.since, null, "the wait starts over");
+  const dipAgain = holdScale(back, 1_000_000, "bits", 2000 + SHRINK_AFTER_MS - 500);
+  assert.deepEqual(dipAgain.scale, high.scale);
+});
+
+test("holdScale in bytes has its own idle scale", () => {
+  assert.deepEqual(holdScale(null, 0, "bytes", 0).scale, { top: 1000, step: 250 });
+});
+
+test("easeTop starts at its target and then closes on it without overshooting", () => {
+  assert.equal(easeTop(null, 100, 16), 100);
+  let top = 50;
+  for (let i = 0; i < 20; i++) {
+    const next = easeTop(top, 100, 16);
+    assert.ok(next > top && next <= 100, "moves up, never past the target");
+    top = next;
+  }
+  assert.equal(easeTop(99.95, 100, 16), 100, "close enough is there");
+  assert.equal(easeTop(100, 50, 0), 100, "no time, no move");
 });
