@@ -146,7 +146,11 @@ export default function Traffic(props: Props) {
     const g = graph();
     if (!g) return null;
     const series = replySeries({ buckets: g.buckets }, g.bucket, Date.now() / 1000);
-    return { series, window: g.window ?? ([series.t[0], series.t[series.t.length - 1] + g.bucket] as [number, number]) };
+    const window = g.window ?? ([series.t[0], series.t[series.t.length - 1] + g.bucket] as [number, number]);
+    // A range that ends now scrolls with the clock, a bucket behind so the newest one slides in. The whole
+    // graph only: a picked part is a fixed stretch, and day buckets move too slowly to show it.
+    const follow = sel() === null && g.bucket < 86400 ? { span: window[1] - window[0], lag: g.bucket } : undefined;
+    return { series, window, follow };
   });
   const sum = createMemo(() => {
     const reply = traffic().data();
@@ -239,7 +243,7 @@ export default function Traffic(props: Props) {
             </div>
           }
         >
-          {(c) => <ActivityChart series={c().series} window={c().window} stale={!fresh()} />}
+          {(c) => <ActivityChart series={c().series} window={c().window} follow={c().follow} stale={!fresh()} />}
         </Show>
         <Show when={overview()}>
           {(o) => (
