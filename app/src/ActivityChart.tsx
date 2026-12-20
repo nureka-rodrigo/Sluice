@@ -2,15 +2,13 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { formatRate } from "./format";
-import { axisRate, formatAxisTime, formatClockSeconds, withAlpha, yScale } from "./live";
+import { axisRate, formatAxisTime, formatClockSeconds, liveRange, trackClock, withAlpha, yScale } from "./live";
 import type { Series } from "./store";
 import { rateUnit } from "./rateUnitStore";
 import { theme } from "./themeStore";
 
 // Thin lines read better against the fill and the grid; uPlot scales this by the display's pixel ratio.
-const LINE_WIDTH = 1.5;
-
-const MIN_SPAN_S = 60;
+const LINE_WIDTH = 1.2;
 
 // Lines are drawn as monotone curves through the points: no sharp corners, and a curve never rises above
 // or dips below the points it joins, so it cannot invent a peak or go under zero.
@@ -29,6 +27,8 @@ export default function ActivityChart(props: Props) {
   let host!: HTMLDivElement;
   let mount!: HTMLDivElement;
   let plot: uPlot | undefined;
+  // The samples' clock against the local one, so the live chart's edge can move between samples.
+  let clockOffset: number | null = null;
 
   // The series are in bits per second. In bytes mode the chart draws them divided by 8, so the axis is in B/s.
   const data = (): uPlot.AlignedData => {
@@ -62,14 +62,8 @@ export default function ActivityChart(props: Props) {
         select: { show: false, left: 0, top: 0, width: 0, height: 0 },
         scales: {
           x: {
-            // Grow leftwards from "now" until a full window of samples exists.
-            range: () => {
-              if (props.window) return props.window;
-              const t = props.series.t;
-              const hi = t.length ? t[t.length - 1] : Date.now() / 1000;
-              const lo = t.length ? t[0] : hi;
-              return [hi - Math.max(MIN_SPAN_S, hi - lo), hi];
-            },
+            // History is a fixed window. Live is a fixed span that ends at "now" and is moved every frame.
+            range: () => props.window ?? liveRange(Date.now() / 1000, clockOffset),
           },
           y: {
             range: (_u, _min, max) => {
@@ -125,10 +119,24 @@ export default function ActivityChart(props: Props) {
   createEffect(() => {
     // A new window needs the scales worked out again, which setData does.
     void props.window;
+    const t = props.series.t;
+    if (t.length > 0) clockOffset = trackClock(clockOffset, t[t.length - 1], Date.now() / 1000);
     plot?.setData(data());
   });
 
+  // Live: slide the x range along with the clock on every frame, so the curve scrolls
+  // left continuously and old points leave at the left edge, rather than stepping once a second.
+  let frame = 0;
+  const scroll = () => {
+    frame = requestAnimationFrame(scroll);
+    if (!plot || props.window) return;
+    const [min, max] = liveRange(Date.now() / 1000, clockOffset);
+    plot.setScale("x", { min, max });
+  };
+
   onMount(() => {
+    frame = requestAnimationFrame(scroll);
+    onCleanup(() => cancelAnimationFrame(frame));
     const ro = new ResizeObserver(() => {
       plot?.setSize({ width: Math.max(host.clientWidth, 1), height: Math.max(host.clientHeight, 1) });
     });

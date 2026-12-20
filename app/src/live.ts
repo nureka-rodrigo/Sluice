@@ -99,3 +99,33 @@ export function formatAxisTime(unixS: number, spanS: number): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+/** How much of the past the live chart shows, in seconds. */
+export const LIVE_SPAN_S = 60;
+
+/**
+ * How far the live chart's right edge trails the newest sample, in seconds.
+ * A sample arrives about once a second, so with a little more than that of
+ * delay the curve always reaches the edge instead of stopping short of it.
+ */
+export const LIVE_DELAY_S = 1.25;
+
+/**
+ * Pairs the samples' clock with the local one so the chart's right edge can
+ * move smoothly between samples. `prev` is the last offset (or null), `sampleS`
+ * the newest sample's time and `nowS` the local time it arrived at, both in
+ * unix seconds. The edge at local time `t` is `t + offset`. An arrival that is a
+ * little early or late only nudges the offset, so the chart does not twitch.
+ * A large gap (first sample, or the service was away) takes the new value as is.
+ */
+export function trackClock(prev: number | null, sampleS: number, nowS: number): number {
+  const measured = sampleS - nowS - LIVE_DELAY_S;
+  if (prev === null || Math.abs(measured - prev) > 2) return measured;
+  return prev + 0.1 * (measured - prev);
+}
+
+/** The live chart's x range at local time `nowS`: a fixed span that ends at the edge. */
+export function liveRange(nowS: number, offset: number | null): [number, number] {
+  const hi = nowS + (offset ?? -LIVE_DELAY_S);
+  return [hi - LIVE_SPAN_S, hi];
+}

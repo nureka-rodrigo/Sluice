@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appsLine, avatarLetter, axisRate, connectionsCard, formatAxisTime, formatClockSeconds, peakLine, topApps, withAlpha, yScale } from "./live.ts";
+import { appsLine, avatarLetter, axisRate, connectionsCard, formatAxisTime, formatClockSeconds, LIVE_DELAY_S, LIVE_SPAN_S, liveRange, peakLine, topApps, trackClock, withAlpha, yScale } from "./live.ts";
 import type { AppStat } from "./types";
 
 const app = (name: string): AppStat => ({
@@ -130,4 +130,26 @@ test("axisRate labels a tick in bytes per second", () => {
   assert.equal(axisRate(1_250_000, 1_250_000, "bytes"), "1.25 MB/s");
   assert.equal(axisRate(2e9, 2.5e9, "bytes"), "2 GB/s");
   assert.equal(axisRate(60_000_000, 80_000_000), "60 Mbps");
+});
+
+test("trackClock takes the first sample as it is and then only nudges", () => {
+  const first = trackClock(null, 1000, 1000.2);
+  assert.ok(Math.abs(first - (1000 - 1000.2 - LIVE_DELAY_S)) < 1e-9);
+  // A sample 100 ms late moves the offset by a tenth of that, not all of it.
+  const next = trackClock(first, 1001, 1001.3);
+  assert.ok(Math.abs(next - first) < 0.02);
+  // An offset that jumps by more than 2 s (the clocks disagree, or the service was away) resets it.
+  assert.equal(trackClock(first, 1100, 1095), 1100 - 1095 - LIVE_DELAY_S);
+});
+
+test("liveRange is a fixed span that ends at the clock plus the offset", () => {
+  const [lo, hi] = liveRange(2000, -1.5);
+  assert.equal(hi, 1998.5);
+  assert.equal(hi - lo, LIVE_SPAN_S);
+  // The span does not grow with time, so the right edge moves and the left edge follows it.
+  const [lo2, hi2] = liveRange(2010, -1.5);
+  assert.equal(hi2 - hi, 10);
+  assert.equal(lo2 - lo, 10);
+  // Before any sample the edge still trails by the delay.
+  assert.equal(liveRange(2000, null)[1], 2000 - LIVE_DELAY_S);
 });
