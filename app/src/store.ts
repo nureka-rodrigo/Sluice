@@ -2,7 +2,7 @@
 // events. No Tauri or Solid imports (and only type-only imports from other
 // modules), so Node's type stripping can run the tests without a bundler.
 import { pushSnapshot } from "./history.ts";
-import type { DaemonStatus, Snapshot } from "./types";
+import type { DaemonStatus, RecentReply, Snapshot } from "./types";
 
 /** Chart samples kept: 10 minutes at one a second. */
 export const SERIES_LEN = 600;
@@ -62,6 +62,32 @@ export function onSnapshot(s: State, snap: Snapshot): State {
     },
     spark: pushSnapshot(s.spark, snap),
   };
+}
+
+/**
+ * Put the service's last few minutes in front of the chart's samples, so the
+ * chart does not start empty each time the app opens. A bucket becomes one
+ * point at its middle, in bits per second. Only whole buckets that ended before
+ * the first live sample (or before `nowS` when there is none yet) are used: the
+ * one still filling is covered by the live samples. Samples already in the
+ * series are kept as they are.
+ */
+export function seedSeries(s: State, reply: Pick<RecentReply, "bucket_secs" | "buckets">, nowS: number): State {
+  const { bucket_secs: len, buckets } = reply;
+  if (!(len > 0)) return s;
+  const limit = s.series.t.length ? s.series.t[0] : nowS;
+  const whole = buckets.filter((b) => b.start + len <= limit);
+  if (whole.length === 0) return s;
+  const t = whole.map((b) => b.start + len / 2);
+  const down = whole.map((b) => (b.down * 8) / len);
+  const up = whole.map((b) => (b.up * 8) / len);
+  const all = {
+    t: [...t, ...s.series.t],
+    down: [...down, ...s.series.down],
+    up: [...up, ...s.series.up],
+  };
+  const cut = Math.max(0, all.t.length - SERIES_LEN);
+  return { ...s, series: { t: all.t.slice(cut), down: all.down.slice(cut), up: all.up.slice(cut) } };
 }
 
 /** Take a new service status. No snapshots arrive while disconnected, so drop the old data. */

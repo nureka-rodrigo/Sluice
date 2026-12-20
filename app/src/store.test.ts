@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY, onSnapshot, onStatus, SERIES_LEN, type State } from "./store.ts";
+import { EMPTY, onSnapshot, onStatus, SERIES_LEN, seedSeries, type State } from "./store.ts";
 import type { AppStat, Snapshot } from "./types.ts";
 
 function app(id: string, up: number, down: number): AppStat {
@@ -67,4 +67,46 @@ test("connecting keeps the data", () => {
   assert.equal(after.series, before.series);
   assert.equal(after.spark, before.spark);
   assert.deepEqual(after.status, { state: "connected" });
+});
+
+test("seedSeries puts whole recent buckets in front of the live samples, in bits per second", () => {
+  const reply = {
+    bucket_secs: 5,
+    buckets: [
+      { start: 100, up: 10, down: 50 },
+      { start: 105, up: 0, down: 0 },
+      // Still filling at nowS = 112: left to the live samples.
+      { start: 110, up: 5, down: 5 },
+    ],
+  };
+  const s = seedSeries(fresh(), reply, 112);
+  assert.deepEqual(s.series.t, [102.5, 107.5]);
+  assert.deepEqual(s.series.down, [80, 0]);
+  assert.deepEqual(s.series.up, [16, 0]);
+});
+
+test("seedSeries stops where the live samples begin and keeps them", () => {
+  const live = onSnapshot(fresh(), snap(108_000, app("a", 1, 1)));
+  const reply = {
+    bucket_secs: 5,
+    buckets: [
+      { start: 100, up: 0, down: 5 },
+      { start: 105, up: 0, down: 5 },
+    ],
+  };
+  const s = seedSeries(live, reply, 109);
+  // The bucket 105 to 110 overlaps the first live sample at 108 and is dropped.
+  assert.deepEqual(s.series.t, [102.5, 108]);
+  assert.equal(s.series.down.length, 2);
+  assert.equal(s.series.down[1], 8);
+});
+
+test("seedSeries ignores an empty or malformed reply and respects SERIES_LEN", () => {
+  const s = fresh();
+  assert.equal(seedSeries(s, { bucket_secs: 5, buckets: [] }, 100), s);
+  assert.equal(seedSeries(s, { bucket_secs: 0, buckets: [{ start: 0, up: 1, down: 1 }] }, 100), s);
+  const many = Array.from({ length: SERIES_LEN + 10 }, (_, i) => ({ start: i * 5, up: 0, down: 1 }));
+  const big = seedSeries(s, { bucket_secs: 5, buckets: many }, 1e9);
+  assert.equal(big.series.t.length, SERIES_LEN);
+  assert.equal(big.series.t[big.series.t.length - 1], (SERIES_LEN + 9) * 5 + 2.5);
 });

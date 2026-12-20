@@ -5,7 +5,8 @@ import { demoSnapshot } from "./demo";
 import { filterApps } from "./filter";
 import { WarningIcon } from "./icons";
 import Shell from "./Shell";
-import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, type State, type View } from "./store";
+import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, seedSeries, type State, type View } from "./store";
+import { fetchRecent } from "./historyApi";
 import { bannerFor, type Action, type Banner } from "./serviceBanner";
 import { clearsResult, elevatedAction, type ServiceAction } from "./settings";
 import type { DaemonStatus, Elevated, ElevatedAction, ServiceState, Snapshot } from "./types";
@@ -135,6 +136,19 @@ export default function App() {
   // A poll can read "starting" just before the pipe connects, and polling then stops.
   createEffect(() => {
     if (connected()) void refreshService();
+  });
+  // The service keeps the last few minutes, so the chart opens with them instead of empty.
+  // Read once per connection. A failed read just leaves the chart to fill from live samples.
+  let seedRun = 0;
+  createEffect(() => {
+    const run = ++seedRun;
+    if (inTauri && !connected()) return;
+    fetchRecent(inTauri).then(
+      (reply) => {
+        if (alive && run === seedRun) setState((st) => seedSeries(st, reply, Date.now() / 1000));
+      },
+      () => {},
+    );
   });
   // The banner only knows Set up and Start: it shows those runs and ignores the rest.
   const banner = createMemo(() => {
