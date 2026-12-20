@@ -135,21 +135,27 @@ export default function Traffic(props: Props) {
   const graph = createMemo(() => {
     const r = recent.data();
     const fineWindow = fine() && r ? recentWindow(r, rangeSecs("5m")) : null;
-    if (fineWindow && r) return { buckets: fineWindow.buckets, bucket: r.bucket_secs, window: fineWindow.window };
+    // `drawn` also has the buckets just before the window, which the chart keeps off screen on the left.
+    if (fineWindow && r) return { buckets: fineWindow.buckets, drawn: r.buckets, bucket: r.bucket_secs, window: fineWindow.window };
     const reply = traffic().data();
     if (!reply || reply.buckets.length === 0) return null;
-    return { buckets: reply.buckets, bucket: traffic().bucket(), window: null };
+    return { buckets: reply.buckets, drawn: reply.buckets, bucket: traffic().bucket(), window: null };
   });
 
   // The reply brings its own bucket: while the next range loads, the old one stays up.
   const chart = createMemo(() => {
     const g = graph();
     if (!g) return null;
-    const series = replySeries({ buckets: g.buckets }, g.bucket, Date.now() / 1000);
+    const series = replySeries({ buckets: g.drawn }, g.bucket, Date.now() / 1000);
     const window = g.window ?? ([series.t[0], series.t[series.t.length - 1] + g.bucket] as [number, number]);
     // A range that ends now scrolls with the clock, a bucket behind so the newest one slides in. The whole
     // graph only: a picked part is a fixed stretch, and day buckets move too slowly to show it.
-    const follow = sel() === null && g.bucket < 86400 ? { span: window[1] - window[0], lag: g.bucket } : undefined;
+    const length = window[1] - window[0];
+    // The left edge must not pass the oldest bucket, or the line stops short of the axis. The fine graph
+    // has older buckets to draw. Otherwise the span gives up two buckets, unless that is too much of it.
+    const span = g.window ? length : length - 2 * g.bucket;
+    const follow =
+      sel() === null && g.bucket < 86400 && span >= 20 * g.bucket ? { span, lag: g.bucket } : undefined;
     return { series, window, follow };
   });
   const sum = createMemo(() => {
