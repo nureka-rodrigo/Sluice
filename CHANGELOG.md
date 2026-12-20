@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.1](https://github.com/nureka-rodrigo/Sluice/compare/v0.1.0...v0.1.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* scrolling live chart with history, thinner lines, maximised window ([#35](https://github.com/nureka-rodrigo/Sluice/issues/35)) ([8c2ad13](https://github.com/nureka-rodrigo/Sluice/commit/8c2ad13af46d1be8e241ecebeec14233e848c40e))
+
+
+### Documentation
+
+* README for the v0.1.0 release ([#34](https://github.com/nureka-rodrigo/Sluice/issues/34)) ([429b3da](https://github.com/nureka-rodrigo/Sluice/commit/429b3da4cc26909b2d101e3309beac3690968d04))
+
 ## 0.1.0 (2026-12-19)
 
 
