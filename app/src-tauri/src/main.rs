@@ -10,6 +10,7 @@ mod limits;
 mod prefs;
 mod service;
 mod tray;
+mod tray_icon;
 mod update;
 mod window;
 
@@ -27,6 +28,7 @@ fn main() {
         .manage(daemon::initial_status())
         .manage(icons::IconCache::default())
         .manage(daemon::ConnectionsTask::default())
+        .manage(tray::TrayState::default())
         .setup(|app| {
             let config = app.path().app_config_dir()?;
             let prefs = prefs::PrefsState::new(config.join("prefs.json"));

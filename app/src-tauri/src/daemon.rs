@@ -84,6 +84,7 @@ fn set_status(app: &AppHandle, status: DaemonStatus) {
         }
         *current = status.clone();
     }
+    crate::tray::on_status(app, &status);
     let _ = app.emit("daemon-status", status);
 }
 
@@ -113,6 +114,7 @@ async fn run_once(app: &AppHandle) -> ClientError {
     loop {
         match within(LIVENESS_TIMEOUT, sub.next()).await {
             Ok(snapshot) => {
+                crate::tray::on_snapshot(app, &snapshot);
                 let _ = app.emit("snapshot", snapshot);
             }
             Err(e) => return e,
