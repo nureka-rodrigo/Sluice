@@ -310,6 +310,17 @@ impl History {
             .reply(u64::try_from(now_ms).unwrap_or(0))
     }
 
+    /// Read the watched system settings and raise alerts for what is new.
+    pub fn watch_settings(&self) {
+        let looks = crate::sysconf::read();
+        let store = self.lock();
+        for look in looks {
+            if let Err(e) = store.note_setting(look.kind, &look.scope, &look.values, unix_secs()) {
+                tracing::warn!(error = %e, "could not note a system setting");
+            }
+        }
+    }
+
     /// The alerts numbered above `after`, or why they cannot be read.
     pub async fn alerts(&self, after: i64) -> Result<AlertsReply, &'static str> {
         let history = self.clone();
@@ -324,6 +335,9 @@ impl History {
                         kind: match a.kind {
                             sluice_store::AlertKind::NewApp => AlertKind::NewApp,
                             sluice_store::AlertKind::UnusualUpload => AlertKind::UnusualUpload,
+                            sluice_store::AlertKind::DnsChanged => AlertKind::DnsChanged,
+                            sluice_store::AlertKind::ProxyChanged => AlertKind::ProxyChanged,
+                            sluice_store::AlertKind::HostsChanged => AlertKind::HostsChanged,
                         },
                         app: a.app,
                         name: a.name,

@@ -306,6 +306,7 @@ export interface Prefs {
   plan: Plan;
   notify_new_app: boolean;
   notify_upload: boolean;
+  notify_system: boolean;
   notify_weekly: boolean;
 }
 
@@ -314,7 +315,8 @@ export interface Alert {
   id: number;
   /** Unix seconds. */
   at: number;
-  kind: "new_app" | "unusual_upload";
+  /** For the last three, `app` is empty and `bytes`, when not 0, counts the new values. */
+  kind: "new_app" | "unusual_upload" | "dns_changed" | "proxy_changed" | "hosts_changed";
   app: string;
   name: string;
   /** Bytes uploaded, for an unusual upload. */

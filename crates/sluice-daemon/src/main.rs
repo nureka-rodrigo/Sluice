@@ -22,6 +22,7 @@ mod selfstats;
 mod server;
 #[cfg(windows)]
 mod service;
+mod sysconf;
 #[cfg(test)]
 mod testutil;
 mod traffic;
@@ -159,6 +160,18 @@ where
         }
     };
     let limits = limits_for(history.as_ref());
+    if let Some(history) = history.clone() {
+        // Changes to DNS, proxy and hosts, a minute apart at most.
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                every.tick().await;
+                let history = history.clone();
+                let _ = tokio::task::spawn_blocking(move || history.watch_settings()).await;
+            }
+        });
+    }
     if let Some(limits) = limits.clone() {
         // Rules removed while the service was stopped come back now.
         tokio::task::spawn_blocking(move || limits.start());

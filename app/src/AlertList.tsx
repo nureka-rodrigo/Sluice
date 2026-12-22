@@ -49,8 +49,8 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
       <For each={props.alerts}>
         {(a) => (
           <li class="alert">
-            <span class={`chip-icon chip-icon--${a.kind === "new_app" ? "primary" : "up"}`} aria-hidden="true">
-              <Show when={a.kind === "new_app"} fallback={<UpIcon size={24} />}>
+            <span class={`chip-icon chip-icon--${a.kind === "unusual_upload" ? "up" : "primary"}`} aria-hidden="true">
+              <Show when={a.kind !== "unusual_upload"} fallback={<UpIcon size={24} />}>
                 <WarningIcon size={24} />
               </Show>
             </span>
@@ -59,7 +59,7 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
                 <span class="alert__title">{alertTitle(a)}</span>
                 <span class="alert__when">{alertWhen(a.at)}</span>
               </span>
-              <span class="alert__what" title={a.app}>{alertText(a, ruleOf(a)?.for_new === true && ruleOf(a)?.active === true)}</span>
+              <span class="alert__what" title={a.app || a.name}>{alertText(a, ruleOf(a)?.for_new === true && ruleOf(a)?.active === true)}</span>
             </div>
             <div class="alert__actions">
               <Show when={a.kind === "unusual_upload"}>
@@ -102,7 +102,7 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
               <button
                 type="button"
                 class="text-btn"
-                aria-label={`Ignore: ${a.name}`}
+                aria-label={`Ignore: ${a.name || alertTitle(a)}`}
                 onClick={(e) => void dismiss(e, () => ignoreAlert(a.id))}
               >
                 Ignore

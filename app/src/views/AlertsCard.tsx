@@ -7,7 +7,7 @@ import { BellIcon } from "../icons";
 import { SettingRow, SettingsCard, Switch } from "../SettingsParts";
 import type { Prefs } from "../types";
 
-type Notify = Pick<Prefs, "notify_new_app" | "notify_upload" | "notify_weekly">;
+type Notify = Pick<Prefs, "notify_new_app" | "notify_upload" | "notify_system" | "notify_weekly">;
 
 const SWITCHES: { key: keyof Notify; id: string; label: string; helper: string }[] = [
   {
@@ -21,6 +21,12 @@ const SWITCHES: { key: keyof Notify; id: string; label: string; helper: string }
     id: "settings-alert-upload",
     label: "Unusual upload",
     helper: "When an app sends far more than it usually does: at least 100 MB in 10 minutes.",
+  },
+  {
+    key: "notify_system",
+    id: "settings-alert-system",
+    label: "Network settings changed",
+    helper: "When a DNS server, proxy or hosts file line appears that this PC has not had before.",
   },
   {
     key: "notify_weekly",
@@ -53,6 +59,7 @@ export default function AlertsCard(props: { inTauri: boolean }) {
     invoke("prefs_set_notify", {
       newApp: next.notify_new_app,
       upload: next.notify_upload,
+      system: next.notify_system,
       weekly: next.notify_weekly,
     }).catch((e) => {
       setError(typeof e === "string" && e ? e : "Could not change the setting.");

@@ -72,6 +72,9 @@ impl Seen {
                     && match a.kind {
                         AlertKind::NewApp => prefs.notify_new_app,
                         AlertKind::UnusualUpload => prefs.notify_upload,
+                        AlertKind::DnsChanged
+                        | AlertKind::ProxyChanged
+                        | AlertKind::HostsChanged => prefs.notify_system,
                     }
             })
             .collect()
@@ -139,13 +142,19 @@ impl Inner {
 
     /// Hold no more of each kind than the service does.
     fn bound(&mut self) {
-        let mut held = [0usize; 2];
+        let mut held = [0usize; 5];
         let mut keep: Vec<bool> = self
             .cache
             .iter()
             .rev()
             .map(|a| {
-                let n = &mut held[usize::from(a.kind == AlertKind::UnusualUpload)];
+                let n = &mut held[match a.kind {
+                    AlertKind::NewApp => 0,
+                    AlertKind::UnusualUpload => 1,
+                    AlertKind::DnsChanged => 2,
+                    AlertKind::ProxyChanged => 3,
+                    AlertKind::HostsChanged => 4,
+                }];
                 *n += 1;
                 *n <= MAX_HELD
             })
@@ -256,6 +265,27 @@ fn words(alert: &Alert, blocked: bool) -> (String, String) {
                 )
             } else {
                 format!("{} used the internet for the first time.", alert.name)
+            },
+        ),
+        AlertKind::DnsChanged => (
+            "DNS server changed".into(),
+            match alert.bytes {
+                0 => format!("A new DNS server was set: {}.", alert.name),
+                n => format!("{n} new DNS servers were set."),
+            },
+        ),
+        AlertKind::ProxyChanged => (
+            "Proxy changed".into(),
+            match alert.bytes {
+                0 => format!("A new proxy was set: {}.", alert.name),
+                n => format!("{n} new proxy settings were made."),
+            },
+        ),
+        AlertKind::HostsChanged => (
+            "Hosts file changed".into(),
+            match alert.bytes {
+                0 => format!("A line was added to the hosts file: {}.", alert.name),
+                n => format!("{n} lines were added to the hosts file."),
             },
         ),
         AlertKind::UnusualUpload => (
