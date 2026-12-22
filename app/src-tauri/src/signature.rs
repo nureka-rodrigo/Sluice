@@ -12,8 +12,11 @@ pub enum Signature {
     Unsigned,
     /// Signed, and not the file that was signed.
     Broken,
-    /// Signed by someone this PC does not trust.
+    /// Signed by someone this PC has been told not to trust.
     Untrusted,
+    /// Signed by someone this PC holds no certificate for. Windows may only
+    /// not have fetched it yet.
+    Unconfirmed,
     /// Could not tell, so nothing is said.
     Unknown,
 }
@@ -25,6 +28,7 @@ impl Signature {
             Self::Unsigned => Some("It is not signed by a publisher."),
             Self::Broken => Some("Its file has changed since it was signed."),
             Self::Untrusted => Some("It is signed by a publisher Windows does not trust."),
+            Self::Unconfirmed => Some("Windows could not confirm who signed it."),
             Self::Signed | Self::Unknown => None,
         }
     }
@@ -38,16 +42,62 @@ const KEPT: usize = 500;
 type Known = HashMap<String, (u64, SystemTime, Signature)>;
 static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
 
+/// `X:\...` on a drive of this PC, reached through no link. Looking at
+/// anything else could ask another computer for it.
+#[cfg(windows)]
+fn on_this_pc(path: &str) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    const DRIVE_REMOTE: u32 = 4;
+
+    let b = path.as_bytes();
+    if !(b.len() > 3 && b[0].is_ascii_alphabetic() && &b[1..3] == br":\") {
+        return false;
+    }
+    let root = [u16::from(b[0]), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: `root` ends in a NUL.
+    if unsafe { GetDriveTypeW(root.as_ptr()) } == DRIVE_REMOTE {
+        return false;
+    }
+    // From the drive down, so that nothing is asked for behind a link.
+    let mut steps: Vec<&Path> = Path::new(path).ancestors().collect();
+    steps.reverse();
+    steps
+        .iter()
+        .all(|step| !std::fs::symlink_metadata(step).is_ok_and(|m| m.is_symlink()))
+}
+
+#[cfg(not(windows))]
+fn on_this_pc(_path: &str) -> bool {
+    false
+}
+
+/// A file kept online, which reading would download.
+#[cfg(windows)]
+fn online_only(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    // Offline, recall on open and recall on data access.
+    meta.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) != 0
+}
+
+#[cfg(not(windows))]
+fn online_only(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
 /// Check the program at `path`. Reads the whole file the first time.
 pub fn check(path: &str) -> Signature {
-    // A file on another computer would be fetched over the network. A packaged
-    // app's files are signed as a package, not one by one.
-    if path.starts_with(r"\\") || path.to_ascii_lowercase().contains(r"\windowsapps\") {
+    // A packaged app or game is signed as a package, not file by file.
+    let lower = path.to_ascii_lowercase();
+    let packaged = lower.contains(r"\windowsapps\") || lower.contains(r"\xboxgames\");
+    if packaged || !on_this_pc(path) {
         return Signature::Unknown;
     }
     let Ok(meta) = std::fs::metadata(path) else {
         return Signature::Unknown;
     };
+    if online_only(&meta) {
+        return Signature::Unknown;
+    }
     let now = (
         meta.len(),
         meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
@@ -63,21 +113,39 @@ pub fn check(path: &str) -> Signature {
         }
     }
     let answer = verify(Path::new(path));
-    let mut known = known();
-    if known.len() >= KEPT {
-        known.clear();
+    // A file that was locked may be readable next time.
+    if answer != Signature::Unknown {
+        let mut known = known();
+        if known.len() >= KEPT {
+            known.clear();
+        }
+        known.insert(path.to_owned(), (now.0, now.1, answer));
     }
-    known.insert(path.to_owned(), (now.0, now.1, answer));
     answer
 }
 
-/// What to say of the program at `app`, if anything.
-#[tauri::command]
-pub async fn app_signature(app: String) -> Option<&'static str> {
-    tauri::async_runtime::spawn_blocking(move || check(&app).note())
+/// One file is read at a time: there can be many, and large ones.
+static GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// What to say of the program at `path`, if anything.
+pub async fn note(path: String) -> Option<&'static str> {
+    let _turn = GATE.acquire().await.ok()?;
+    tauri::async_runtime::spawn_blocking(move || check(&path).note())
         .await
         .ok()
         .flatten()
+}
+
+/// The same, for the list of alerts. Only programs the list has are looked at.
+#[tauri::command]
+pub async fn app_signature(
+    state: tauri::State<'_, crate::alerts::AlertsState>,
+    app: String,
+) -> Result<Option<&'static str>, ()> {
+    if !state.has_new_app(&app) {
+        return Ok(None);
+    }
+    Ok(note(app).await)
 }
 
 #[cfg(not(windows))]
@@ -90,7 +158,7 @@ fn verify(path: &Path) -> Signature {
     use std::os::windows::ffi::OsStrExt;
 
     use windows_sys::Win32::Foundation::{
-        CERT_E_CHAINING, CERT_E_UNTRUSTEDROOT, TRUST_E_BAD_DIGEST, TRUST_E_EXPLICIT_DISTRUST,
+        CERT_E_REVOKED, CERT_E_UNTRUSTEDROOT, TRUST_E_BAD_DIGEST, TRUST_E_EXPLICIT_DISTRUST,
         TRUST_E_NOSIGNATURE, TRUST_E_SUBJECT_FORM_UNKNOWN,
     };
     use windows_sys::Win32::Security::WinTrust::{
@@ -135,7 +203,8 @@ fn verify(path: &Path) -> Signature {
     match code {
         0 => Signature::Signed,
         TRUST_E_BAD_DIGEST => Signature::Broken,
-        CERT_E_UNTRUSTEDROOT | CERT_E_CHAINING | TRUST_E_EXPLICIT_DISTRUST => Signature::Untrusted,
+        CERT_E_REVOKED | TRUST_E_EXPLICIT_DISTRUST => Signature::Untrusted,
+        CERT_E_UNTRUSTEDROOT => Signature::Unconfirmed,
         // Most of Windows' own files are signed by way of a catalog.
         TRUST_E_NOSIGNATURE | TRUST_E_SUBJECT_FORM_UNKNOWN => match in_a_catalog(path) {
             Some(true) => Signature::Signed,
@@ -152,6 +221,7 @@ fn verify(path: &Path) -> Signature {
 fn in_a_catalog(path: &Path) -> Option<bool> {
     use std::os::windows::io::AsRawHandle;
 
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
     use windows_sys::Win32::Security::Cryptography::Catalog::{
         CryptCATAdminAcquireContext2, CryptCATAdminCalcHashFromFileHandle2,
         CryptCATAdminEnumCatalogFromHash, CryptCATAdminReleaseCatalogContext,
@@ -188,16 +258,27 @@ fn in_a_catalog(path: &Path) -> Option<bool> {
                 hash.as_mut_ptr(),
                 0,
             ) != 0;
-            let catalog = if hashed {
-                CryptCATAdminEnumCatalogFromHash(admin, hash.as_ptr(), len, 0, std::ptr::null_mut())
+            let listed = if hashed {
+                let catalog = CryptCATAdminEnumCatalogFromHash(
+                    admin,
+                    hash.as_ptr(),
+                    len,
+                    0,
+                    std::ptr::null_mut(),
+                );
+                if catalog != 0 {
+                    CryptCATAdminReleaseCatalogContext(admin, catalog, 0);
+                    Some(true)
+                } else {
+                    // Only "not found" means not listed. The catalog service
+                    // being off is not the same.
+                    (GetLastError() == ERROR_NOT_FOUND).then_some(false)
+                }
             } else {
-                0
+                None
             };
-            if catalog != 0 {
-                CryptCATAdminReleaseCatalogContext(admin, catalog, 0);
-            }
             CryptCATAdminReleaseContext(admin, 0);
-            hashed.then_some(catalog != 0)
+            listed
         };
         if found? {
             return Some(true);
@@ -246,6 +327,13 @@ mod tests {
     fn nothing_is_said_of_what_cannot_be_read() {
         assert_eq!(check(r"c:\no\such\file.exe"), Signature::Unknown);
         assert_eq!(check(r"\\server\share\a.exe"), Signature::Unknown);
+        for path in [
+            "//localhost/c$/Windows/notepad.exe",
+            r"/\localhost\c$\Windows\notepad.exe",
+            r"\??\UNC\localhost\c$\Windows\notepad.exe",
+        ] {
+            assert!(!on_this_pc(path), "{path}");
+        }
         assert_eq!(Signature::Unknown.note(), None);
     }
 }

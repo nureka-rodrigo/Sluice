@@ -1,12 +1,16 @@
 // Alerts as rows with what can be done about each.
 import { invoke } from "@tauri-apps/api/core";
-import { createResource, For, Show } from "solid-js";
+import { createResource, createSignal, For, Show } from "solid-js";
 import { alertText, alertTitle, alertWhen } from "./alerts";
 import { ignoreAlert, muteApp } from "./alertsStore";
 import { UpIcon, WarningIcon } from "./icons";
 import { limitable, limitOf } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
 import type { Alert } from "./types";
+
+// Counts the times the window came to the front.
+const [looks, setLooks] = createSignal(0);
+if (typeof window !== "undefined") window.addEventListener("focus", () => setLooks((n) => n + 1));
 
 export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => void }) {
   // An update moves a program, and its limit with it, so a limit is matched
@@ -50,8 +54,9 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
         {(a) => {
           // Only a new program's file is worth a look: the rest are known.
           const [signature] = createResource(
-            () => (a.kind === "new_app" ? a.app : false),
-            (app) => invoke<string | null>("app_signature", { app }).catch(() => null),
+            // Asked again when the window comes back: a file caught half written may be done.
+            () => (a.kind === "new_app" ? [a.app, looks()] : false),
+            ([app]) => invoke<string | null>("app_signature", { app }).catch(() => null),
           );
           return (
           <li class="alert">
