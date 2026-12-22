@@ -14,9 +14,10 @@ After a lag or a disconnect in a game, a player wants to know whether it was the
 
 - Off by default. The switch says what is pinged and how often.
 - While on, and while the app runs (window or tray), the router and 1.1.1.1 are pinged every 5 seconds.
-- Three internet pings lost in a row are a dropout. It is "your router did not answer either" only when the router was silent throughout and had answered before.
-- A gap of more than 30 seconds between rounds (sleep) ends a dropout.
-- A day of minutes and the last 200 dropouts are kept in `ping.json` in the app's own folder.
+- Three internet pings lost in a row are a dropout, counted only on a network where 1.1.1.1 has answered. Elsewhere the card says that it has not.
+- A dropout blames the router's side when the router was silent for most of it, or there was no way out. With a router that never answers, or none to ping, the side is left unsaid. What is known of a router is forgotten when another is joined.
+- A gap of more than 30 seconds between rounds (sleep) ends a dropout. After a gap or a start, losses count once something has answered or half a minute has passed.
+- Two hours of minutes and the last 200 dropouts are kept in `ping.json` in the app's own folder, written every five minutes and whenever a dropout changes.
 - The card shows the last pings, the share lost in the last hour, a graph of that hour and the day's dropouts.
 
 ## Approaches

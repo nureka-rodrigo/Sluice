@@ -13,18 +13,19 @@ export interface PingMinute {
   sent: number;
   lost: number;
   sum_ms: number;
-  max_ms: number;
 }
 
 export interface Dropout {
   from: number;
   to: number;
-  local: boolean;
+  side: "beyond" | "local" | "unknown";
 }
 
 export interface PingView {
   on: boolean;
   last: PingSample | null;
+  /** Nothing on the internet has answered on this network. */
+  unanswered: boolean;
   minutes: PingMinute[];
   dropouts: Dropout[];
 }
@@ -52,7 +53,22 @@ export function hourSeries(minutes: PingMinute[], now: number): number[] {
   return out;
 }
 
+/** Which of the last 60 minutes lost a ping, oldest first. */
+export function lostMinutes(minutes: PingMinute[], now: number): number[] {
+  const last = Math.floor(now / 60) * 60;
+  return minutes
+    .filter((m) => m.lost > 0)
+    .map((m) => 59 - Math.round((last - m.at) / 60))
+    .filter((i) => i >= 0 && i < 60);
+}
+
 export const hourPath = (minutes: PingMinute[], now: number, w: number, h: number) => areaPath(hourSeries(minutes, now), w, h);
+
+const SIDES = {
+  beyond: "Your router answered, the internet did not.",
+  local: "Your router did not answer either.",
+  unknown: "The internet did not answer.",
+};
 
 /** One dropout: when, how long, and on which side. */
 export function dropoutText(d: Dropout): string {
@@ -60,5 +76,5 @@ export function dropoutText(d: Dropout): string {
   // The last ping lost was still within the dropout.
   const secs = d.to - d.from + 5;
   const long = secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min`;
-  return `${time}, for ${long}. ${d.local ? "Your router did not answer either." : "Your router answered, the internet did not."}`;
+  return `${time}, for ${long}. ${SIDES[d.side]}`;
 }

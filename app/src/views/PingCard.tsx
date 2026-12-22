@@ -2,7 +2,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { PulseIcon } from "../icons";
-import { dropoutText, hourPath, lossText, msText, type PingView } from "../ping";
+import { dropoutText, hourPath, lossText, lostMinutes, msText, type PingView } from "../ping";
 import { SettingRow, SettingsCard, Switch } from "../SettingsParts";
 
 const EVERY_MS = 5_000;
@@ -61,6 +61,9 @@ export default function PingCard(props: { inTauri: boolean }) {
       </SettingRow>
       <Show when={view()?.on}>
         <div class="ping">
+          <Show when={view()?.unanswered}>
+            <p class="ping__none">1.1.1.1 has not answered a ping on this network. Some networks let none through.</p>
+          </Show>
           <dl class="ping__now">
             <div>
               <dt>Router</dt>
@@ -75,12 +78,16 @@ export default function PingCard(props: { inTauri: boolean }) {
               <dd>{lossText(view()?.minutes ?? []) ?? "…"}</dd>
             </div>
           </dl>
-          <svg class="ping__graph" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Ping over the last hour">
+          <svg class="ping__graph" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Ping over the last hour, with the minutes that lost one marked">
             <path d={hourPath(view()?.minutes ?? [], Date.now() / 1000, W, H)} />
+            <For each={lostMinutes(view()?.minutes ?? [], Date.now() / 1000)}>
+              {(i) => <rect class="ping__lost" x={(i * W) / 60} y="0" width={W / 60 - 1} height={H} />}
+            </For>
           </svg>
-          <Show when={(view()?.dropouts.length ?? 0) > 0} fallback={<p class="ping__none">No dropouts in the last day.</p>}>
+          <Show when={(view()?.dropouts.length ?? 0) > 0} fallback={<p class="ping__none">No dropouts noted.</p>}>
             <ul class="ping__drops">
-              <For each={view()!.dropouts.slice(0, SHOWN)}>{(d) => <li>{dropoutText(d)}</li>}</For>
+              {/* By their words, so a poll does not rebuild rows that are the same. */}
+              <For each={view()!.dropouts.slice(0, SHOWN).map(dropoutText)}>{(text) => <li>{text}</li>}</For>
             </ul>
             <Show when={view()!.dropouts.length > SHOWN}>
               <p class="ping__none">{view()!.dropouts.length - SHOWN} more in the last day.</p>
