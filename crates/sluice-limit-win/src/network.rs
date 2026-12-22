@@ -1,7 +1,9 @@
 //! Which networks this PC is on, from the Network List Manager, and which
 //! other devices are on them, from the neighbor table.
 
+use std::mem::MaybeUninit;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::ptr::NonNull;
 
 use windows::core::GUID;
 use windows::Win32::NetworkManagement::IpHelper::{
@@ -157,13 +159,18 @@ fn private_adapters() -> windows::core::Result<Vec<(String, GUID)>> {
 
 /// The MAC addresses of this PC's own adapters.
 fn own_addresses() -> Vec<[u8; 6]> {
-    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
-    // SAFETY: the call allocates the table, which is freed below. Its rows
-    // follow each other from `Table`, `NumEntries` of them.
+    let mut table = MaybeUninit::<*mut MIB_IF_TABLE2>::uninit();
+    // SAFETY: the call allocates the table, which is freed below, and has set
+    // the pointer when it succeeds. Its rows follow each other from `Table`,
+    // `NumEntries` of them.
     unsafe {
-        if GetIfTable2(&mut table).is_err() || table.is_null() {
+        if GetIfTable2(table.as_mut_ptr()).is_err() {
             return Vec::new();
         }
+        let Some(table) = NonNull::new(table.assume_init()) else {
+            return Vec::new();
+        };
+        let table = table.as_ptr();
         let rows = std::slice::from_raw_parts(
             (&raw const (*table).Table).cast::<MIB_IF_ROW2>(),
             (*table).NumEntries as usize,
@@ -180,13 +187,15 @@ fn own_addresses() -> Vec<[u8; 6]> {
 
 /// The neighbor table: each device with the adapter it was heard on.
 fn neighbors() -> Option<Vec<(GUID, Device)>> {
-    let mut table: *mut MIB_IPNET_TABLE2 = std::ptr::null_mut();
-    // SAFETY: the call allocates the table, which is freed below. Its rows
-    // follow each other from `Table`, `NumEntries` of them.
+    let mut table = MaybeUninit::<*mut MIB_IPNET_TABLE2>::uninit();
+    // SAFETY: the call allocates the table, which is freed below, and has set
+    // the pointer when it succeeds. Its rows follow each other from `Table`,
+    // `NumEntries` of them.
     unsafe {
-        if GetIpNetTable2(AF_UNSPEC, &mut table).is_err() || table.is_null() {
+        if GetIpNetTable2(AF_UNSPEC, table.as_mut_ptr()).is_err() {
             return None;
         }
+        let table = NonNull::new(table.assume_init())?.as_ptr();
         let rows = std::slice::from_raw_parts(
             (&raw const (*table).Table).cast::<MIB_IPNET_ROW2>(),
             (*table).NumEntries as usize,
