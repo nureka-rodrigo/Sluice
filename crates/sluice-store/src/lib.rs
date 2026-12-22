@@ -21,7 +21,7 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -114,7 +114,32 @@ CREATE TABLE IF NOT EXISTS recent_meta (
     began INTEGER NOT NULL, -- unix seconds: when the ring began to count
     saved INTEGER NOT NULL  -- unix seconds: when this copy was written
 );
+-- Schema v5: per-app limits and their settings. Kept by path, not by app id,
+-- so pruning old history never drops a limit.
+CREATE TABLE IF NOT EXISTS limits (
+    app     TEXT PRIMARY KEY,
+    name    TEXT NOT NULL,
+    blocked INTEGER NOT NULL,
+    up_bps  INTEGER -- bytes per second, NULL for no cap
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 ";
+
+/// The `settings` key for asking for admin approval to change limits.
+const LIMIT_PROMPT: &str = "limit_prompt";
+
+/// A limit as stored. `app` is the executable path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredLimit {
+    pub app: String,
+    pub name: String,
+    pub blocked: bool,
+    /// Upload cap in bytes per second.
+    pub up_bps: Option<u64>,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -219,6 +244,77 @@ impl Store {
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}"))?;
         Ok(Self { conn })
+    }
+
+    /// Every stored limit, ordered by path.
+    pub fn limits(&self) -> Result<Vec<StoredLimit>> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT app, name, blocked, up_bps FROM limits ORDER BY app")?;
+        let rows = statement.query_map([], |r| {
+            Ok(StoredLimit {
+                app: r.get(0)?,
+                name: r.get(1)?,
+                blocked: r.get(2)?,
+                up_bps: r.get::<_, Option<i64>>(3)?.map(|v| v.max(0) as u64),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Add a limit, or replace the one for the same path.
+    pub fn put_limit(&self, limit: &StoredLimit) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO limits (app, name, blocked, up_bps) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                limit.app,
+                limit.name,
+                limit.blocked,
+                limit.up_bps.map(clamp)
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Drop the limit for `app`. Dropping a missing one is not an error.
+    pub fn delete_limit(&self, app: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM limits WHERE app = ?1", params![app])?;
+        Ok(())
+    }
+
+    /// Whether changing limits needs admin approval. On until switched off.
+    pub fn limit_prompt(&self) -> Result<bool> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![LIMIT_PROMPT],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(value.as_deref() != Some("off"))
+    }
+
+    pub fn set_limit_prompt(&self, on: bool) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            params![LIMIT_PROMPT, if on { "on" } else { "off" }],
+        )?;
+        Ok(())
+    }
+
+    /// The display name history holds for `path`, if any.
+    pub fn app_name(&self, path: &str) -> Result<Option<String>> {
+        let name: Option<Option<String>> = self
+            .conn
+            .query_row(
+                "SELECT display_name FROM apps WHERE path = ?1",
+                params![path],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(name.flatten())
     }
 
     /// Id for an app path, creating the row on first sight.
@@ -637,6 +733,70 @@ mod tests {
         assert_eq!(store.day_total(app, t, plus_5_30).unwrap(), (7, 70));
         assert_eq!(store.day_total(app, t, 0).unwrap(), (0, 0));
         assert_eq!(store.day_total(app, t + DAY, plus_5_30).unwrap(), (0, 0));
+    }
+
+    fn a_block(app: &str) -> StoredLimit {
+        StoredLimit {
+            app: app.into(),
+            name: "A".into(),
+            blocked: true,
+            up_bps: None,
+        }
+    }
+
+    #[test]
+    fn limits_round_trip_and_survive_pruning() {
+        let s = Store::open_in_memory().unwrap();
+        let rule = a_block(r"c:\a.exe");
+        s.put_limit(&rule).unwrap();
+        s.put_limit(&rule).unwrap(); // replaces, no duplicate
+        s.prune(4_000_000_000, 0).unwrap();
+        assert_eq!(s.limits().unwrap(), vec![rule.clone()]);
+        s.delete_limit(&rule.app).unwrap();
+        assert!(s.limits().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_cap_is_stored_with_the_rule() {
+        let s = Store::open_in_memory().unwrap();
+        let mut rule = a_block(r"c:\a.exe");
+        rule.blocked = false;
+        rule.up_bps = Some(125_000);
+        s.put_limit(&rule).unwrap();
+        assert_eq!(s.limits().unwrap(), vec![rule]);
+    }
+
+    #[test]
+    fn the_prompt_is_on_until_switched_off() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(s.limit_prompt().unwrap());
+        s.set_limit_prompt(false).unwrap();
+        assert!(!s.limit_prompt().unwrap());
+        s.set_limit_prompt(true).unwrap();
+        assert!(s.limit_prompt().unwrap());
+    }
+
+    #[test]
+    fn an_app_name_is_found_by_path() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.add_usage_batch(T0, 0, &[row(r"c:\a.exe", "Nice Name", 1, 1)])
+            .unwrap();
+        assert_eq!(
+            s.app_name(r"c:\a.exe").unwrap().as_deref(),
+            Some("Nice Name")
+        );
+        assert_eq!(s.app_name(r"c:\none.exe").unwrap(), None);
+    }
+
+    #[test]
+    fn a_version_4_database_gains_the_limit_tables() {
+        let s = Store::open_in_memory().unwrap();
+        s.conn
+            .execute_batch("DROP TABLE limits; DROP TABLE settings; PRAGMA user_version=4")
+            .unwrap();
+        let s = Store::init(s.conn).unwrap();
+        s.put_limit(&a_block(r"c:\a.exe")).unwrap();
+        assert_eq!(s.limits().unwrap().len(), 1);
     }
 
     #[test]
