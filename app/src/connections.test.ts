@@ -7,6 +7,7 @@ import {
   formatAge,
   groupByApp,
   holdOrder,
+  nameServices,
   keyConnections,
   sortConnections,
   stateLabel,
@@ -260,4 +261,20 @@ test("emptyMessage when the service is running", () => {
 test("a held order keeps every row where it is", () => {
   assert.deepEqual(holdOrder(["a", "b", "c"], ["c", "d", "a"]), ["a", "b", "c", "d"]);
   assert.deepEqual(holdOrder([], ["a"]), ["a"]);
+});
+
+test("svchost rows are named and grouped by their services", () => {
+  const svchost = "c:\\windows\\system32\\svchost.exe";
+  const rows = [
+    conn({ app: svchost, name: "svchost", pid: 4 }),
+    conn({ app: svchost, name: "svchost", pid: 5 }),
+    conn({ app: svchost, name: "svchost", pid: 6 }),
+    conn({ app: "a", name: "A", pid: 4 }),
+  ];
+  const named = nameServices(rows, new Map([[4, "Windows Update"], [5, "DNS Client"]]));
+  assert.deepEqual(named.map((c) => c.name), ["Windows Update", "DNS Client", "svchost", "A"]);
+  const groups = groupByApp(named);
+  assert.deepEqual(groups.map((g) => g.name), ["Windows Update", "DNS Client", "svchost", "A"]);
+  assert.equal(new Set(groups.map((g) => g.key)).size, 4);
+  assert.deepEqual(visibleRows(groups[0], new Set([groups[1].key])), groups[0].rows);
 });

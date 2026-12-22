@@ -153,3 +153,9 @@ Do these on a PC you can reach in person.
 
 - [ ] **Ping** on an IPv4 and an IPv6 internet connection gives a time that agrees with `ping`.
 - [ ] The result stays on its row while the list refreshes and after re-sorting.
+
+
+
+## Services behind svchost
+
+- [ ] Connections shows service names for `svchost` rows that match Task Manager's Services tab, and grouping splits them.

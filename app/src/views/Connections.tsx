@@ -15,6 +15,7 @@ import {
   visibleRows,
   type AppGroup,
   type SortKey,
+  nameServices,
 } from "../connections";
 import { connectionStream } from "../connectionsStream";
 import { hostPingText, type HostPing } from "../ping";
@@ -134,9 +135,24 @@ export default function Connections(props: Props) {
   // Rows from before the service went away would look like a live list.
   createEffect(on(() => props.connected, (c) => !c && setFrame(null), { defer: true }));
 
+  // Which services each svchost process runs. They change seldom.
+  const [services, setServices] = createSignal<ReadonlyMap<number, string>>(new Map());
+  onMount(() => {
+    if (!props.inTauri) return;
+    const load = () =>
+      invoke<Record<string, string>>("service_names").then(
+        (names) => setServices(new Map(Object.entries(names).map(([pid, name]) => [Number(pid), name]))),
+        () => {},
+      );
+    void load();
+    const timer = setInterval(() => void load(), 10_000);
+    onCleanup(() => clearInterval(timer));
+  });
+
   const shown = () => (props.connected ? frame() : null);
+  const named = createMemo(() => nameServices(shown()?.rows ?? [], services()));
   const filtered = createMemo(() =>
-    filterConnections(shown()?.rows ?? [], { text: props.query, tcp: tcp(), udp: udp(), internet: internet(), local: local() }),
+    filterConnections(named(), { text: props.query, tcp: tcp(), udp: udp(), internet: internet(), local: local() }),
   );
   const sorted = createMemo(() => sortConnections(filtered(), sortKey(), sortDir()));
 
@@ -146,17 +162,17 @@ export default function Connections(props: Props) {
     // Rows keep their id and order; each app's rows follow its header.
     const ids = new Map(keyed.map((k) => [k.row, k.id]));
     return groupByApp(sorted()).flatMap<Entry>((g) => [
-      { id: `g|${g.app}`, kind: "group", group: g },
+      { id: `g|${g.key}`, kind: "group", group: g },
       ...visibleRows(g, collapsed()).map((row): Entry => ({ id: ids.get(row)!, kind: "row", row })),
     ]);
   });
   // "Collapse all" until every app showing is already folded, then "Expand all".
   const everyAppCollapsed = createMemo(() => {
-    const apps = groupByApp(sorted()).map((g) => g.app);
+    const apps = groupByApp(sorted()).map((g) => g.key);
     return apps.length > 0 && apps.every((a) => collapsed().has(a));
   });
   const toggleAll = () =>
-    setCollapsed(everyAppCollapsed() ? new Set<string>() : new Set<string>(groupByApp(sorted()).map((g) => g.app)));
+    setCollapsed(everyAppCollapsed() ? new Set<string>() : new Set<string>(groupByApp(sorted()).map((g) => g.key)));
   const byId = createMemo(() => new Map(entries().map((e) => [e.id, e])));
   // The order holds while a ping button is aimed at, so that it does not move away.
   const [pointed, setPointed] = createSignal(false);
@@ -217,13 +233,13 @@ export default function Connections(props: Props) {
   const GroupCells = (p: { group: AppGroup }) => (
     // The whole header toggles; the button in it is the keyboard and screen-reader handle,
     // and its click bubbles up here, so one press flips the group once.
-    <tr class="conn__group" onClick={() => setCollapsed(toggleApp(collapsed(), p.group.app))}>
+    <tr class="conn__group" onClick={() => setCollapsed(toggleApp(collapsed(), p.group.key))}>
       <td class="conn__app">
         <button
           type="button"
           class="conn__toggle"
-          aria-expanded={!collapsed().has(p.group.app)}
-          aria-label={`${collapsed().has(p.group.app) ? "Expand" : "Collapse"} ${p.group.name}, ${p.group.count} ${
+          aria-expanded={!collapsed().has(p.group.key)}
+          aria-label={`${collapsed().has(p.group.key) ? "Expand" : "Collapse"} ${p.group.name}, ${p.group.count} ${
             p.group.count === 1 ? "connection" : "connections"
           }`}
         >

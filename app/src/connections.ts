@@ -13,6 +13,8 @@ export interface Filter {
 }
 
 export interface AppGroup {
+  /** What tells this group from the others: the app, and its service if it has one. */
+  key: string;
   app: string;
   name: string;
   count: number;
@@ -114,14 +116,23 @@ export function filterConnections(rows: Connection[], q: Filter): Connection[] {
   });
 }
 
+/** A `svchost` row under the name of the services its process runs, where they are known. */
+export function nameServices(rows: Connection[], services: ReadonlyMap<number, string>): Connection[] {
+  return rows.map((c) => {
+    const service = c.app.toLowerCase().endsWith("\\svchost.exe") ? services.get(c.pid) : undefined;
+    return service === undefined ? c : { ...c, name: service, service };
+  });
+}
+
 /** Rows grouped under their app, in the order each app first appears. */
 export function groupByApp(rows: Connection[]): AppGroup[] {
   const groups = new Map<string, AppGroup>();
   for (const c of rows) {
-    let g = groups.get(c.app);
+    const key = c.service === undefined ? c.app : `${c.app}|${c.service}`;
+    let g = groups.get(key);
     if (!g) {
-      g = { app: c.app, name: c.name, count: 0, down: 0, up: 0, rows: [] };
-      groups.set(c.app, g);
+      g = { key, app: c.app, name: c.name, count: 0, down: 0, up: 0, rows: [] };
+      groups.set(key, g);
     }
     g.count += 1;
     g.down += c.rate.down_bps;
@@ -140,7 +151,7 @@ export function toggleApp(set: ReadonlySet<string>, app: string): Set<string> {
 
 /** The rows that show under a group: none while its app is collapsed. */
 export function visibleRows(group: AppGroup, collapsed: ReadonlySet<string>): Connection[] {
-  return collapsed.has(group.app) ? [] : group.rows;
+  return collapsed.has(group.key) ? [] : group.rows;
 }
 
 /** "12s", "3m", "1h 4m", "2d 3h". */
