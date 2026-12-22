@@ -4,8 +4,11 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use sluice_ipc::transport::{connect_at, Caller, Listener};
+#[cfg(windows)]
+use sluice_ipc::transport::Caller;
+use sluice_ipc::transport::{connect_at, Listener};
 use sluice_ipc::{read_frame, write_frame, Request};
+#[cfg(windows)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 
