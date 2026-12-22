@@ -45,6 +45,8 @@ interface Props {
   follow?: { span: number; lag: number };
   /** The data is from the previous range and a new one is on its way: dim the chart if that takes a moment. */
   stale?: boolean;
+  /** Called with the unix time clicked on the graph. */
+  onPick?: (t: number) => void;
 }
 
 /** Total download and upload over time. Fills its parent, which must have a size of its own. */
@@ -168,6 +170,8 @@ export default function ActivityChart(props: Props) {
       (current = data()),
       mount,
     );
+    const drawn = plot;
+    drawn.over.addEventListener("click", (e) => props.onPick?.(drawn.posToVal(e.offsetX, "x")));
     target = null;
   }
 
@@ -253,7 +257,7 @@ export default function ActivityChart(props: Props) {
   };
 
   return (
-    <div class="chart" classList={{ "chart--stale": props.stale }} ref={host} role="img" aria-label={label()}>
+    <div class="chart" classList={{ "chart--stale": props.stale, "chart--pick": props.onPick !== undefined }} ref={host} role="img" aria-label={label()}>
       <div class="chart__plot" ref={mount} />
     </div>
   );

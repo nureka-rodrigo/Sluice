@@ -80,6 +80,19 @@ export function selectionOf(pair: Pair, lo: number, hi: number, bucket: number):
   return { from: pair.from, to: open ? null : pair.to };
 }
 
+/**
+ * The part around a click at `t` on the graph: its bucket and one on each
+ * side, or the day alone. `null` when that is the whole overview, or `t` is
+ * outside it. Nothing finer than a minute is kept, so no part is.
+ */
+export function spikeSelection(t: number, bucket: number, lo: number, hi: number): Selection | null {
+  if (t < lo || t >= hi) return null;
+  const b = Math.max(bucket, 60);
+  const at = lo + Math.floor((t - lo) / b) * b;
+  const around = b >= 86_400 ? 0 : b;
+  return selectionOf({ from: Math.max(lo, at - around), to: at + b + around }, lo, hi, b);
+}
+
 /** True when the selection still has a window inside the overview (the overview moves on as time passes). */
 export function visible(sel: Selection | null, lo: number, bucket: number): boolean {
   return sel !== null && (sel.to === null || sel.to - Math.max(lo, sel.from) >= minSpan(bucket));

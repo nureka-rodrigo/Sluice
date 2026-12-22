@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaPath, fraction, moveHandle, moveWindow, pairOf, selectionOf, snapTime, timeAt, visible, windowBucket } from "./scrubberData.ts";
+import { areaPath, fraction, moveHandle, moveWindow, pairOf, selectionOf, snapTime, timeAt, visible, windowBucket, spikeSelection } from "./scrubberData.ts";
 
 const LO = 1_000_000;
 const B = 60;
@@ -102,4 +102,18 @@ test("a sliding window stops at the edges instead of shrinking", () => {
   // Slid to the right edge it follows now again.
   const edge = moveWindow(w, 99_999, LO, HI, B);
   assert.deepEqual(selectionOf(edge, LO, HI, B), { from: HI - 600, to: null });
+});
+
+test("a click picks the moment around it", () => {
+  // An hour of minute buckets.
+  assert.deepEqual(spikeSelection(605, 60, 0, 3600), { from: 540, to: 720 });
+  // The fine graph has five-second buckets, the history only minutes.
+  assert.deepEqual(spikeSelection(605, 5, 0, 3600), { from: 540, to: 720 });
+  // At the start and at the live end.
+  assert.deepEqual(spikeSelection(10, 60, 0, 3600), { from: 0, to: 120 });
+  assert.deepEqual(spikeSelection(3590, 60, 0, 3600), { from: 3480, to: null });
+  // A day is picked alone.
+  assert.deepEqual(spikeSelection(200_000, 86_400, 0, 864_000), { from: 172_800, to: 259_200 });
+  assert.equal(spikeSelection(-5, 60, 0, 3600), null);
+  assert.equal(spikeSelection(30, 60, 0, 120), null, "all of it is picked already");
 });

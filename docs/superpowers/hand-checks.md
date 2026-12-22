@@ -76,3 +76,8 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] Saving times asks for admin approval once, and a decline changes nothing.
 - [ ] A change of the PC's time zone or clock is followed.
 
+## Click a spike
+
+- [ ] Clicking a peak on the Traffic graph picks that moment on every range, the lists show what moved then, and the reset button returns.
+- [ ] Clicks still land where pointed after the graph has scrolled, resized and changed theme.
+

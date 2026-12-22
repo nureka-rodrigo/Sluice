@@ -24,7 +24,7 @@ import FilterBar from "../FilterBar";
 import Loading from "../Loading";
 import RangeButtons from "../RangeButtons";
 import Scrubber from "../Scrubber";
-import { visible, type Selection } from "../scrubberData";
+import { spikeSelection, visible, type Selection } from "../scrubberData";
 import SummaryBar from "../SummaryBar";
 import {
   appItems,
@@ -189,6 +189,15 @@ export default function Traffic(props: Props) {
     setRange(id);
   };
 
+  // A click on the graph picks that moment, and the lists show what used it.
+  const pickSpike = (t: number) => {
+    const o = overview();
+    const g = graph();
+    if (!o || !g || unavailable()) return;
+    const spike = spikeSelection(t, g.bucket, o.window[0], o.window[1]);
+    if (spike) setPicked(spike);
+  };
+
   const save = async (what: ExportKind) => {
     const reply = traffic().data();
     if (!reply || !fresh()) return;
@@ -249,7 +258,7 @@ export default function Traffic(props: Props) {
             </div>
           }
         >
-          {(c) => <ActivityChart series={c().series} window={c().window} follow={c().follow} stale={!fresh()} />}
+          {(c) => <ActivityChart series={c().series} window={c().window} follow={c().follow} stale={!fresh()} onPick={pickSpike} />}
         </Show>
         <Show when={overview()}>
           {(o) => (
