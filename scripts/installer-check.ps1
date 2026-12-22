@@ -204,6 +204,15 @@ Check 'a cap slows an upload' {
     return $null
 }
 
+# Start the app in the tray, as at sign-in, so the upgrade and the uninstall
+# below are run with it running.
+function Start-Tray {
+    $app = Start-Process -FilePath (Join-Path $InstallDir 'sluice-app.exe') -ArgumentList '--tray' -PassThru
+    Start-Sleep -Seconds 5
+    if ($app.HasExited) { throw "the app in the tray left at once with code $($app.ExitCode)" }
+    return $app
+}
+
 # 3. Upgrade to the new version: the service runs again and history stays.
 $pidBefore = $null
 $sizeBefore = 0
@@ -213,8 +222,10 @@ if ($installed) {
 }
 Check 'upgrade keeps the history and runs the service again' {
     if (-not $installed) { return 'skipped, the install failed' }
+    $app = Start-Tray
     $code = Invoke-Setup $NewSetup
     if ($code -ne 0) { return "the setup exited $code" }
+    if (-not (Wait-Until { $app.HasExited } 30)) { return 'the old app is still running' }
     if (-not (Wait-Until { (Get-Sluice).State -eq 'Running' } 60)) { return 'the service is not running' }
     $script:pidAfter = (Get-Sluice).ProcessId
     if ($script:pidAfter -eq $pidBefore) { return 'the service process did not change, so it was not restarted' }
@@ -245,8 +256,10 @@ Check 'uninstall removes the service and keeps the history' {
     if (-not $installed) { return 'skipped, the install failed' }
     $uninstaller = Join-Path $InstallDir 'uninstall.exe'
     if (-not (Test-Path -LiteralPath $uninstaller)) { return 'uninstall.exe is missing' }
+    $app = Start-Tray
     # The NSIS uninstaller copies itself and returns early, so wait for the result.
     Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait | Out-Null
+    if (-not (Wait-Until { $app.HasExited } 30)) { return 'the app is still running' }
     if (-not (Wait-Until { -not (Get-Sluice) } 60)) { return 'the service is still registered' }
     if (-not (Wait-Until { -not (Test-Path -LiteralPath (Join-Path $InstallDir 'sluiced.exe')) } 30)) { return 'sluiced.exe is still there' }
     if (Test-Path -LiteralPath (Join-Path $InstallDir 'sluice-app.exe')) { return 'sluice-app.exe is still there' }

@@ -39,7 +39,10 @@ fn main() {
             autostart::refresh_own(keep);
             app.manage(prefs);
             daemon::spawn(app.handle().clone());
-            tray::build(app.handle())?;
+            // No icon is no reason not to start: a second launch still opens the window.
+            if let Err(e) = tray::build(app.handle()) {
+                eprintln!("could not add the tray icon: {e}");
+            }
             tray::set_shown(app.handle(), keep);
             let args: Vec<String> = std::env::args().collect();
             if !window::starts_hidden(&args, keep) {
