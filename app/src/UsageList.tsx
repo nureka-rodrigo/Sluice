@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { backdropClose } from "./backdrop";
 import { formatBytes } from "./format";
 import { AppsIcon, CloseIcon } from "./icons";
 import Loading from "./Loading";
@@ -34,6 +35,7 @@ interface Props {
 export default function UsageList(props: Props) {
   const [open, setOpen] = createSignal(false);
   let dialog!: HTMLDialogElement;
+  const backdrop = backdropClose(() => dialog.close());
   let moreBtn!: HTMLButtonElement;
   const first = createMemo(() => props.items.slice(0, FIRST_ROWS));
   const max = createMemo(() => props.items.reduce((n, i) => Math.max(n, i.up + i.down), 0));
@@ -118,8 +120,7 @@ export default function UsageList(props: Props) {
           setOpen(false);
           moreBtn?.focus();
         }}
-        // The dialog has no padding, so a click on the dialog itself is a click on the backdrop.
-        onClick={(e) => e.target === dialog && dialog.close()}
+        {...backdrop}
       >
         <div class="usage-dialog__body">
           <div class="usage-dialog__head">

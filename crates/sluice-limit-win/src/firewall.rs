@@ -24,6 +24,7 @@ use windows::Win32::System::Variant::{
 };
 
 use crate::com::Com;
+use crate::each::each;
 
 const OFF: &str = "Windows Firewall is off, so blocks do not work.";
 const MANAGED: &str =
@@ -218,13 +219,11 @@ impl Firewall {
         let go = || -> windows::core::Result<usize> {
             // SAFETY: COM calls on live interfaces.
             let rules = unsafe { policy()?.Rules()? };
-            let mut removed = 0;
-            for rule in ours(&rules, &self.group)?.iter().filter(|r| wanted(r)) {
+            let ours = ours(&rules, &self.group)?;
+            each(ours.iter().filter(|r| wanted(r)), |rule| {
                 // SAFETY: as above; `Remove` takes one rule of that name.
-                unsafe { rules.Remove(&rule.name)? };
-                removed += 1;
-            }
-            Ok(removed)
+                unsafe { rules.Remove(&rule.name) }
+            })
         };
         go().map_err(backend)
     }

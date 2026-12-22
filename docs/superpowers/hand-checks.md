@@ -1,0 +1,35 @@
+# Checks by hand
+
+Everything that still needs a person, a real PC or administrator rights. CI covers what it can on an elevated runner. Tick an item and add the date and the result, or open an issue when it fails.
+
+Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were published without these checks.
+
+## Limiting
+
+- [x] A block survives a restart of Windows (2026-12-22).
+- [ ] Cap Chrome at 1 Mbps and at 5 Mbps and measure an upload. Other software already has QoS priority policies for it on the maintainer's PC.
+- [ ] A cap survives a restart of Windows.
+- [ ] With the QoS Packet Scheduler off on the adapter, the screen says caps do not work. Back on, they do.
+- [ ] With Windows Firewall off, blocks show as not in effect. Back on, they work.
+- [ ] Block a Store app. If it is not cut off, `c:\program files\windowsapps\` must become not limitable.
+- [ ] A block and a cap with a VPN connected.
+- [ ] Memory and CPU of `sluiced` and `WmiPrvSE` with 20 limited apps.
+- [ ] Under `pnpm dev:live`, remove every cap before quitting when the installed version is older than 0.4.0: it does not know caps, so they stay in Windows.
+
+## Installer, settings and release
+
+- [ ] The interactive pages of the setup wizard.
+- [ ] An interactive upgrade over an older version keeps history and "Open Sluice when I sign in".
+- [ ] Uninstall with the history box unticked, then ticked.
+- [ ] The portable ZIP on a PC without the service offers Set up.
+- [ ] The Settings screen: service Repair, Start, Stop and Uninstall.
+- [ ] Windows 10 22H2.
+
+## Capture and connections
+
+- [ ] Receive events: compare the remote address and port Sluice lists with `netstat -ano` (connections design, open item (a)). Nothing may limit by remote address until this passes.
+- [ ] DNS event 3008 layout: run `nslookup` while capturing and compare the names.
+- [ ] No duplicate rows when the event's process differs from the connection table's.
+- [ ] Minimising the window stops the connection stream.
+- [ ] 2,000 connection rows stay smooth.
+- [ ] The time scrubber and filter chips on the Traffic screen look right.

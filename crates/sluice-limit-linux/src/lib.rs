@@ -35,7 +35,7 @@ impl Limiter for TcLimiter {
         Ok(())
     }
 
-    fn applied(&mut self) -> Result<Vec<Applied>> {
+    fn applied(&mut self, _caps: bool) -> Result<Vec<Applied>> {
         Ok(Vec::new())
     }
 
@@ -43,7 +43,7 @@ impl Limiter for TcLimiter {
         Ok(Vec::new())
     }
 
-    fn problems(&mut self) -> Problems {
+    fn problems(&mut self, _caps: bool) -> Problems {
         Problems::default()
     }
 }

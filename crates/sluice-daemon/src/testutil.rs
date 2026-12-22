@@ -57,6 +57,12 @@ pub struct State {
     pub fail: bool,
     /// Only cap changes fail, as when WMI is broken.
     pub fail_caps: bool,
+    /// The next cap change takes the old cap away and then fails.
+    pub drop_next_cap: bool,
+    /// With `drop_next_cap`: WMI stays busy, so later cap changes fail too.
+    pub stall: bool,
+    /// How often the caps were read.
+    pub cap_reads: u32,
     /// Apps with only half a block.
     pub partial: BTreeSet<AppId>,
 }
@@ -117,6 +123,12 @@ impl Limiter for Fake {
         if self.state().fail_caps {
             return Err(Error::Backend("no".into()));
         }
+        if std::mem::take(&mut self.state().drop_next_cap) {
+            self.change(app, |a| a.up_bps = None)?;
+            let stall = self.state().stall;
+            self.state().fail_caps |= stall;
+            return Err(Error::Backend("no".into()));
+        }
         self.change(app, |a| a.up_bps = up_bps)
     }
 
@@ -130,8 +142,14 @@ impl Limiter for Fake {
         Ok(())
     }
 
-    fn applied(&mut self) -> Result<Vec<Applied>> {
-        Ok(self.state().applied.values().cloned().collect())
+    fn applied(&mut self, caps: bool) -> Result<Vec<Applied>> {
+        let mut state = self.state();
+        state.cap_reads += u32::from(caps);
+        let mut applied: Vec<Applied> = state.applied.values().cloned().collect();
+        if !caps {
+            applied.iter_mut().for_each(|a| a.up_bps = None);
+        }
+        Ok(applied)
     }
 
     fn owned(&mut self) -> Result<Vec<AppId>> {
@@ -140,7 +158,11 @@ impl Limiter for Fake {
         Ok(owned.into_iter().cloned().collect())
     }
 
-    fn problems(&mut self) -> Problems {
-        self.state().problems.clone()
+    fn problems(&mut self, caps: bool) -> Problems {
+        let mut problems = self.state().problems.clone();
+        if !caps {
+            problems.cap = None;
+        }
+        problems
     }
 }

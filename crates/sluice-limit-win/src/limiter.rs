@@ -41,7 +41,7 @@ impl WindowsLimiter {
 
     /// Caps that cannot be read count as none here. [`Limiter::problems`]
     /// says why, and blocks still work.
-    fn caps(&self) -> Vec<(AppId, u64)> {
+    fn caps(&mut self) -> Vec<(AppId, u64)> {
         self.qos.caps().unwrap_or_default()
     }
 }
@@ -82,7 +82,7 @@ impl Limiter for WindowsLimiter {
         block.and(cap)
     }
 
-    fn applied(&mut self) -> Result<Vec<Applied>> {
+    fn applied(&mut self, caps: bool) -> Result<Vec<Applied>> {
         let none = |app: &AppId| Applied {
             app: app.clone(),
             blocked: false,
@@ -92,7 +92,8 @@ impl Limiter for WindowsLimiter {
         for app in self.firewall.blocked()? {
             all.entry(app.clone()).or_insert_with(|| none(&app)).blocked = true;
         }
-        for (app, rate) in self.caps() {
+        let caps = if caps { self.caps() } else { Vec::new() };
+        for (app, rate) in caps {
             all.entry(app.clone()).or_insert_with(|| none(&app)).up_bps = Some(rate);
         }
         Ok(all.into_values().collect())
@@ -104,10 +105,10 @@ impl Limiter for WindowsLimiter {
         Ok(all.into_iter().collect())
     }
 
-    fn problems(&mut self) -> Problems {
+    fn problems(&mut self, caps: bool) -> Problems {
         Problems {
             block: self.firewall.problem(),
-            cap: self.qos.problem(),
+            cap: if caps { self.qos.problem() } else { None },
         }
     }
 }
@@ -137,9 +138,9 @@ mod tests {
             blocked: true,
             up_bps: None,
         };
-        assert_eq!(limiter.applied().unwrap(), vec![blocked]);
+        assert_eq!(limiter.applied(true).unwrap(), vec![blocked]);
         assert_eq!(limiter.remove_all().unwrap(), 2);
-        assert!(limiter.applied().unwrap().is_empty());
+        assert!(limiter.applied(true).unwrap().is_empty());
 
         limiter.set_block(&app, true).unwrap();
         limiter.set_block(&app, false).unwrap();
@@ -162,9 +163,9 @@ mod tests {
         };
         limiter.set_block(&app, true).unwrap();
         limiter.set_cap(&app, Some(125_000)).unwrap();
-        assert_eq!(limiter.applied().unwrap(), held(true));
+        assert_eq!(limiter.applied(true).unwrap(), held(true));
         limiter.set_block(&app, false).unwrap();
-        assert_eq!(limiter.applied().unwrap(), held(false));
+        assert_eq!(limiter.applied(true).unwrap(), held(false));
         limiter.remove(&app).unwrap();
         assert!(limiter.owned().unwrap().is_empty());
     }

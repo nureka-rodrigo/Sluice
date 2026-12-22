@@ -23,6 +23,7 @@ use windows::Win32::System::Wmi::{
 
 use crate::com::Com;
 use crate::deadline::Deadline;
+use crate::each::each;
 
 const NAMESPACE: &str = r"ROOT\StandardCimv2";
 const CLASS: &str = "MSFT_NetQosPolicySettingData";
@@ -86,6 +87,13 @@ fn scheduler_off<S: AsRef<str>>(bindings: &[(S, S, bool)], up: &[S]) -> bool {
             && up.iter().any(|u| u.as_ref() == name)
             && !switched(name)
     })
+}
+
+/// `why`, when it has not just been said.
+fn news(logged: &mut Option<String>, why: Option<String>) -> Option<String> {
+    let new = why.clone().filter(|_| why != *logged);
+    *logged = why;
+    new
 }
 
 /// Let calls on a WMI proxy act as the caller. The setting belongs to the
@@ -211,8 +219,8 @@ impl Wmi {
         group: &str,
         wanted: impl Fn(&Policy) -> bool,
     ) -> windows::core::Result<usize> {
-        let mut removed = 0;
-        for policy in self.ours(group)?.iter().filter(|p| wanted(p)) {
+        let ours = self.ours(group)?;
+        each(ours.iter().filter(|p| wanted(p)), |policy| {
             // SAFETY: a call on a live interface, naming one instance.
             unsafe {
                 self.services.DeleteInstance(
@@ -220,11 +228,9 @@ impl Wmi {
                     WBEM_GENERIC_FLAG_TYPE(0),
                     &self.store,
                     None,
-                )?;
+                )
             }
-            removed += 1;
-        }
-        Ok(removed)
+        })
     }
 
     fn create(&self, name: &str, app: &AppId, bits: u64) -> windows::core::Result<()> {
@@ -271,6 +277,8 @@ impl Wmi {
 pub(crate) struct Qos {
     group: String,
     deadline: Deadline,
+    /// Why caps could not be read, as last logged.
+    logged: Option<String>,
 }
 
 impl Qos {
@@ -278,6 +286,7 @@ impl Qos {
         Self {
             group: group.to_owned(),
             deadline: Deadline::default(),
+            logged: None,
         }
     }
 
@@ -317,15 +326,25 @@ impl Qos {
     }
 
     /// Every cap, in bytes per second.
-    pub fn caps(&self) -> Result<Vec<(AppId, u64)>> {
+    pub fn caps(&mut self) -> Result<Vec<(AppId, u64)>> {
         let group = self.group.clone();
-        self.with_wmi(READ_WAIT, move |wmi| {
+        let caps = self.with_wmi(READ_WAIT, move |wmi| {
             Ok(wmi
                 .ours(&group)?
                 .into_iter()
                 .map(|p| (AppId(p.app), p.bits / 8))
                 .collect())
-        })
+        });
+        self.note(caps.as_ref().err().map(ToString::to_string));
+        caps
+    }
+
+    /// Log why caps could not be read, once for each new reason: they are read
+    /// every few seconds.
+    fn note(&mut self, why: Option<String>) {
+        if let Some(e) = news(&mut self.logged, why) {
+            tracing::warn!(error = %e, "could not read the upload caps");
+        }
     }
 
     /// Delete every cap of the group, and say how many there were.
@@ -335,7 +354,7 @@ impl Qos {
     }
 
     /// Why a cap would have no effect on this PC now.
-    pub fn problem(&self) -> Option<String> {
+    pub fn problem(&mut self) -> Option<String> {
         let group = self.group.clone();
         let read = move |wmi: &Wmi| -> windows::core::Result<Option<&'static str>> {
             wmi.ours(&group)?;
@@ -358,9 +377,12 @@ impl Qos {
                 .collect();
             Ok(scheduler_off(&bindings, &up).then_some(SCHEDULER_OFF))
         };
-        self.with_wmi(READ_WAIT, read)
-            .unwrap_or(Some(UNREADABLE))
-            .map(str::to_owned)
+        let (problem, why) = match self.with_wmi(READ_WAIT, read) {
+            Ok(problem) => (problem, None),
+            Err(e) => (Some(UNREADABLE), Some(e.to_string())),
+        };
+        self.note(why);
+        problem.map(str::to_owned)
     }
 }
 
@@ -379,6 +401,17 @@ mod tests {
         assert_eq!(a, policy_name("Sluice", &app()));
         assert!(a.starts_with("Sluice cap ") && !a.contains('\\'));
         assert!(!policy_name("Sluice (dev)", &app()).starts_with("Sluice cap "));
+    }
+
+    #[test]
+    fn a_reason_is_logged_once_until_it_changes() {
+        let mut logged = None;
+        let mut say = |why: Option<&str>| news(&mut logged, why.map(str::to_owned)).is_some();
+        assert!(say(Some("a")));
+        assert!(!say(Some("a")));
+        assert!(say(Some("b")));
+        assert!(!say(None));
+        assert!(say(Some("b")));
     }
 
     #[test]
@@ -406,7 +439,7 @@ mod tests {
 
     #[test]
     fn reading_caps_needs_no_admin() {
-        let qos = qos("read");
+        let mut qos = qos("read");
         let start = std::time::Instant::now();
         assert_eq!(qos.caps().unwrap(), Vec::new());
         println!("caps read in {:?}", start.elapsed());
@@ -421,7 +454,7 @@ mod tests {
         if !elevated_or_skip() {
             return;
         }
-        let qos = qos("cap");
+        let mut qos = qos("cap");
         let app = app();
         qos.set(&app, 8_000).unwrap();
         assert_eq!(qos.caps().unwrap(), vec![(app.clone(), 8_000)]);
@@ -436,7 +469,7 @@ mod tests {
         if !elevated_or_skip() {
             return;
         }
-        let real = qos("real-cap");
+        let mut real = qos("real-cap");
         let other = qos("other-cap");
         let app = app();
         real.set(&app, 125_000).unwrap();

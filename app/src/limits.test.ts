@@ -8,6 +8,7 @@ import {
   capFromField,
   capFromSlider,
   capLabel,
+  capRefusal,
   capToField,
   changeFailed,
   limitable,
@@ -104,6 +105,22 @@ test("what a cap chip says", () => {
   assert.equal(capLabel(8_000, "bits"), "↑ 64 Kbps");
   assert.equal(capLabel(312_500, "bits"), "↑ 2.5 Mbps");
   assert.equal(capLabel(250_000, "bytes"), "↑ 250 KB/s");
+  // A cap is shown as it was set, not rounded to one decimal.
+  assert.equal(capLabel(156_250, "bits"), "↑ 1.25 Mbps");
+  assert.equal(capLabel(1_250_000_000, "bits"), "↑ 10 Gbps");
+  assert.equal(capLabel(1_250_000, "bytes"), "↑ 1.25 MB/s");
+  assert.equal(capLabel(140_625, "bits"), "↑ 1.125 Mbps");
+});
+
+test("a cap that is refused says why", () => {
+  assert.equal(capRefusal("2", "bits"), null);
+  for (const text of ["2,5", "1,000", ",5", "2,"]) {
+    assert.equal(capRefusal(text, "bits"), "Use a full stop for decimals and no commas, as in 2.5.", text);
+  }
+  for (const text of ["", "abc", "-1", "1e9"]) assert.equal(capRefusal(text, "bits"), "Type a number.", text);
+  assert.equal(capRefusal("0.01", "bits"), "Too low. The lowest cap is 64 Kbps.");
+  assert.equal(capRefusal("20000", "bits"), "Too high. The highest cap is 10 Gbps.");
+  assert.equal(capRefusal("2000", "bytes"), "Too high. The highest cap is 1.25 GB/s.");
 });
 
 test("the number field takes Mbps or MB/s", () => {

@@ -1,4 +1,5 @@
 import type { JSX } from "solid-js";
+import { backdropClose } from "../backdrop";
 import { createMemo, createSignal, For, Index, Show } from "solid-js";
 import ActivityChart from "../ActivityChart";
 import BlockSwitch from "../BlockSwitch";
@@ -158,6 +159,7 @@ export default function Live(props: Props) {
   };
 
   let dialog!: HTMLDialogElement;
+  const backdrop = backdropClose(() => dialog.close());
   let expandBtn!: HTMLButtonElement;
   // The dialog's chart lives only while it is open.
   const [open, setOpen] = createSignal(false);
@@ -324,8 +326,7 @@ export default function Live(props: Props) {
           setOpen(false);
           expandBtn.focus();
         }}
-        // The dialog has no padding, so a click on the dialog itself is a click on the backdrop.
-        onClick={(e) => e.target === dialog && dialog.close()}
+        {...backdrop}
       >
         <div class="chart-dialog__body">
           <div class="panel__head">

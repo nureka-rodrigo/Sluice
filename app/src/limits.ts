@@ -1,6 +1,6 @@
 // Per-app limits: which apps may have one and what the screens say about them.
 // No Solid or Tauri imports, so Node's type stripping can run the tests.
-import { formatRate, type RateUnit } from "./format.ts";
+import type { RateUnit } from "./format.ts";
 import type { AppStat, Elevated, LimitsReply, LimitStatus } from "./types";
 
 /** As `limitable` in sluice-core. The service decides: this only hides switches. */
@@ -58,9 +58,21 @@ const MAX_CAP = 1_250_000_000;
 const SLIDER_CAP = 125_000_000;
 const SLIDER_STEPS = 1000;
 
+/** A cap as it was set, where `formatRate` would round 1.25 Mbps to 1.3. */
+function capText(bps: number, unit: RateUnit): string {
+  const units = unit === "bytes" ? ["B/s", "KB/s", "MB/s", "GB/s"] : ["bps", "Kbps", "Mbps", "Gbps"];
+  let value = unit === "bytes" ? bps : bps * 8;
+  let step = 0;
+  while (value >= 1000 && step < units.length - 1) {
+    value /= 1000;
+    step += 1;
+  }
+  return `${Number(value.toFixed(3))} ${units[step]}`;
+}
+
 /** What a cap chip says. */
 export function capLabel(bps: number | null, unit: RateUnit): string {
-  return bps === null ? "No cap" : `↑ ${formatRate(bps, unit).replace(".0 ", " ")}`;
+  return bps === null ? "No cap" : `↑ ${capText(bps, unit)}`;
 }
 
 /** Bytes per second in one of the number field's units, Mbps or MB/s. */
@@ -68,12 +80,25 @@ function fieldUnit(unit: RateUnit): number {
   return unit === "bytes" ? 1_000_000 : 125_000;
 }
 
+const NUMBER = /^(\d+(\.\d*)?|\.\d+)$/;
+
 /** The cap typed into the number field, or `null` when it is not one. */
 export function capFromField(text: string, unit: RateUnit): number | null {
   const typed = text.trim();
-  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(typed)) return null;
+  if (!NUMBER.test(typed)) return null;
   const bps = Math.round(Number(typed) * fieldUnit(unit));
   return bps >= MIN_CAP && bps <= MAX_CAP ? bps : null;
+}
+
+/** Why the number field is not a cap, or `null` when it is one. */
+export function capRefusal(text: string, unit: RateUnit): string | null {
+  if (capFromField(text, unit) !== null) return null;
+  const typed = text.trim();
+  if (/^(\d+,\d*|,\d+)$/.test(typed)) return "Use a full stop for decimals and no commas, as in 2.5.";
+  if (!NUMBER.test(typed)) return "Type a number.";
+  return Number(typed) * fieldUnit(unit) < MIN_CAP
+    ? `Too low. The lowest cap is ${capText(MIN_CAP, unit)}.`
+    : `Too high. The highest cap is ${capText(MAX_CAP, unit)}.`;
 }
 
 export function capToField(bps: number, unit: RateUnit): string {
