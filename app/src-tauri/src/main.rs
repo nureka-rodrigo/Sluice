@@ -7,6 +7,7 @@ mod elevate;
 mod export;
 mod icons;
 mod limits;
+mod popup;
 mod prefs;
 mod service;
 mod tray;
@@ -29,6 +30,7 @@ fn main() {
         .manage(icons::IconCache::default())
         .manage(daemon::ConnectionsTask::default())
         .manage(tray::TrayState::default())
+        .manage(popup::PopupState::default())
         .setup(|app| {
             let config = app.path().app_config_dir()?;
             let prefs = prefs::PrefsState::new(config.join("prefs.json"));
@@ -50,11 +52,16 @@ fn main() {
             if window.label() == window::MAIN && matches!(event, WindowEvent::Destroyed) {
                 window.state::<daemon::ConnectionsTask>().stop();
             }
+            if window.label() == popup::LABEL && matches!(event, WindowEvent::Focused(false)) {
+                popup::close_popup(window.app_handle().clone());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             window::show_main_window,
             window::claim_open_check,
             window::prefs_set_keep_in_tray,
+            window::open_main_window,
+            popup::close_popup,
             daemon::daemon_status,
             daemon::connections_start,
             daemon::connections_stop,

@@ -66,6 +66,12 @@ pub fn show_main_window(window: tauri::WebviewWindow) {
     let _ = window.set_focus();
 }
 
+/// [`open_main`] for the popup's button.
+#[tauri::command]
+pub fn open_main_window(app: AppHandle) {
+    open_main(&app);
+}
+
 /// Switch staying next to the clock on or off.
 #[tauri::command]
 pub fn prefs_set_keep_in_tray(
