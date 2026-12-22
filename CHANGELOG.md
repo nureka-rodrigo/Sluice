@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.4.1...v0.5.0) (2026-12-22)
+
+
+### Features
+
+* keep Sluice in the tray ([#52](https://github.com/nureka-rodrigo/Sluice/issues/52)) ([fd90b61](https://github.com/nureka-rodrigo/Sluice/commit/fd90b61a5faaccfafbeb55925b1b9230c9895d17))
+
 ## [0.4.1](https://github.com/nureka-rodrigo/Sluice/compare/v0.4.0...v0.4.1) (2026-12-22)
 
 
