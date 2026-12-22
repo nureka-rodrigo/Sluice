@@ -185,6 +185,11 @@ impl History {
         f(&self.lock())
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_store_mut<T>(&self, f: impl FnOnce(&mut Store) -> T) -> T {
+        f(&mut self.lock())
+    }
+
     fn prune_now(&self) {
         let now = unix_secs();
         if let Err(e) = self.lock().prune(now, local_offset_secs()) {

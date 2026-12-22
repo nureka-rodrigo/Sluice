@@ -8,13 +8,13 @@ use std::net::IpAddr;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sluice_core::{AppId, Counter, Pid, Rate, Schedule};
+use sluice_core::{AppId, Counter, Pid, Quota, Rate, Schedule};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -97,6 +97,12 @@ pub enum Request {
         app: AppId,
         schedule: Option<Schedule>,
     },
+    /// Set how much an app uses before its block and cap apply, or `None` for
+    /// nothing. Answered like [`Request::SetSchedule`].
+    SetQuota {
+        app: AppId,
+        quota: Option<Quota>,
+    },
     /// Lift an app's block and cap. Answered like [`Request::SetBlocked`].
     RemoveLimit {
         app: AppId,
@@ -166,8 +172,12 @@ pub struct LimitStatus {
     pub cap_active: bool,
     /// When the limit is in force. `None` is always.
     pub schedule: Option<Schedule>,
-    /// The schedule says it is not in force now.
+    /// Its schedule or its quota says it is not in force now.
     pub waiting: bool,
+    /// How much the app uses before the limit applies.
+    pub quota: Option<Quota>,
+    /// What it has used of the quota's day or month, in bytes. 0 without one.
+    pub used: u64,
 }
 
 /// The answer to [`Request::Limits`].
@@ -619,6 +629,11 @@ mod tests {
                         days: 0x7f,
                     }),
                     waiting: false,
+                    quota: Some(Quota {
+                        bytes: 5_000_000_000,
+                        period: sluice_core::Period::Month,
+                    }),
+                    used: 7,
                 }],
                 prompt: true,
                 problem: Some("off".into()),
@@ -680,7 +695,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":10,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":11,"daemon_version":"1.2.3"}"#
         );
     }
 

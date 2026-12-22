@@ -6,8 +6,11 @@ import { capTarget, closeCap } from "./capTarget";
 import { CAP_PRESETS, capFromField, capFromSlider, capLabel, capRefusal, capToField, limitOf, sliderFromCap } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
 import ScheduleFields from "./ScheduleFields";
+import QuotaFields from "./QuotaFields";
 import { rateUnit } from "./rateUnitStore";
-import { showToast } from "./toastStore";
+import type { LimitChange } from "./types";
+
+const UNSAVED_OTHER = "Only that part was saved. Open the limits again to save the rest.";
 
 /** What the field starts at for an app with no cap. */
 const FIRST_CAP = CAP_PRESETS[2];
@@ -42,13 +45,21 @@ export default function CapDialog() {
   }, false);
   // Each button sends its own half, so say when the other half is dropped.
   let timesEdited = false;
+  let amountEdited = false;
   let capEdited = false;
+  /** Send one part of the dialog, then say what of the others was not saved. */
+  const sendPart = (change: LimitChange, dropped: boolean) => {
+    const name = capTarget()?.name ?? "";
+    closeCap();
+    void changeLimit(change, name, dropped ? UNSAVED_OTHER : undefined);
+  };
 
   createEffect(() => {
     if (capTarget()) {
       // Read once: a later refresh must not overwrite what is being typed.
       untrack(() => fill(stored() ?? FIRST_CAP));
       timesEdited = false;
+      amountEdited = false;
       capEdited = false;
       if (!dialog.open) dialog.showModal();
     } else if (dialog.open) {
@@ -62,10 +73,7 @@ export default function CapDialog() {
     // Closed first, so it is out of the way of the admin prompt.
     closeCap();
     const change = up_bps === null ? { kind: "uncap" as const, app: target.app } : { kind: "cap" as const, app: target.app, up_bps };
-    const dropped = timesEdited;
-    void changeLimit(change, target.name).then(() => {
-      if (dropped) showToast("The times were not saved. Open the limits again to save them.", "info");
-    });
+    void changeLimit(change, target.name, timesEdited || amountEdited ? UNSAVED_OTHER : undefined);
   }
 
   return (
@@ -131,21 +139,24 @@ export default function CapDialog() {
           <button type="submit" class="btn btn--tonal" disabled={value() === null || blocked()}>Set cap</button>
         </div>
       </form>
-        <Show when={timesFor()} keyed fallback={<p class="cap-dialog__hint">Block or cap the app to choose its times.</p>}>
+        <Show when={timesFor()} keyed fallback={<p class="cap-dialog__hint">Block or cap the app to choose its times and amount.</p>}>
           {(app) => (
-            <ScheduleFields
-              stored={untrack(() => limitOf(limits(), app)?.schedule ?? null)}
-              disabled={blocked()}
-              onEdited={(edited) => (timesEdited = edited)}
-              onSave={(schedule) => {
-                const name = capTarget()?.name ?? "";
-                const dropped = capEdited;
-                closeCap();
-                void changeLimit({ kind: "schedule", app, schedule }, name).then(() => {
-                  if (dropped) showToast("The cap was not changed. Open the limits again to set it.", "info");
-                });
-              }}
-            />
+            <>
+              <ScheduleFields
+                stored={untrack(() => limitOf(limits(), app)?.schedule ?? null)}
+                disabled={blocked()}
+                onEdited={(edited) => (timesEdited = edited)}
+                onSave={(schedule) =>
+                  sendPart({ kind: "schedule", app, schedule }, capEdited || amountEdited)
+                }
+              />
+              <QuotaFields
+                stored={untrack(() => limitOf(limits(), app)?.quota ?? null)}
+                disabled={blocked()}
+                onEdited={(edited) => (amountEdited = edited)}
+                onSave={(quota) => sendPart({ kind: "quota", app, quota }, capEdited || timesEdited)}
+              />
+            </>
           )}
         </Show>
       </div>
