@@ -171,7 +171,13 @@ export default function ActivityChart(props: Props) {
       mount,
     );
     const drawn = plot;
-    drawn.over.addEventListener("click", (e) => props.onPick?.(drawn.posToVal(e.offsetX, "x")));
+    let pressed = 0;
+    drawn.over.addEventListener("pointerdown", (e) => (pressed = e.clientX));
+    drawn.over.addEventListener("click", (e) => {
+      // Not the end of a drag, nor the second half of a double click.
+      if (e.detail > 1 || Math.abs(e.clientX - pressed) > 4) return;
+      props.onPick?.(drawn.posToVal(e.offsetX, "x"));
+    });
     target = null;
   }
 
