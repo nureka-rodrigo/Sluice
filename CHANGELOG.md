@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.14.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.13.0...v0.14.0) (2026-12-22)
+
+
+### Features
+
+* keep a ping and dropout log when asked to ([#74](https://github.com/nureka-rodrigo/Sluice/issues/74)) ([4b0f541](https://github.com/nureka-rodrigo/Sluice/commit/4b0f5418bd39e215bcd3395d80580df9330df46b))
+* name svchost connections by the services they run ([#76](https://github.com/nureka-rodrigo/Sluice/issues/76)) ([554c512](https://github.com/nureka-rodrigo/Sluice/commit/554c512545a254d066f419bcc22069ee3c603771))
+* ping a connection's address from the list ([#75](https://github.com/nureka-rodrigo/Sluice/issues/75)) ([46bbcc9](https://github.com/nureka-rodrigo/Sluice/commit/46bbcc92f352bddb42d9fd603beaa52971614378))
+
 ## [0.13.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.12.0...v0.13.0) (2026-12-22)
 
 
