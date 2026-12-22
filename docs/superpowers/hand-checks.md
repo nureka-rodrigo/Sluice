@@ -33,3 +33,16 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] Minimising the window stops the connection stream.
 - [ ] 2,000 connection rows stay smooth.
 - [ ] The time scrubber and filter chips on the Traffic screen look right.
+
+## Tray
+
+- [x] With no window: 3.1 MB private memory, 0% CPU, no WebView2 processes (2026-12-22, release build with no service running). 5.4 MB after opening and closing the window.
+- [ ] The same numbers with the service running, so the icon is updating.
+- [ ] The tooltip and the graph icon, on a dark and a light taskbar, at 100% and 150% scaling.
+- [ ] The popup: click to open, click again to close, click elsewhere to close, Escape, both themes, a top or left taskbar, a second monitor.
+- [ ] Close the window, open it again from the menu and from the Start menu. Connections still streams.
+- [ ] Sign out and in: Sluice starts in the tray with no window.
+- [ ] Shut Windows down with the tray running: no "app is preventing shutdown".
+- [ ] Restart Explorer: the icon comes back.
+- [ ] The portable ZIP keeps running in the tray.
+
