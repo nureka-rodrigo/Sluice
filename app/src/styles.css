@@ -1975,6 +1975,97 @@ label.setting-row__label { cursor: pointer; }
 }
 
 /* A value shown as text, such as a path. */
+.settings-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  font: inherit;
+}
+input.settings-input { width: 8em; }
+.settings-input[aria-invalid="true"] { border-color: var(--md-sys-color-error); }
+select.settings-input { cursor: pointer; }
+/* The dropdown and its list drawn by us: WebView2 has this, so keyboard and
+   screen reader behaviour stay those of a select. */
+@supports (appearance: base-select) {
+  select.settings-input,
+  select.settings-input::picker(select) { appearance: base-select; }
+  select.settings-input {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-sizing: border-box;
+    min-width: 8em;
+    min-height: 40px;
+    padding: 0 12px 0 16px;
+    font-variant-numeric: tabular-nums;
+  }
+  select.settings-input:hover,
+  select.settings-input:open { border-color: var(--md-sys-color-primary); }
+  /* A chevron in place of the browser's triangle. */
+  select.settings-input::picker-icon {
+    content: "";
+    box-sizing: border-box;
+    width: 8px;
+    height: 8px;
+    margin-right: 4px;
+    border: solid var(--md-sys-color-on-surface-variant);
+    border-width: 0 2px 2px 0;
+    translate: 0 -2px;
+    rotate: 45deg;
+    transition:
+      rotate var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+      translate var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+  }
+  select.settings-input:open::picker-icon {
+    translate: 0 2px;
+    rotate: 225deg;
+  }
+  select.settings-input::picker(select) {
+    box-sizing: border-box;
+    margin: 4px 0;
+    padding: 8px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: var(--md-sys-shape-corner-medium);
+    background: var(--md-sys-color-surface-container-high);
+    color: var(--md-sys-color-on-surface);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--md-sys-color-scrim) 30%, transparent);
+  }
+  /* A grid, so all the days or hours show at once with no scrolling. */
+  select.settings-input::picker(select):popover-open {
+    display: grid;
+    gap: 2px;
+  }
+  select.settings-input--days::picker(select):popover-open { grid-template-columns: repeat(7, 40px); }
+  select.settings-input--hours::picker(select):popover-open { grid-template-columns: repeat(4, 64px); }
+  select.settings-input option {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0;
+    border-radius: var(--md-sys-shape-corner-small);
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+  select.settings-input option::checkmark { display: none; }
+  select.settings-input option:hover,
+  select.settings-input option:focus-visible {
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);
+  }
+  select.settings-input option:checked {
+    background: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+  }
+}
 .settings-value {
   display: inline-block;
   max-width: 100%;

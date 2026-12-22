@@ -1,6 +1,8 @@
 import type { JSX } from "solid-js";
 import { backdropClose } from "../backdrop";
-import { createMemo, createSignal, For, Index, Show } from "solid-js";
+import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
+import { planNote, planOutlook } from "../plan";
+import { planStatus, readPlanStatus } from "../planStore";
 import ActivityChart from "../ActivityChart";
 import BlockSwitch from "../BlockSwitch";
 import CapChip from "../CapChip";
@@ -52,7 +54,7 @@ function split(text: string): [string, string] {
   return [text.slice(0, i), text.slice(i + 1)];
 }
 
-function StatBody(props: { icon: JSX.Element; tone: string; label: string; value: string; unit?: string; note: string }) {
+function StatBody(props: { icon: JSX.Element; tone: string; label: string; value: string; unit?: string; note: string; extra?: string }) {
   return (
     <>
       <div class="stat__head">
@@ -66,11 +68,14 @@ function StatBody(props: { icon: JSX.Element; tone: string; label: string; value
         </Show>
       </div>
       <div class="stat__note">{props.note}</div>
+      <Show when={props.extra}>
+        <div class="stat__note">{props.extra}</div>
+      </Show>
     </>
   );
 }
 
-function Stat(props: { icon: JSX.Element; tone: string; label: string; value: string; unit?: string; note: string }) {
+function Stat(props: { icon: JSX.Element; tone: string; label: string; value: string; unit?: string; note: string; extra?: string }) {
   return (
     <div class="stat card">
       <StatBody {...props} />
@@ -142,6 +147,12 @@ export default function Live(props: Props) {
     const reply = month.data();
     return reply ? totals(reply) : null;
   });
+  // With a data plan the card counts its cycle instead of the calendar month.
+  onMount(() => {
+    void readPlanStatus(props.inTauri);
+    const timer = setInterval(() => void readPlanStatus(props.inTauri), 30_000);
+    onCleanup(() => clearInterval(timer));
+  });
   const steady = createSteadyRows(
     () => filterApps(props.snap.apps, props.query),
     () => props.query,
@@ -204,26 +215,43 @@ export default function Live(props: Props) {
           />
         </button>
         <Show
-          when={monthTotal()}
+          when={planStatus()}
           fallback={
-            <Stat
-              icon={<DataIcon size={24} />}
-              tone="primary"
-              label="Since sluiced started"
-              value={data()[0]}
-              unit={data()[1]}
-              note={`↓ ${formatBytes(session().down)} · ↑ ${formatBytes(session().up)}`}
-            />
+            <Show
+              when={monthTotal()}
+              fallback={
+                <Stat
+                  icon={<DataIcon size={24} />}
+                  tone="primary"
+                  label="Since sluiced started"
+                  value={data()[0]}
+                  unit={data()[1]}
+                  note={`↓ ${formatBytes(session().down)} · ↑ ${formatBytes(session().up)}`}
+                />
+              }
+            >
+              {(m) => (
+                <Stat
+                  icon={<DataIcon size={24} />}
+                  tone="primary"
+                  label="Used this month"
+                  value={split(formatBytes(m().down + m().up))[0]}
+                  unit={split(formatBytes(m().down + m().up))[1]}
+                  note={`↓ ${formatBytes(m().down)} · ↑ ${formatBytes(m().up)} · since ${monthStartLabel(new Date())}`}
+                />
+              )}
+            </Show>
           }
         >
-          {(m) => (
+          {(p) => (
             <Stat
               icon={<DataIcon size={24} />}
               tone="primary"
-              label="Used this month"
-              value={split(formatBytes(m().down + m().up))[0]}
-              unit={split(formatBytes(m().down + m().up))[1]}
-              note={`↓ ${formatBytes(m().down)} · ↑ ${formatBytes(m().up)} · since ${monthStartLabel(new Date())}`}
+              label="Used this cycle"
+              value={split(formatBytes(p().up + p().down))[0]}
+              unit={split(formatBytes(p().up + p().down))[1]}
+              note={planNote(p())}
+              extra={planOutlook(p())}
             />
           )}
         </Show>

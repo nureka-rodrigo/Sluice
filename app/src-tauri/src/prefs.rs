@@ -6,6 +6,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
+use crate::plan::{Plan, Told};
+
 /// How speeds are written, as `RateUnit` in the front end.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -21,6 +23,8 @@ pub struct Prefs {
     /// Closing the window leaves Sluice next to the clock.
     pub keep_in_tray: bool,
     pub rate_unit: RateUnit,
+    pub plan: Plan,
+    pub plan_told: Option<Told>,
 }
 
 impl Default for Prefs {
@@ -28,6 +32,8 @@ impl Default for Prefs {
         Self {
             keep_in_tray: true,
             rate_unit: RateUnit::default(),
+            plan: Plan::default(),
+            plan_told: None,
         }
     }
 }
@@ -128,6 +134,7 @@ mod tests {
         let defaults = Prefs {
             keep_in_tray: true,
             rate_unit: RateUnit::Bits,
+            ..Prefs::default()
         };
         assert_eq!(load(&path), defaults);
         for text in ["", "{", "[false,\"bytes\"]", r#"{"keep_in_tray":"yes"}"#] {
@@ -143,6 +150,14 @@ mod tests {
         let chosen = Prefs {
             keep_in_tray: false,
             rate_unit: RateUnit::Bytes,
+            plan: Plan {
+                enabled: true,
+                ..Plan::default()
+            },
+            plan_told: Some(Told {
+                cycle: 2_026_120_500,
+                percent: 50,
+            }),
         };
         save(&path, chosen).unwrap(); // creates the folder
         assert_eq!(load(&path), chosen);
@@ -150,8 +165,8 @@ mod tests {
         assert_eq!(
             load(&path),
             Prefs {
-                keep_in_tray: true,
-                rate_unit: RateUnit::Bytes
+                rate_unit: RateUnit::Bytes,
+                ..Prefs::default()
             }
         );
     }

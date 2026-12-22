@@ -7,6 +7,7 @@ import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { AppearanceIcon, BlockIcon, DataIcon, PowerIcon, ServiceIcon, UpdateIcon, WarningIcon } from "../icons";
 import { Segmented, SettingRow, SettingsCard, Switch } from "../SettingsParts";
+import DataPlanCard from "./DataPlanCard";
 import { serviceTone } from "../serviceTone";
 import {
   actionLabel,
@@ -365,6 +366,8 @@ export default function Settings(props: Props) {
           />
         </SettingRow>
       </SettingsCard>
+
+      <DataPlanCard inTauri={props.inTauri} />
 
       <SettingsCard
         id="settings-data"

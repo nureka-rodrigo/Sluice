@@ -49,3 +49,11 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] Double-click the tray icon: the popup opens once. Open the popup right after a restart, before any Sluice window.
 - [ ] Start Sluice twice in quick succession: one window.
 
+## Data plan
+
+- [x] With the installed service, a 0.1 GB allowance is read and the 100% warning is recorded (2026-12-22, test copy, so no toast). With the plan on the tray held 4.2 MB private and 0.09% of one core.
+- [ ] An installed copy shows the toast, and a click on it opens the window.
+- [ ] The portable ZIP: a toast may not show, as it has no Start menu entry.
+- [ ] The Live card against your provider's figure, after a reset day and across it.
+- [ ] Keyboard use of the day and hour dropdowns.
+
