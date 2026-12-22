@@ -14,6 +14,7 @@
 
 - **Live, per app.** See the download and upload rate of every app right now, with a rolling activity graph and today's peaks. The graph can also show the last hour, day or week.
 - **Apps.** A table of every app using the network, with its download, upload and total, and a short trend line for the last minute.
+- **Block.** Cut an app off from the network with one switch, and see every block in one place. Windows asks for admin approval for each change, unless you switch that off in Settings. A block stops the program's own traffic. Windows still does name lookups and background downloads for it.
 - **Connections.** Every open TCP connection and UDP flow, grouped by app, with its state and remote address. Search, sort, and filter by protocol or by internet versus local traffic.
 - **Traffic history.** Usage by app, by remote host and by type of traffic over the last 5 minutes up to a year, with an internet-versus-local split. Drag the time scrubber to zoom, click an app, host or type to filter, and export what you see to CSV.
 - **Long memory.** Per-minute detail is kept for 31 days and per-day totals for 2 years, in a local database.
@@ -52,7 +53,7 @@ Run the newer `Sluice_<version>_x64-setup.exe` over the old one. It upgrades in 
 
 ### Uninstall
 
-Open **Settings**, then **Apps**, then **Installed apps**, find **Sluice** and choose **Uninstall**. By default your history and settings are kept. Tick **Also delete my history and settings** to remove them too. History lives in `C:\ProgramData\Sluice`, which only administrators can open.
+Open **Settings**, then **Apps**, then **Installed apps**, find **Sluice** and choose **Uninstall**. Uninstalling lifts every block. By default your history and settings are kept, and a reinstall brings the blocks back. Tick **Also delete my history and settings** to remove them too. History lives in `C:\ProgramData\Sluice`, which only administrators can open.
 
 If you used the portable ZIP, open Sluice's **Settings** and use the Service card's **Uninstall** to remove the service, then delete the unpacked folder and `C:\Program Files\Sluice`.
 
@@ -94,7 +95,7 @@ crates/sluice-core          types, Capture/Limiter traits, rate engine
 crates/sluice-store         SQLite history and rollups
 crates/sluice-ipc           daemon <-> client protocol
 crates/sluice-capture-win   ETW + Win32 connection tables
-crates/sluice-limit-win     limiting backend (not used yet)
+crates/sluice-limit-win     blocking apps with Windows Firewall
 crates/sluice-*-linux       Linux backends (stubs for now)
 crates/sluice-daemon        sluiced, the privileged service
 crates/sluice-cli           sluice, scriptable CLI with JSON output
