@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaPath, fraction, moveHandle, moveWindow, pairOf, selectionOf, snapTime, timeAt, visible, windowBucket } from "./scrubberData.ts";
+import { areaPath, fraction, moveHandle, moveWindow, pairOf, selectionOf, snapTime, timeAt, visible, windowBucket, spikeSelection } from "./scrubberData.ts";
 
 const LO = 1_000_000;
 const B = 60;
@@ -58,11 +58,11 @@ test("a window that covers everything is no selection, and one at the right edge
 });
 
 test("a selection that the overview has slid past is not visible", () => {
-  assert.equal(visible(null, LO, B), false);
-  assert.equal(visible({ from: LO + 600, to: null }, LO, B), true);
-  assert.equal(visible({ from: LO + 600, to: LO + 1_200 }, LO, B), true);
-  assert.equal(visible({ from: LO - 900, to: LO + 60 }, LO, B), false);
-  assert.equal(visible({ from: LO - 900, to: LO - 100 }, LO, B), false);
+  assert.equal(visible(null, LO), false);
+  assert.equal(visible({ from: LO + 600, to: null }, LO), true);
+  assert.equal(visible({ from: LO + 600, to: LO + 1_200 }, LO), true);
+  assert.equal(visible({ from: LO - 900, to: LO + 59 }, LO), false);
+  assert.equal(visible({ from: LO - 900, to: LO - 100 }, LO), false);
 });
 
 test("the area path is a closed curve scaled to the largest value", () => {
@@ -102,4 +102,32 @@ test("a sliding window stops at the edges instead of shrinking", () => {
   // Slid to the right edge it follows now again.
   const edge = moveWindow(w, 99_999, LO, HI, B);
   assert.deepEqual(selectionOf(edge, LO, HI, B), { from: HI - 600, to: null });
+});
+
+test("a click picks the moment around it", () => {
+  // An hour of minute buckets.
+  assert.deepEqual(spikeSelection(605, 60, 0, 3600), { from: 540, to: 720 });
+  // The fine graph has five-second buckets, the history only minutes.
+  assert.deepEqual(spikeSelection(605, 5, 0, 3600), { from: 540, to: 720 });
+  // At the start and at the live end, closed both times.
+  assert.deepEqual(spikeSelection(10, 60, 0, 3600), { from: 0, to: 120 });
+  assert.deepEqual(spikeSelection(3599, 60, 0, 3600), { from: 3480, to: 3600 });
+  // A day is picked alone, and the one whose point is nearest.
+  assert.deepEqual(spikeSelection(200_000, 86_400, 0, 864_000), { from: 172_800, to: 259_200 });
+  assert.deepEqual(spikeSelection(9.95 * 86_400, 86_400, 0, 30 * 86_400), { from: 864_000, to: 950_400 });
+  assert.equal(spikeSelection(-5, 60, 0, 3600), null);
+  assert.equal(spikeSelection(30, 60, 0, 120), null, "all of it is picked already");
+});
+
+test("what a click picks can be seen on every graph", () => {
+  for (const bucket of [60, 300, 3600, 86_400]) {
+    const hi = 50 * bucket;
+    for (const t of [0, hi / 2, hi - 1]) {
+      assert.ok(visible(spikeSelection(t, bucket, 0, hi), 0), `${bucket} at ${t}`);
+    }
+  }
+  // A second click on the finer graph of a picked part.
+  assert.ok(visible(spikeSelection(1800, 60, 0, 50 * 3600), 0));
+  // Still seen when the overview has moved on a bucket.
+  assert.ok(visible(spikeSelection(0, 60, 0, 3600), 60));
 });

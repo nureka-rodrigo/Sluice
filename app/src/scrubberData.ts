@@ -80,9 +80,30 @@ export function selectionOf(pair: Pair, lo: number, hi: number, bucket: number):
   return { from: pair.from, to: open ? null : pair.to };
 }
 
-/** True when the selection still has a window inside the overview (the overview moves on as time passes). */
-export function visible(sel: Selection | null, lo: number, bucket: number): boolean {
-  return sel !== null && (sel.to === null || sel.to - Math.max(lo, sel.from) >= minSpan(bucket));
+/**
+ * The part around a click at `t` on the graph: the nearest point's bucket and
+ * one on each side, or that day alone. A bucket is plotted at its start. The
+ * part is closed, so it stays on the moment picked. `null` when it is the whole
+ * overview, or `t` is outside it. Nothing finer than a minute is kept.
+ */
+export function spikeSelection(t: number, bucket: number, lo: number, hi: number): Selection | null {
+  if (t < lo || t >= hi) return null;
+  const b = Math.max(bucket, 60);
+  const nearest = Math.min(Math.round((t - lo) / b), Math.ceil((hi - lo) / b) - 1);
+  const at = lo + nearest * b;
+  const around = b >= 86_400 ? 0 : b;
+  const from = Math.max(lo, at - around);
+  const to = Math.min(hi, at + b + around);
+  return from <= lo && to >= hi ? null : { from, to };
+}
+
+/**
+ * True when some of the selection is still inside the overview (the overview
+ * moves on as time passes). A part picked by a click can be narrower than the
+ * scrubber's handles go.
+ */
+export function visible(sel: Selection | null, lo: number): boolean {
+  return sel !== null && (sel.to === null || sel.to - Math.max(lo, sel.from) >= 60);
 }
 
 /**

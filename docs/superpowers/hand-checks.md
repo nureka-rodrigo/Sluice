@@ -100,3 +100,8 @@ Do these on a PC you can reach in person.
 - [ ] A decline at the admin prompt changes nothing.
 - [ ] With the service stopped while cut off: the banner is still there after reopening the app, and Restore brings the network back.
 - [ ] WSL2 and a Hyper-V machine lose the network too. If they do not, the question has to say so.
+
+## Click a spike
+
+- [ ] Clicking a peak on the Traffic graph picks that moment on every range, the lists show what moved then, and the reset button returns.
+- [ ] Clicks still land where pointed after the graph has scrolled, resized and changed theme.

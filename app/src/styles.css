@@ -1232,6 +1232,7 @@ col.col-num {
   opacity: 0.5;
   transition-delay: 200ms;
 }
+.chart--pick .u-over { cursor: pointer; }
 .chart__plot {
   position: absolute;
   inset: 0;

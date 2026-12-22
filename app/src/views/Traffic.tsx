@@ -25,7 +25,7 @@ import FilterBar from "../FilterBar";
 import Loading from "../Loading";
 import RangeButtons from "../RangeButtons";
 import Scrubber from "../Scrubber";
-import { visible, type Selection } from "../scrubberData";
+import { spikeSelection, visible, type Selection } from "../scrubberData";
 import SummaryBar from "../SummaryBar";
 import {
   appItems,
@@ -106,7 +106,7 @@ export default function Traffic(props: Props) {
   const sel = createMemo(() => {
     const o = overview();
     const p = picked();
-    return o !== null && visible(p, o.window[0], o.bucket) ? p : null;
+    return o !== null && visible(p, o.window[0]) ? p : null;
   });
 
   // The picked part, read at a resolution of its own.
@@ -148,6 +148,12 @@ export default function Traffic(props: Props) {
     const g = graph();
     if (!g) return null;
     const series = replySeries({ buckets: g.drawn }, g.bucket, Date.now() / 1000);
+    // One bucket is a single point, which draws nothing: show it as a level line.
+    if (series.t.length === 1) {
+      series.t.push(series.t[0] + g.bucket - 1);
+      series.down.push(series.down[0]);
+      series.up.push(series.up[0]);
+    }
     const window = g.window ?? ([series.t[0], series.t[series.t.length - 1] + g.bucket] as [number, number]);
     // A range that ends now scrolls with the clock, a bucket behind so the newest one slides in. The whole
     // graph only: a picked part is a fixed stretch, and day buckets move too slowly to show it.
@@ -188,6 +194,16 @@ export default function Traffic(props: Props) {
   const pickRange = (id: RangeId) => {
     setPicked(null);
     setRange(id);
+  };
+
+  // A click on the graph picks that moment, and the lists show what used it.
+  const pickSpike = (t: number) => {
+    const o = overview();
+    const g = graph();
+    // While the graph still shows something else, its times mean nothing.
+    if (!o || !g || unavailable() || !fresh()) return;
+    const spike = spikeSelection(t, g.bucket, o.window[0], o.window[1]);
+    if (spike) setPicked(spike);
   };
 
   const save = async (what: ExportKind) => {
@@ -255,7 +271,7 @@ export default function Traffic(props: Props) {
             </div>
           }
         >
-          {(c) => <ActivityChart series={c().series} window={c().window} follow={c().follow} stale={!fresh()} />}
+          {(c) => <ActivityChart series={c().series} window={c().window} follow={c().follow} stale={!fresh()} onPick={pickSpike} />}
         </Show>
         <Show when={overview()}>
           {(o) => (
