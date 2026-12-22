@@ -67,6 +67,7 @@ pub struct State {
     pub partial: BTreeSet<AppId>,
     /// Reading the caps finds none, as when WMI does not answer.
     pub blind_caps: bool,
+    pub lockdown: bool,
 }
 
 /// A firewall in memory. The test keeps the other handle on its state.
@@ -132,6 +133,19 @@ impl Limiter for Fake {
             return Err(Error::Backend("no".into()));
         }
         self.change(app, |a| a.up_bps = up_bps)
+    }
+
+    fn set_lockdown(&mut self, on: bool) -> Result<()> {
+        let mut state = self.state();
+        if state.fail {
+            return Err(Error::Backend("no".into()));
+        }
+        state.lockdown = on;
+        Ok(())
+    }
+
+    fn locked_down(&mut self) -> Result<bool> {
+        Ok(self.state().lockdown)
     }
 
     fn remove(&mut self, app: &AppId) -> Result<()> {

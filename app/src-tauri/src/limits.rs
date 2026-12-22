@@ -38,6 +38,9 @@ pub enum Change {
         app: String,
         quota: Option<Quota>,
     },
+    Lockdown {
+        on: bool,
+    },
     Prompt {
         on: bool,
     },
@@ -89,6 +92,9 @@ fn arguments(change: &Change) -> Option<String> {
                 };
                 format!("{command} {} {period}", q.bytes)
             }),
+        Change::Lockdown { on } => {
+            Some(format!("limit lockdown {}", if *on { "on" } else { "off" }))
+        }
         Change::Prompt { on } => Some(format!("limit prompt {}", if *on { "on" } else { "off" })),
     }
 }
@@ -121,6 +127,7 @@ fn unelevated_request(change: &Change) -> Option<Request> {
             app: AppId(app.clone()),
             quota: *quota,
         }),
+        Change::Lockdown { on } => Some(Request::SetLockdown { on: *on }),
         Change::Prompt { .. } => None,
     }
 }
@@ -207,6 +214,10 @@ mod tests {
         assert_eq!(
             arguments(&Change::Prompt { on: false }).unwrap(),
             "limit prompt off"
+        );
+        assert_eq!(
+            arguments(&Change::Lockdown { on: true }).unwrap(),
+            "limit lockdown on"
         );
         assert_eq!(
             arguments(&Change::Prompt { on: true }).unwrap(),

@@ -76,6 +76,14 @@ impl Limiter for WindowsLimiter {
         }
     }
 
+    fn set_lockdown(&mut self, on: bool) -> Result<()> {
+        self.firewall.lockdown(on)
+    }
+
+    fn locked_down(&mut self) -> Result<bool> {
+        self.firewall.locked_down()
+    }
+
     fn remove(&mut self, app: &AppId) -> Result<()> {
         let block = self.firewall.unblock(app);
         let cap = self.qos.remove(app);

@@ -566,6 +566,7 @@ fn limit_request(limit: LimitCommand) -> Request {
             app: AppId(normalise_path(&path)),
             quota,
         },
+        LimitCommand::Lockdown(on) => Request::SetLockdown { on },
         LimitCommand::Prompt(on) => Request::SetLimitPrompt { on },
     }
 }
@@ -776,6 +777,13 @@ fn uninstall_command(name: &str, purge_data: bool) -> Result<()> {
             Ok(0) => {}
             Ok(_) => println!("Removed Sluice's firewall rules and upload caps."),
             Err(e) => eprintln!("sluiced: warning: could not remove the rules from Windows: {e}"),
+        }
+        // A later install must not cut the network off by surprise.
+        let db = datadir::data_dir().join("history.db");
+        if !purge_data && db.is_file() {
+            if let Err(e) = sluice_store::Store::open(&db).and_then(|s| s.set_lockdown(false)) {
+                eprintln!("sluiced: warning: could not clear the lockdown: {e}");
+            }
         }
     }
     if purge_data {

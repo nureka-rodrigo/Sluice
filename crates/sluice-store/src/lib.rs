@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS known_programs (
 
 /// The `settings` key for asking for admin approval to change limits.
 const LIMIT_PROMPT: &str = "limit_prompt";
+const LOCKDOWN: &str = "lockdown";
 
 /// A limit as stored. `app` is the executable path.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -395,6 +396,27 @@ impl Store {
         self.conn.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
             params![LIMIT_PROMPT, if on { "on" } else { "off" }],
+        )?;
+        Ok(())
+    }
+
+    /// Whether the user has cut everything off.
+    pub fn lockdown(&self) -> Result<bool> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![LOCKDOWN],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(value.as_deref() == Some("on"))
+    }
+
+    pub fn set_lockdown(&self, on: bool) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            params![LOCKDOWN, if on { "on" } else { "off" }],
         )?;
         Ok(())
     }

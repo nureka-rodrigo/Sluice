@@ -159,6 +159,27 @@ export function promptFailed(result: Elevated): string | null {
   }
 }
 
+/** The same for cutting everything off, or restoring it. */
+export function lockdownFailed(on: boolean, result: Elevated): string | null {
+  switch (result.result) {
+    case "done":
+      return null;
+    case "cancelled":
+      return "The change was cancelled.";
+    case "failed":
+      return `Could not ${on ? "cut off" : "restore"} the network (code ${result.code}).`;
+    case "no_daemon_exe":
+      return NO_DAEMON;
+  }
+}
+
+/** What the banner says, or `null` while nothing is cut off or chosen to be. */
+export function lockdownText(state: Pick<LimitsReply, "lockdown" | "lockdown_active">): string | null {
+  if (state.lockdown && state.lockdown_active) return "All network access is cut off.";
+  if (state.lockdown) return "You cut off the network, but it is not in effect.";
+  return state.lockdown_active ? "The network is still cut off." : null;
+}
+
 /** What to say when a block was accepted and is still not in effect. */
 export function blockDidNothing(reply: LimitsReply | null, app: string): string | null {
   const rule = limitOf(reply, app);

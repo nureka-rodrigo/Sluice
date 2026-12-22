@@ -71,6 +71,7 @@ struct Seen {
     at: Instant,
     applied: Vec<Applied>,
     problems: Problems,
+    locked_down: bool,
 }
 
 struct Inner {
@@ -468,6 +469,15 @@ impl Limits {
             return false;
         };
         let mut all = true;
+        // Unreadable, it is left as it is.
+        if let Ok(want) = self.history.with_store(|s| s.lockdown()) {
+            if inner.limiter.locked_down().ok() != Some(want) {
+                if let Err(e) = inner.limiter.set_lockdown(want) {
+                    tracing::warn!(error = %e, "could not restore the lockdown");
+                    all = false;
+                }
+            }
+        }
         // Whole blocks, and everything of ours, half blocks included.
         let read = inner
             .limiter
@@ -578,6 +588,25 @@ impl Limits {
         schedules.behind = true;
         schedules.retry_at = None;
         Err(failed.to_owned())
+    }
+
+    /// Cut every program off from the network, or restore it. Lifting works
+    /// even when the choice cannot be saved.
+    pub fn set_lockdown(&self, on: bool) -> Result<(), String> {
+        let mut inner = lock(&self.inner);
+        inner.seen = None;
+        if let Err(e) = inner.limiter.set_lockdown(on) {
+            tracing::warn!(error = %e, "could not change the lockdown");
+            return Err(FIREWALL.to_owned());
+        }
+        if let Err(e) = self.history.with_store(|s| s.set_lockdown(on)) {
+            tracing::warn!(error = %e, "could not save the lockdown");
+            if on {
+                let _ = inner.limiter.set_lockdown(false);
+            }
+            return Err(UNSAVED.to_owned());
+        }
+        Ok(())
     }
 
     /// Block `app`, or lift its block.
@@ -742,15 +771,22 @@ impl Limits {
                 Vec::new()
             });
             let problems = inner.limiter.problems(caps);
+            let locked_down = inner.limiter.locked_down().unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "could not read the firewall rules");
+                false
+            });
             inner.seen = Some(Seen {
                 at: Instant::now(),
                 applied,
                 problems,
+                locked_down,
             });
         }
         let seen = inner.seen.as_ref().expect("read above");
         let problem = seen.problems.block.clone();
         let cap_problem = seen.problems.cap.clone();
+        let lockdown = self.history.with_store(|s| s.lockdown()).unwrap_or(false);
+        let lockdown_active = problem.is_none() && seen.locked_down;
         let rules = rules
             .into_iter()
             .map(|r| {
@@ -774,6 +810,8 @@ impl Limits {
             .collect();
         Ok(LimitsReply {
             rules,
+            lockdown,
+            lockdown_active,
             prompt: self.prompt(),
             problem,
             cap_problem,
@@ -1093,6 +1131,28 @@ mod tests {
         history
             .with_store_mut(|store| store.add_traffic_batch(at, 0, &[row]))
             .unwrap();
+    }
+
+    #[test]
+    fn a_lockdown_is_kept_restored_and_lifted() {
+        let (limits, fake, history) = setup(true);
+        limits.set_lockdown(true).unwrap();
+        assert!(fake.state().lockdown);
+        let reply = limits.reply().unwrap();
+        assert!(reply.lockdown && reply.lockdown_active && reply.rules.is_empty());
+
+        // Someone removed the rule, and the service starts again.
+        fake.state().lockdown = false;
+        limits.reconcile();
+        assert!(fake.state().lockdown);
+
+        limits.set_lockdown(false).unwrap();
+        assert!(!fake.state().lockdown);
+        assert!(!history.with_store(|s| s.lockdown()).unwrap());
+
+        fake.state().fail = true;
+        assert_eq!(limits.set_lockdown(true), Err(FIREWALL.to_owned()));
+        assert!(!limits.reply().unwrap().lockdown, "not taken as chosen");
     }
 
     #[test]

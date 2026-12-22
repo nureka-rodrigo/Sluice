@@ -11,6 +11,8 @@ import {
   capRefusal,
   capToField,
   changeFailed,
+  lockdownFailed,
+  lockdownText,
   limitable,
   limitOf,
   limitsNote,
@@ -193,4 +195,13 @@ test("the fixed texts", () => {
   for (const text of [BLOCK_HINT, STOPPED_NOTE, promptHelper(true), promptHelper(false)]) {
     assert.ok(!text.includes(";"), text);
   }
+});
+
+test("a lockdown says whether it holds", () => {
+  const of = (lockdown: boolean, lockdown_active: boolean) => lockdownText({ lockdown, lockdown_active });
+  assert.equal(of(false, false), null);
+  assert.equal(of(true, true), "All network access is cut off.");
+  assert.equal(of(true, false), "You cut off the network, but it is not in effect.");
+  assert.equal(of(false, true), "The network is still cut off.");
+  assert.equal(lockdownFailed(false, { result: "failed", code: 1 }), "Could not restore the network (code 1).");
 });

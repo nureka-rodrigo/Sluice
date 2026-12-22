@@ -657,6 +657,7 @@ col.col-num {
   gap: 8px;
 }
 .cap-dialog__remove { margin-right: auto; }
+.lockdown__text { margin: 0; }
 .cap-dialog__section {
   display: flex;
   flex-direction: column;

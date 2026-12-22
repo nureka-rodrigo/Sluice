@@ -45,6 +45,18 @@ pub trait Limiter: Send {
     /// Cap `app`'s upload in bytes per second, or lift its cap. Its block is
     /// left as it is.
     fn set_cap(&mut self, app: &AppId, up_bps: Option<u64>) -> Result<()>;
+    /// Cut every program off from the network, or lift that. Per-app rules
+    /// are left as they are.
+    fn set_lockdown(&mut self, on: bool) -> Result<()> {
+        if on {
+            return Err(crate::Error::Unsupported("lockdown"));
+        }
+        Ok(())
+    }
+    /// Whether everything is cut off now.
+    fn locked_down(&mut self) -> Result<bool> {
+        Ok(false)
+    }
     /// Remove every rule for `app`. Removing a missing rule is not an error.
     fn remove(&mut self, app: &AppId) -> Result<()>;
     /// What each app has from Sluice and in effect in the OS. A block with

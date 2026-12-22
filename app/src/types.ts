@@ -251,6 +251,10 @@ export interface LimitStatus {
 
 export interface LimitsReply {
   rules: LimitStatus[];
+  /** The user has cut everything off. */
+  lockdown?: boolean;
+  /** Everything is cut off now. */
+  lockdown_active?: boolean;
   /** Changes need admin approval. */
   prompt: boolean;
   /** Why no block works on this PC now. */
@@ -282,6 +286,7 @@ export type LimitChange =
   | { kind: "uncap"; app: string }
   | { kind: "schedule"; app: string; schedule: Schedule | null }
   | { kind: "quota"; app: string; quota: Quota | null }
+  | { kind: "lockdown"; on: boolean }
   | { kind: "prompt"; on: boolean };
 
 /** What the Rust side keeps in `prefs.json`. */

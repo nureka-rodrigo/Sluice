@@ -3,9 +3,13 @@ import { Show } from "solid-js";
 import AlertsDialog from "./AlertsDialog";
 import { alerts, setAlertsOpen } from "./alertsStore";
 import { collapsed, setCollapsed } from "./drawerStore";
+import { lockdownText } from "./limits";
+import { limits, lockdown, pending, setConfirmLockdown } from "./limitsStore";
+import LockdownDialog from "./LockdownDialog";
 import {
   AppsIcon,
   BellIcon,
+  CutIcon,
   ConnectionsIcon,
   HeartIcon,
   HistoryIcon,
@@ -130,6 +134,19 @@ export default function Shell(props: Props) {
                 demo data
               </span>
             </Show>
+            <Show when={!lockdownText(lockdown())}>
+              <button
+                type="button"
+                class="icon-btn"
+                aria-label="Cut off all network access"
+                title="Cut off all network access"
+                aria-haspopup="dialog"
+                disabled={limits() === null || pending() !== null}
+                onClick={() => setConfirmLockdown(true)}
+              >
+                <CutIcon size={24} />
+              </button>
+            </Show>
             <button
               type="button"
               class="icon-btn bell"
@@ -157,6 +174,7 @@ export default function Shell(props: Props) {
         <main class="content">{props.children}</main>
       </div>
       <AlertsDialog />
+      <LockdownDialog />
       <Toast />
     </div>
   );

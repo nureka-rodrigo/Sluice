@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { formatRate } from "../format";
+import { lockdownText } from "../limits";
+import { lockdown, refreshLimits } from "../limitsStore";
 import { avatarLetter, topApps } from "../live";
 import { planOutlook } from "../plan";
 import { planStatus, readPlanStatus } from "../planStore";
@@ -21,6 +23,7 @@ export default function Popup() {
   onMount(() => {
     // The popup is built anew each time it opens, so one read is enough.
     void readPlanStatus(true);
+    void refreshLimits();
     const listening: Promise<UnlistenFn>[] = [
       listen<DaemonStatus>("daemon-status", (e) => {
         setStatus(e.payload);
@@ -74,6 +77,7 @@ export default function Popup() {
           </ul>
         </Match>
       </Switch>
+      <Show when={lockdownText(lockdown())}>{(text) => <p class="popup__note" role="status">{text()}</p>}</Show>
       <Show when={planStatus()}>{(p) => <p class="popup__note">{planOutlook(p())}</p>}</Show>
       <button type="button" class="btn btn--tonal popup__open" onClick={open}>Open Sluice</button>
     </main>

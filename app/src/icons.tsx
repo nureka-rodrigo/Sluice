@@ -117,6 +117,14 @@ export const BellIcon = icon(() => (
     <path d="M10 21h4" />
   </>
 ));
+/** A globe struck through: the network cut off. */
+export const CutIcon = icon(() => (
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18" />
+    <path d="M4 4l16 16" />
+  </>
+));
 export const DownIcon = icon(() => <path d="M12 4v14M6 12l6 6 6-6" />);
 
 /** An arrow up: upload. */
