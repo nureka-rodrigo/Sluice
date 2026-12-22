@@ -11,6 +11,20 @@ pub type ClientConnection = tokio::net::windows::named_pipe::NamedPipeClient;
 #[cfg(unix)]
 pub type ClientConnection = tokio::net::UnixStream;
 
+/// Who is on the other end of a connection the daemon serves.
+pub trait Caller {
+    /// Whether the client runs as an elevated administrator or as SYSTEM.
+    /// Ask after reading from it. Anything unclear is `false`.
+    fn is_admin(&self) -> bool;
+}
+
+/// In-memory streams, which tests serve: never an administrator.
+impl Caller for tokio::io::DuplexStream {
+    fn is_admin(&self) -> bool {
+        false
+    }
+}
+
 /// Connect to the daemon's default endpoint.
 pub async fn connect() -> io::Result<ClientConnection> {
     connect_at(default_endpoint()).await
@@ -55,15 +69,19 @@ mod windows {
         SE_KERNEL_OBJECT,
     };
     use windows_sys::Win32::Security::{
-        GetTokenInformation, IsWellKnownSid, TokenElevation, WinBuiltinAdministratorsSid,
-        WinLocalSystemSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
-        TOKEN_ELEVATION, TOKEN_QUERY,
+        CheckTokenMembership, CreateWellKnownSid, GetTokenInformation, IsWellKnownSid,
+        RevertToSelf, TokenElevation, WinBuiltinAdministratorsSid, WinLocalSystemSid,
+        OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_ELEVATION,
+        TOKEN_QUERY,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_WRITE_DATA, OPEN_EXISTING,
         SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
     };
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows_sys::Win32::System::Pipes::ImpersonateNamedPipeClient;
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetCurrentThread, OpenProcessToken, OpenThreadToken,
+    };
 
     use super::ClientConnection;
 
@@ -95,6 +113,63 @@ mod windows {
     /// final reply land, wait for the client to hang up before dropping.
     #[derive(Debug)]
     pub struct Connection(NamedPipeServer);
+
+    impl super::Caller for Connection {
+        /// Looks at the client's token by impersonating it for a moment. The
+        /// client connects at identification level, which is enough to ask
+        /// but not to act as it.
+        fn is_admin(&self) -> bool {
+            // SAFETY: an open server handle; on success this thread carries
+            // the client's token until `RevertToSelf` below. There is no
+            // `await` between the two.
+            if unsafe { ImpersonateNamedPipeClient(self.0.as_raw_handle()) } == 0 {
+                return false;
+            }
+            let admin = thread_token_is_admin();
+            // SAFETY: no arguments.
+            if unsafe { RevertToSelf() } == 0 {
+                // Carrying on as someone else would be worse than stopping.
+                std::process::abort();
+            }
+            admin
+        }
+    }
+
+    /// Whether this thread's token has the Administrators group enabled. A
+    /// normal token of an administrator has it for denying only, which does
+    /// not count.
+    fn thread_token_is_admin() -> bool {
+        let mut token = ptr::null_mut();
+        // SAFETY: the current-thread pseudo-handle needs no closing; on
+        // success `token` receives a new handle that we own. `1` opens it
+        // with the process's rights, as an identification token requires.
+        if unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token) } == 0 {
+            return false;
+        }
+        // SAFETY: `token` is valid and nothing else owns it.
+        let token = unsafe { OwnedHandle::from_raw_handle(token) };
+        // Room for the largest SID, aligned as one.
+        let mut sid = [0u32; 17];
+        let mut size = std::mem::size_of_val(&sid) as u32;
+        // SAFETY: the buffer is writable and `size` is its length in bytes.
+        let made = unsafe {
+            CreateWellKnownSid(
+                WinBuiltinAdministratorsSid,
+                ptr::null_mut(),
+                sid.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        if made == 0 {
+            return false;
+        }
+        let mut member = 0;
+        // SAFETY: an open token and the SID written above.
+        let checked = unsafe {
+            CheckTokenMembership(token.as_raw_handle(), sid.as_mut_ptr().cast(), &mut member)
+        };
+        checked != 0 && member != 0
+    }
 
     impl Drop for Connection {
         fn drop(&mut self) {
@@ -389,6 +464,13 @@ mod unix {
 
     /// The daemon's end of one client connection.
     pub type Connection = tokio::net::UnixStream;
+
+    /// Limiting is Windows only so far, so nobody counts as an administrator.
+    impl super::Caller for Connection {
+        fn is_admin(&self) -> bool {
+            false
+        }
+    }
 
     /// The daemon's side of the socket.
     pub struct Listener {
