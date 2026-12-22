@@ -7,6 +7,7 @@
 //! runs in a console or as a Windows service (see `service.rs`). Upload caps
 //! come later.
 
+mod alerts;
 mod apps;
 mod cli;
 mod connections;

@@ -142,6 +142,19 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin + Caller>(
                 });
                 send(&mut stream, &response).await?;
             }
+            Request::Alerts { after } => {
+                let reply = match &history {
+                    Some(history) => history
+                        .alerts(after)
+                        .await
+                        .map(|reply| Response::Alerts { reply }),
+                    None => Err(HISTORY_UNAVAILABLE),
+                };
+                let response = reply.unwrap_or_else(|message| Response::Error {
+                    message: message.into(),
+                });
+                send(&mut stream, &response).await?;
+            }
             Request::Recent => {
                 let response = match &history {
                     Some(history) => Response::Recent {
@@ -301,6 +314,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::History { .. } => "History",
         Request::Traffic { .. } => "Traffic",
         Request::Recent => "Recent",
+        Request::Alerts { .. } => "Alerts",
         Request::SetBlocked { .. } => "SetBlocked",
         Request::SetCap { .. } => "SetCap",
         Request::RemoveLimit { .. } => "RemoveLimit",
@@ -869,6 +883,46 @@ mod tests {
                 filter: Default::default(),
             },
         }
+    }
+
+    #[tokio::test]
+    async fn a_minute_with_a_new_program_is_told_as_an_alert() {
+        let history = History::in_memory();
+        // Past the quiet day of a database made just now.
+        history.with_store(|s| s.end_quiet().unwrap());
+        history
+            .write_traffic(crate::traffic::ClosedTraffic {
+                minute: crate::history::unix_secs() / 60,
+                rows: vec![crate::traffic::TrafficEntry {
+                    app: sluice_core::AppId("a.exe".into()),
+                    name: "A".into(),
+                    host: "example.com".into(),
+                    kind: "HTTPS",
+                    scope: sluice_store::Scope::Internet,
+                    up: 1,
+                    down: 2,
+                }],
+            })
+            .await;
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (_tx, rx) = watch::channel(snap(0));
+        let (_frames, frames_rx) = watch::channel(conns(0));
+        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history), None));
+        let mut client = client;
+        handshake(&mut client).await;
+
+        write_frame(&mut client, &Request::Alerts { after: 0 })
+            .await
+            .unwrap();
+
+        let Response::Alerts { reply } = read_frame::<_, Response>(&mut client).await.unwrap()
+        else {
+            panic!("not an alerts reply");
+        };
+        assert_eq!(reply.latest, 1);
+        assert_eq!(reply.alerts.len(), 1);
+        assert_eq!(reply.alerts[0].kind, sluice_ipc::AlertKind::NewApp);
+        assert_eq!(reply.alerts[0].app, "a.exe");
     }
 
     #[tokio::test]

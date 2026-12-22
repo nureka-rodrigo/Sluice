@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -68,6 +68,11 @@ pub enum Request {
     /// [`Response::Traffic`]; the connection stays usable afterwards.
     Traffic {
         query: TrafficQuery,
+    },
+    /// The alerts numbered above `after`. One request, one
+    /// [`Response::Alerts`]; the connection stays usable afterwards.
+    Alerts {
+        after: i64,
     },
     /// Total traffic of the last few minutes in five-second buckets, from
     /// memory. One request, one [`Response::Recent`]; the connection stays
@@ -125,6 +130,9 @@ pub enum Response {
     Traffic {
         reply: TrafficReply,
     },
+    Alerts {
+        reply: AlertsReply,
+    },
     Recent {
         reply: RecentReply,
     },
@@ -178,6 +186,41 @@ pub struct Snapshot {
     /// How many connections are open now; the rows are on the connection
     /// stream.
     pub connections: ConnectionCounts,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertKind {
+    /// A program's first internet traffic.
+    NewApp,
+    /// Far more upload than the app usually does.
+    UnusualUpload,
+}
+
+/// Something worth telling the user about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alert {
+    /// Rises with each alert and is never used again, until the history is
+    /// deleted and the count starts over.
+    pub id: i64,
+    /// Unix seconds.
+    pub at: i64,
+    pub kind: AlertKind,
+    /// The executable's path when the alert was raised.
+    pub app: String,
+    pub name: String,
+    /// Bytes uploaded, for an unusual upload, else 0.
+    pub bytes: u64,
+}
+
+/// The answer to [`Request::Alerts`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AlertsReply {
+    /// The newest of those asked for, at most 100, oldest first.
+    pub alerts: Vec<Alert>,
+    /// The number of the newest alert there is, or 0 with none. Below the
+    /// number asked after means the count started over.
+    pub latest: i64,
 }
 
 /// What usage history to read. The daemon validates it and answers with an
@@ -581,6 +624,30 @@ mod tests {
         assert!(matches!(err, Error::TooLarge(n) if n == MAX_FRAME + 1));
     }
 
+    #[test]
+    fn alerts_json() {
+        assert_eq!(
+            serde_json::to_string(&Request::Alerts { after: 3 }).unwrap(),
+            r#"{"type":"alerts","after":3}"#
+        );
+        let reply = Response::Alerts {
+            reply: AlertsReply {
+                alerts: vec![Alert {
+                    id: 4,
+                    at: 5,
+                    kind: AlertKind::UnusualUpload,
+                    app: "a.exe".into(),
+                    name: "A".into(),
+                    bytes: 6,
+                }],
+                latest: 4,
+            },
+        };
+        let json = r#"{"type":"alerts","reply":{"alerts":[{"id":4,"at":5,"kind":"unusual_upload","app":"a.exe","name":"A","bytes":6}],"latest":4}}"#;
+        assert_eq!(serde_json::to_string(&reply).unwrap(), json);
+        assert_eq!(serde_json::from_str::<Response>(json).unwrap(), reply);
+    }
+
     #[tokio::test]
     async fn version_mismatch_round_trips_through_a_frame() {
         let (mut a, mut b) = tokio::io::duplex(1024);
@@ -596,7 +663,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":8,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":9,"daemon_version":"1.2.3"}"#
         );
     }
 

@@ -12,8 +12,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::transport::{self, ClientConnection};
 use crate::{
-    read_frame, write_frame, ConnectionsFrame, HistoryQuery, HistoryReply, LimitsReply,
-    RecentReply, Request, Response, Snapshot, TrafficQuery, TrafficReply, PROTOCOL_VERSION,
+    read_frame, write_frame, AlertsReply, ConnectionsFrame, HistoryQuery, HistoryReply,
+    LimitsReply, RecentReply, Request, Response, Snapshot, TrafficQuery, TrafficReply,
+    PROTOCOL_VERSION,
 };
 
 /// Why a client could not connect, subscribe or keep reading.
@@ -127,6 +128,25 @@ where
 pub async fn query_traffic(query: &TrafficQuery) -> Result<TrafficReply, ClientError> {
     let stream = transport::connect().await.map_err(connect_error)?;
     query_traffic_over(verified(stream)?, query).await
+}
+
+/// Connect to the daemon's default endpoint and ask for the alerts numbered
+/// above `after`: one request, one answer, then the connection closes.
+pub async fn query_alerts(after: i64) -> Result<AlertsReply, ClientError> {
+    let stream = transport::connect().await.map_err(connect_error)?;
+    query_alerts_over(verified(stream)?, after).await
+}
+
+/// [`query_alerts`] over `stream`, without the owner check: tests only.
+pub async fn query_alerts_over<S>(stream: S, after: i64) -> Result<AlertsReply, ClientError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut stream = greet_and_send(stream, &Request::Alerts { after }).await?;
+    match read_response(&mut stream).await? {
+        Response::Alerts { reply } => Ok(reply),
+        other => Err(unexpected(other)),
+    }
 }
 
 /// Connect to the daemon's default endpoint and ask for the last few minutes

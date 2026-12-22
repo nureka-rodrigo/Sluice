@@ -10,11 +10,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::Context;
 use sluice_core::{AppId, AppInfo, Direction};
 use sluice_ipc::{
-    ByteTotals, HistoryApp, HistoryBucket, HistoryQuery, HistoryReply, RecentReply, ScopeTotals,
-    TrafficHost, TrafficKind, TrafficQuery, TrafficReply,
+    Alert, AlertKind, AlertsReply, ByteTotals, HistoryApp, HistoryBucket, HistoryQuery,
+    HistoryReply, RecentReply, ScopeTotals, TrafficHost, TrafficKind, TrafficQuery, TrafficReply,
 };
 use sluice_store::{Query, Store, TrafficFilter, TrafficRow, UsageRow};
 
+use crate::alerts::Watch;
 use crate::datadir;
 use crate::recent::RecentRing;
 use crate::traffic::{ClosedTraffic, TrafficBuffer};
@@ -133,6 +134,7 @@ pub struct Recorder {
 pub struct History {
     store: Arc<Mutex<Store>>,
     recorder: Arc<Mutex<Recorder>>,
+    watch: Arc<Mutex<Watch>>,
 }
 
 impl History {
@@ -157,6 +159,7 @@ impl History {
         Self {
             store: Arc::new(Mutex::new(store)),
             recorder: Arc::new(Mutex::new(Recorder::default())),
+            watch: Arc::default(),
         }
     }
 
@@ -248,11 +251,14 @@ impl History {
                 down: r.down,
             })
             .collect();
-        if let Err(e) =
-            self.lock()
-                .add_traffic_batch(closed.minute * 60, local_offset_secs(), &rows)
-        {
+        let mut store = self.lock();
+        if let Err(e) = store.add_traffic_batch(closed.minute * 60, local_offset_secs(), &rows) {
             tracing::warn!(error = %e, "could not write traffic detail");
+            return;
+        }
+        let mut watch = self.watch.lock().unwrap_or_else(|e| e.into_inner());
+        if let Err(e) = watch.look(&store, closed, unix_secs()) {
+            tracing::warn!(error = %e, "could not check for alerts");
         }
     }
 
@@ -299,6 +305,39 @@ impl History {
         self.recorder()
             .recent
             .reply(u64::try_from(now_ms).unwrap_or(0))
+    }
+
+    /// The alerts numbered above `after`, or why they cannot be read.
+    pub async fn alerts(&self, after: i64) -> Result<AlertsReply, &'static str> {
+        let history = self.clone();
+        let result = tokio::task::spawn_blocking(move || history.lock().alerts_after(after)).await;
+        match result {
+            Ok(Ok((alerts, latest))) => Ok(AlertsReply {
+                alerts: alerts
+                    .into_iter()
+                    .map(|a| Alert {
+                        id: a.id,
+                        at: a.at,
+                        kind: match a.kind {
+                            sluice_store::AlertKind::NewApp => AlertKind::NewApp,
+                            sluice_store::AlertKind::UnusualUpload => AlertKind::UnusualUpload,
+                        },
+                        app: a.app,
+                        name: a.name,
+                        bytes: a.bytes,
+                    })
+                    .collect(),
+                latest,
+            }),
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "could not read alerts");
+                Err("could not read alerts")
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "alert query did not finish");
+                Err("could not read alerts")
+            }
+        }
     }
 
     /// Answer a traffic query, or say why not. Errors carry no internals.
@@ -547,6 +586,7 @@ mod tests {
         let after = History {
             store: before.store.clone(),
             recorder: Arc::default(),
+            watch: Arc::default(),
         };
         after.restore_recent();
 

@@ -14,7 +14,7 @@ use super::{
     MAX_OFFSET_SECS, MINUTE, OTHER_NAME,
 };
 
-const HOUR: i64 = 3_600;
+pub(crate) const HOUR: i64 = 3_600;
 
 /// A query whose window starts within this many hours of now reads minutes.
 pub const MINUTE_TIER_HOURS: i64 = 24;
