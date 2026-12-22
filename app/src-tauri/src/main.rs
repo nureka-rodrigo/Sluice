@@ -7,6 +7,7 @@ mod elevate;
 mod export;
 mod icons;
 mod limits;
+mod prefs;
 mod service;
 mod update;
 
@@ -28,6 +29,8 @@ fn main() {
         .manage(icons::IconCache::default())
         .manage(daemon::ConnectionsTask::default())
         .setup(|app| {
+            let config = tauri::Manager::path(app).app_config_dir()?;
+            tauri::Manager::manage(app, prefs::PrefsState::new(config.join("prefs.json")));
             daemon::spawn(app.handle().clone());
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -55,7 +58,9 @@ fn main() {
             limits::limits_list,
             limits::limits_change,
             autostart::autostart_state,
-            autostart::autostart_set
+            autostart::autostart_set,
+            prefs::prefs_get,
+            prefs::prefs_set_rate_unit
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sluice");

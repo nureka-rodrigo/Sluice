@@ -1,0 +1,169 @@
+//! The settings the Rust side needs while there is no window. They live in a
+//! small JSON file in the app's config folder, not in web storage.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use serde::{Deserialize, Serialize};
+
+/// How speeds are written, as `RateUnit` in the front end.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum RateUnit {
+    #[default]
+    Bits,
+    Bytes,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub struct Prefs {
+    /// Closing the window leaves Sluice next to the clock.
+    pub keep_in_tray: bool,
+    pub rate_unit: RateUnit,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            keep_in_tray: true,
+            rate_unit: RateUnit::default(),
+        }
+    }
+}
+
+/// What the file says, or the defaults when it is missing or broken.
+pub fn load(path: &Path) -> Prefs {
+    std::fs::read(path)
+        .ok()
+        // A struct would also parse from an array, which is not ours.
+        .filter(|bytes| bytes.trim_ascii_start().starts_with(b"{"))
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Write the file, whole or not at all.
+pub fn save(path: &Path, prefs: Prefs) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let part = path.with_extension("json.part");
+    std::fs::write(&part, serde_json::to_vec(&prefs)?)?;
+    std::fs::rename(&part, path)
+}
+
+/// The preferences in use, and the file they are kept in. Managed state.
+pub struct PrefsState {
+    path: PathBuf,
+    now: Mutex<Prefs>,
+}
+
+impl PrefsState {
+    pub fn new(path: PathBuf) -> Self {
+        let now = Mutex::new(load(&path));
+        Self { path, now }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Prefs> {
+        self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn get(&self) -> Prefs {
+        *self.lock()
+    }
+
+    /// Change and save. A change that cannot be saved is not made.
+    pub fn update(&self, change: impl FnOnce(&mut Prefs)) -> Result<Prefs, String> {
+        let mut now = self.lock();
+        let mut next = *now;
+        change(&mut next);
+        if next != *now {
+            save(&self.path, next).map_err(|e| format!("could not save the setting: {e}"))?;
+            *now = next;
+        }
+        Ok(next)
+    }
+}
+
+#[tauri::command]
+pub fn prefs_get(state: tauri::State<'_, PrefsState>) -> Prefs {
+    state.get()
+}
+
+#[tauri::command]
+pub fn prefs_set_rate_unit(
+    state: tauri::State<'_, PrefsState>,
+    unit: RateUnit,
+) -> Result<(), String> {
+    state.update(|p| p.rate_unit = unit).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh folder of this test's own, removed on drop.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("sluice-prefs-{label}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn missing_and_broken_files_give_the_defaults() {
+        let dir = TempDir::new("broken");
+        let path = dir.0.join("prefs.json");
+        let defaults = Prefs {
+            keep_in_tray: true,
+            rate_unit: RateUnit::Bits,
+        };
+        assert_eq!(load(&path), defaults);
+        for text in ["", "{", "[false,\"bytes\"]", r#"{"keep_in_tray":"yes"}"#] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(load(&path), defaults, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_saved_choice_comes_back_and_unknown_fields_are_ignored() {
+        let dir = TempDir::new("saved");
+        let path = dir.0.join("sub").join("prefs.json");
+        let chosen = Prefs {
+            keep_in_tray: false,
+            rate_unit: RateUnit::Bytes,
+        };
+        save(&path, chosen).unwrap(); // creates the folder
+        assert_eq!(load(&path), chosen);
+        std::fs::write(&path, r#"{"rate_unit":"bytes","later":1}"#).unwrap();
+        assert_eq!(
+            load(&path),
+            Prefs {
+                keep_in_tray: true,
+                rate_unit: RateUnit::Bytes
+            }
+        );
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_saved_is_not_made() {
+        let dir = TempDir::new("unsaved");
+        // A folder where the file should be.
+        let path = dir.0.join("prefs.json");
+        std::fs::create_dir(&path).unwrap();
+        let state = PrefsState::new(path);
+        assert!(state.update(|p| p.keep_in_tray = false).is_err());
+        assert!(state.get().keep_in_tray);
+    }
+}
