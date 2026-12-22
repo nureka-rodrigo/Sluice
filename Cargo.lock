@@ -2942,6 +2942,7 @@ name = "sluice-daemon"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "rusqlite",
  "sluice-capture-linux",
  "sluice-capture-win",
  "sluice-core",

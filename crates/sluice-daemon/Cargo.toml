@@ -43,6 +43,8 @@ windows-sys = { workspace = true, features = [
 sluice-capture-linux.workspace = true
 
 [dev-dependencies]
+# Only to break a table under the service's feet, in the limit tests.
+rusqlite.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

@@ -12,6 +12,7 @@ mod connections;
 mod datadir;
 mod history;
 mod installpath;
+mod limits;
 mod logfile;
 mod peak;
 mod recent;
