@@ -24,10 +24,10 @@ pub use traffic::{
 use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use sluice_core::Schedule;
+use sluice_core::{Period, Quota, Schedule};
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -135,6 +135,12 @@ CREATE TABLE IF NOT EXISTS limit_schedules (
     to_min   INTEGER NOT NULL,
     days     INTEGER NOT NULL -- bit 0 Monday
 );
+-- Schema v8: how much an app may use before its limit applies.
+CREATE TABLE IF NOT EXISTS limit_quotas (
+    app    TEXT PRIMARY KEY,
+    bytes  INTEGER NOT NULL,
+    period INTEGER NOT NULL -- 0 a day, 1 a month
+);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -168,6 +174,8 @@ pub struct StoredLimit {
     pub up_bps: Option<u64>,
     /// When the limit is in force. `None` is always.
     pub schedule: Option<Schedule>,
+    /// How much the app uses before the limit applies. `None` is nothing.
+    pub quota: Option<Quota>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -286,8 +294,11 @@ impl Store {
     /// Every stored limit, ordered by path.
     pub fn limits(&self) -> Result<Vec<StoredLimit>> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT app, name, blocked, up_bps, from_min, to_min, days
-             FROM limits LEFT JOIN limit_schedules USING (app) ORDER BY app",
+            "SELECT app, name, blocked, up_bps, from_min, to_min, days, bytes, period
+             FROM limits
+             LEFT JOIN limit_schedules USING (app)
+             LEFT JOIN limit_quotas USING (app)
+             ORDER BY app",
         )?;
         let rows = statement.query_map([], |r| {
             Ok(StoredLimit {
@@ -297,6 +308,17 @@ impl Store {
                 up_bps: r.get::<_, Option<i64>>(3)?.map(|v| v.max(0) as u64),
                 schedule: match (r.get(4)?, r.get(5)?, r.get(6)?) {
                     (Some(from), Some(to), Some(days)) => Some(Schedule { from, to, days }),
+                    _ => None,
+                },
+                quota: match (r.get::<_, Option<i64>>(7)?, r.get::<_, Option<i64>>(8)?) {
+                    (Some(bytes), Some(period)) => Some(Quota {
+                        bytes: u64::try_from(bytes).unwrap_or(0),
+                        period: if period == 0 {
+                            Period::Day
+                        } else {
+                            Period::Month
+                        },
+                    }),
                     _ => None,
                 },
             })
@@ -327,6 +349,20 @@ impl Store {
                 params![limit.app],
             )?,
         };
+        match limit.quota {
+            Some(q) => tx.execute(
+                "INSERT OR REPLACE INTO limit_quotas (app, bytes, period) VALUES (?1, ?2, ?3)",
+                params![
+                    limit.app,
+                    clamp(q.bytes),
+                    i64::from(q.period == Period::Month)
+                ],
+            )?,
+            None => tx.execute(
+                "DELETE FROM limit_quotas WHERE app = ?1",
+                params![limit.app],
+            )?,
+        };
         tx.commit()?;
         Ok(())
     }
@@ -336,6 +372,7 @@ impl Store {
         // Together: a row left without its schedule would apply all day.
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM limit_schedules WHERE app = ?1", params![app])?;
+        tx.execute("DELETE FROM limit_quotas WHERE app = ?1", params![app])?;
         tx.execute("DELETE FROM limits WHERE app = ?1", params![app])?;
         tx.commit()?;
         Ok(())
@@ -801,6 +838,7 @@ mod tests {
             blocked: true,
             up_bps: None,
             schedule: None,
+            quota: None,
         }
     }
 

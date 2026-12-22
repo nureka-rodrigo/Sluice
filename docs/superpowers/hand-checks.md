@@ -76,3 +76,10 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] Saving times asks for admin approval once, and a decline changes nothing.
 - [ ] A change of the PC's time zone or clock is followed.
 
+## Quotas
+
+- [ ] A block with a 100 MB daily quota comes on within two minutes of the app passing it, also with Sluice closed, and lifts after midnight.
+- [ ] The figure of what an app has used agrees with the Traffic screen for the same day.
+- [ ] A monthly quota lifts on the 1st.
+- [ ] A restart of Windows leaves a used-up quota's block in force.
+

@@ -44,7 +44,7 @@ export async function changeLimit(change: LimitChange, name: string): Promise<vo
       if (why) showToast(why, "error");
       // Accepted and waiting for its hours: nothing changes now.
       const rule = limitOf(limits(), change.app);
-      if (rule?.waiting && rule.schedule) showToast(waitingText(rule.schedule), "info");
+      if (rule?.waiting) showToast(waitingText(rule), "info");
     }
   } finally {
     setPending(null);

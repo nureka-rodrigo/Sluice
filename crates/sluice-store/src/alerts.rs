@@ -176,10 +176,8 @@ impl Store {
         Ok(())
     }
 
-    /// The average upload off the local network of `program` in an hour it did
-    /// so, over the days before `before_hour` (a unix hour). `None` with no
-    /// earlier history.
-    pub fn upload_per_active_hour(&self, program: &str, before_hour: i64) -> Result<Option<u64>> {
+    /// The ids of every version of `program` in the history.
+    fn ids_of(&self, program: &str) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare("SELECT id, path FROM apps")?;
         let ids = stmt
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
@@ -188,6 +186,32 @@ impl Store {
                 Err(e) => Some(Err(e)),
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(ids)
+    }
+
+    /// Internet traffic of `program`, up and down, from the unix hour
+    /// `from_hour` on. Bytes with no address count, as against a data plan.
+    pub fn used_since(&self, program: &str, from_hour: i64) -> Result<u64> {
+        let ids = self.ids_of(program)?;
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let sql = format!(
+            "SELECT COALESCE(SUM(up + down), 0) FROM traffic_hour
+             WHERE hour >= ?1 AND scope != 1 AND app_id IN ({})",
+            ids.join(",")
+        );
+        let used: i64 = self
+            .conn
+            .query_row(&sql, params![from_hour], |r| r.get(0))?;
+        Ok(u64::try_from(used).unwrap_or(0))
+    }
+
+    /// The average upload off the local network of `program` in an hour it did
+    /// so, over the days before `before_hour` (a unix hour). `None` with no
+    /// earlier history.
+    pub fn upload_per_active_hour(&self, program: &str, before_hour: i64) -> Result<Option<u64>> {
+        let ids = self.ids_of(program)?;
         if ids.is_empty() {
             return Ok(None);
         }

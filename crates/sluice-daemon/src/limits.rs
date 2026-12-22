@@ -7,12 +7,13 @@
 // Only Windows has a limiter so far.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use sluice_core::{
-    limitable, version_key, AppId, Applied, Limiter, Problems, Schedule, MAX_CAP_BPS, MIN_CAP_BPS,
+    limitable, version_key, AppId, Applied, Limiter, Period, Problems, Quota, Schedule,
+    MAX_CAP_BPS, MIN_CAP_BPS,
 };
 use sluice_ipc::{LimitStatus, LimitsReply};
 use sluice_store::StoredLimit;
@@ -35,6 +36,11 @@ const UNSAVED: &str = "Could not save the limit.";
 const TOO_MANY: &str = "Too many apps are limited.";
 const NO_LIMIT: &str = "Block or cap the app first.";
 const BAD_SCHEDULE: &str = "That schedule is not valid.";
+const BAD_QUOTA: &str = "That quota is out of range.";
+
+/// How long a figure of an app's usage is trusted. History is written by the
+/// minute, and adding up a month of it takes work.
+const USAGE_FOR: Duration = Duration::from_secs(60);
 pub const UNAVAILABLE: &str = "limits unavailable";
 
 /// The firewall rule group of a service. One with its own data folder (a
@@ -90,8 +96,10 @@ pub struct Limits {
     /// Whether rules the list does not know are ours to remove. False for a
     /// service with its own data folder, which shares the OS with the real one.
     owns_rules: bool,
-    /// The local weekday (0 is Monday) and minute of the day.
     clock: Clock,
+    /// What each program with a quota has used: when it was read, from which
+    /// hour it was counted, and the figure.
+    usage: Arc<Mutex<HashMap<String, Usage>>>,
     schedules: Arc<Mutex<Schedules>>,
 }
 
@@ -114,11 +122,39 @@ const RETRY_AFTER: [Duration; 3] = [
     Duration::from_secs(300),
 ];
 
-pub type Clock = Arc<dyn Fn() -> (u8, u16) + Send + Sync>;
+/// A program's usage: when it was read, the hour it was counted from, and the
+/// figure.
+type Usage = (Instant, i64, u64);
 
-/// The PC's own time, as its clock shows it.
+pub type Clock = Arc<dyn Fn() -> Now + Send + Sync>;
+
+/// The moment, as the PC's own clock and calendar have it.
+#[derive(Clone, Copy, Debug)]
+pub struct Now {
+    /// 0 is Monday.
+    pub weekday: u8,
+    /// Minutes since local midnight.
+    pub minute: u16,
+    /// Day of the month, from 1.
+    pub day: u8,
+    /// Seconds since local midnight.
+    pub since_midnight: u32,
+    pub unix: i64,
+}
+
+impl Now {
+    /// The unix hour the current day or month began in.
+    fn start_hour(&self, period: Period) -> i64 {
+        let days = match period {
+            Period::Day => 0,
+            Period::Month => i64::from(self.day.saturating_sub(1)),
+        };
+        (self.unix - i64::from(self.since_midnight) - days * 86_400).div_euclid(3600)
+    }
+}
+
 #[cfg(windows)]
-fn local_time() -> (u8, u16) {
+fn local_time() -> Now {
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
     // SAFETY: the structure is plain numbers, and the call fills all of it.
     let now = unsafe {
@@ -126,25 +162,34 @@ fn local_time() -> (u8, u16) {
         GetLocalTime(&mut now);
         now
     };
-    // Windows counts days from Sunday.
-    let weekday = ((now.wDayOfWeek + 6) % 7) as u8;
-    (weekday, now.wHour * 60 + now.wMinute)
+    Now {
+        // Windows counts days from Sunday.
+        weekday: ((now.wDayOfWeek + 6) % 7) as u8,
+        minute: now.wHour * 60 + now.wMinute,
+        day: now.wDay as u8,
+        since_midnight: u32::from(now.wHour) * 3600
+            + u32::from(now.wMinute) * 60
+            + u32::from(now.wSecond),
+        unix: unix_secs(),
+    }
 }
 
 /// No limiter runs off Windows yet.
 #[cfg(not(windows))]
-fn local_time() -> (u8, u16) {
-    (0, 0)
+fn local_time() -> Now {
+    Now {
+        weekday: 0,
+        minute: 0,
+        day: 1,
+        since_midnight: 0,
+        unix: unix_secs(),
+    }
 }
 
-/// `rule` as the OS should hold it at `now`: outside its schedule, nothing.
-fn effective(rule: &StoredLimit, now: (u8, u16)) -> StoredLimit {
-    let mut rule = rule.clone();
-    if rule.schedule.is_some_and(|s| !s.covers(now.0, now.1)) {
-        rule.blocked = false;
-        rule.up_bps = None;
-    }
-    rule
+fn unix_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
 }
 
 /// The stored list, or why there is none. An unreadable list is not an empty
@@ -232,7 +277,7 @@ fn inherit(limiter: &mut dyn Limiter, row: &StoredLimit, change: Change) {
 
 /// Make the OS match the list again where a change could not be undone. What
 /// still fails waits for the next read.
-fn repair(inner: &mut Inner, rules: &[StoredLimit], now: (u8, u16)) {
+fn repair(inner: &mut Inner, rules: &[StoredLimit]) {
     let Inner {
         limiter, repair, ..
     } = inner;
@@ -244,10 +289,9 @@ fn repair(inner: &mut Inner, rules: &[StoredLimit], now: (u8, u16)) {
             blocked: false,
             up_bps: None,
             schedule: None,
+            quota: None,
         });
-        change
-            .apply(limiter.as_mut(), &effective(&row, now))
-            .is_err()
+        change.apply(limiter.as_mut(), &row).is_err()
     });
 }
 
@@ -281,6 +325,7 @@ impl Limits {
             owns_rules,
             clock: Arc::new(local_time),
             schedules: Arc::default(),
+            usage: Arc::default(),
         };
         limits.refresh_follow();
         limits
@@ -292,16 +337,58 @@ impl Limits {
         self
     }
 
+    /// What the app of `rule` has used of its quota's day or month. A read
+    /// that fails counts as nothing, so a limit is never put on by mistake.
+    fn used(&self, rule: &StoredLimit, now: Now) -> u64 {
+        let Some(quota) = rule.quota else {
+            return 0;
+        };
+        let program = key_of(&rule.app);
+        let from = now.start_hour(quota.period);
+        if let Some(&(at, since, used)) = lock(&self.usage).get(&program) {
+            if since == from && at.elapsed() < USAGE_FOR {
+                return used;
+            }
+        }
+        let used = self
+            .history
+            .with_store(|s| s.used_since(&program, from))
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "could not add up an app's usage");
+                0
+            });
+        lock(&self.usage).insert(program, (Instant::now(), from, used));
+        used
+    }
+
+    /// Whether the schedule and the quota of `rule` have it in force now.
+    fn due(&self, rule: &StoredLimit) -> bool {
+        let now = (self.clock)();
+        rule.schedule
+            .is_none_or(|s| s.covers(now.weekday, now.minute))
+            && rule.quota.is_none_or(|q| self.used(rule, now) >= q.bytes)
+    }
+
+    /// `rule` as the OS should hold it now: while it waits, nothing.
+    fn effective(&self, rule: &StoredLimit) -> StoredLimit {
+        let mut rule = rule.clone();
+        if !self.due(&rule) {
+            rule.blocked = false;
+            rule.up_bps = None;
+        }
+        rule
+    }
+
     /// Make the OS match the list if a schedule has started or ended, or an
     /// earlier attempt is still to be made good.
     pub fn tick(&self) {
-        let now = (self.clock)();
         let Ok(rules) = stored(&self.history) else {
             return;
         };
         let state: Vec<(String, bool)> = rules
             .iter()
-            .filter_map(|r| Some((r.app.clone(), r.schedule?.covers(now.0, now.1))))
+            .filter(|r| r.schedule.is_some() || r.quota.is_some())
+            .map(|r| (r.app.clone(), self.due(r)))
             .collect();
         // Held across the attempt, so two callers do not both make it.
         let mut schedules = lock(&self.schedules);
@@ -333,7 +420,6 @@ impl Limits {
         let Ok(rules) = stored(&self.history) else {
             return false;
         };
-        let now = (self.clock)();
         let mut all = true;
         // Whole blocks, and everything of ours, half blocks included.
         let read = inner
@@ -348,7 +434,7 @@ impl Limits {
             }
         };
         for stored_rule in &rules {
-            let rule = effective(stored_rule, now);
+            let rule = self.effective(stored_rule);
             let app = AppId(rule.app.clone());
             let have = applied.iter().find(|a| a.app == app);
             // A cap that waits is lifted whatever was read: a read that fails
@@ -381,13 +467,25 @@ impl Limits {
         all
     }
 
-    /// Set when the limit on `app` and its other versions is in force. If any
-    /// of it fails the list keeps the old times, and the next tick puts the OS
-    /// back to them.
+    /// Set when the limit on `app` and its other versions is in force.
     pub fn set_schedule(&self, app: &AppId, schedule: Option<Schedule>) -> Result<(), String> {
         if schedule.is_some_and(|s| !s.valid()) {
             return Err(BAD_SCHEDULE.to_owned());
         }
+        self.set_condition(app, |row| row.schedule = schedule)
+    }
+
+    /// Set how much `app` uses before its limit applies.
+    pub fn set_quota(&self, app: &AppId, quota: Option<Quota>) -> Result<(), String> {
+        if quota.is_some_and(|q| !q.valid()) {
+            return Err(BAD_QUOTA.to_owned());
+        }
+        self.set_condition(app, |row| row.quota = quota)
+    }
+
+    /// Change what a limit waits for, on every version of `app`. If any of it
+    /// fails the list keeps what it had, and the next tick puts the OS back.
+    fn set_condition(&self, app: &AppId, set: impl Fn(&mut StoredLimit)) -> Result<(), String> {
         let mut inner = lock(&self.inner);
         let rules = stored(&self.history)?;
         let key = version_key(app);
@@ -396,15 +494,12 @@ impl Limits {
             return Err(NO_LIMIT.to_owned());
         }
         inner.seen = None;
-        let now = (self.clock)();
         let mut failed = None;
         'rules: for before in &same {
-            let row = StoredLimit {
-                schedule,
-                ..(*before).clone()
-            };
+            let mut row = (*before).clone();
+            set(&mut row);
             if let Err(e) = self.history.with_store(|s| s.put_limit(&row)) {
-                tracing::warn!(error = %e, "could not save a schedule");
+                tracing::warn!(error = %e, "could not save what a limit waits for");
                 failed = Some(UNSAVED);
                 break;
             }
@@ -413,10 +508,10 @@ impl Limits {
                 row.blocked.then_some(Change::Block(true)),
                 row.up_bps.map(|rate| Change::Cap(Some(rate))),
             ];
-            let on = effective(&row, now);
+            let on = self.effective(&row);
             for change in kinds.into_iter().flatten() {
                 if let Err(e) = change.apply(inner.limiter.as_mut(), &on) {
-                    tracing::warn!(error = %e, "could not apply a schedule");
+                    tracing::warn!(error = %e, "could not apply it");
                     failed = Some(change.failure());
                     break 'rules;
                 }
@@ -427,7 +522,7 @@ impl Limits {
         };
         for before in same {
             if let Err(e) = self.history.with_store(|s| s.put_limit(before)) {
-                tracing::warn!(error = %e, "could not put a schedule back");
+                tracing::warn!(error = %e, "could not put it back");
             }
         }
         // Not under `inner`: the tick takes the two the other way round.
@@ -474,6 +569,7 @@ impl Limits {
                 blocked: false,
                 up_bps: None,
                 schedule: None,
+                quota: None,
             });
             let mut row = before.clone();
             change.write(&mut row);
@@ -489,9 +585,8 @@ impl Limits {
                     row = same;
                 }
             }
-            let now = (self.clock)();
-            let on = effective(&row, now);
-            let off = effective(&before, now);
+            let on = self.effective(&row);
+            let off = self.effective(&before);
             if let Err(e) = change.apply(inner.limiter.as_mut(), &on) {
                 tracing::warn!(error = %e, "could not change a limit");
                 // A change that failed half way may have taken the old limit
@@ -592,7 +687,8 @@ impl Limits {
             .as_ref()
             .is_none_or(|s| s.at.elapsed() >= REREAD_AFTER)
         {
-            repair(&mut inner, &rules, (self.clock)());
+            let due: Vec<StoredLimit> = rules.iter().map(|r| self.effective(r)).collect();
+            repair(&mut inner, &due);
             let caps = rules.iter().any(|r| r.up_bps.is_some());
             let applied = inner.limiter.applied(caps).unwrap_or_else(|e| {
                 tracing::warn!(error = %e, "could not read the firewall rules");
@@ -608,15 +704,15 @@ impl Limits {
         let seen = inner.seen.as_ref().expect("read above");
         let problem = seen.problems.block.clone();
         let cap_problem = seen.problems.cap.clone();
-        let now = (self.clock)();
         let rules = rules
             .into_iter()
             .map(|r| {
                 let have = seen.applied.iter().find(|a| a.app.0 == r.app);
-                let waiting = r.schedule.is_some_and(|s| !s.covers(now.0, now.1));
                 LimitStatus {
-                    waiting,
+                    waiting: !self.due(&r),
+                    used: self.used(&r, (self.clock)()),
                     schedule: r.schedule,
+                    quota: r.quota,
                     active: r.blocked && problem.is_none() && have.is_some_and(|a| a.blocked),
                     cap_active: r.up_bps.is_some()
                         && cap_problem.is_none()
@@ -678,7 +774,7 @@ impl Limits {
         // Each kind on its own: a cap that cannot be set must not cost the
         // block. The row is saved whatever happens, so what failed shows as
         // not in effect and is put back at the next start.
-        let now = effective(&limit, (self.clock)());
+        let now = self.effective(&limit);
         let block = now.blocked.then(|| inner.limiter.set_block(app, true));
         let cap = now
             .up_bps
@@ -763,6 +859,7 @@ mod tests {
             blocked: true,
             up_bps: None,
             schedule: None,
+            quota: None,
         }
     }
 
@@ -776,12 +873,26 @@ mod tests {
     /// The weekday and minute a test's clock shows.
     type Hand = Arc<Mutex<(u8, u16)>>;
 
+    /// Monday the 15th of some month, at the hand's time.
+    fn at(weekday: u8, minute: u16) -> Now {
+        Now {
+            weekday,
+            minute,
+            day: 15,
+            since_midnight: u32::from(minute) * 60,
+            unix: 1_800_000_000 + i64::from(minute) * 60,
+        }
+    }
+
     /// Limits whose clock the test sets, starting at Monday noon.
     fn clocked() -> (Limits, Fake, History, Hand) {
         let (limits, fake, history) = setup(true);
         let now = Arc::new(Mutex::new((0, 720)));
         let read = now.clone();
-        let limits = limits.with_clock(Arc::new(move || *lock(&read)));
+        let limits = limits.with_clock(Arc::new(move || {
+            let (weekday, minute) = *lock(&read);
+            at(weekday, minute)
+        }));
         (limits, fake, history, now)
     }
 
@@ -916,6 +1027,62 @@ mod tests {
         lock(&limits.schedules).retry_at = None;
         limits.tick();
         assert_eq!(held(&fake, APP), (false, None));
+    }
+
+    /// Count `bytes` of internet traffic for `path` at unix time `at`.
+    fn used(history: &History, path: &str, at: i64, bytes: u64) {
+        let row = sluice_store::TrafficRow {
+            app: path,
+            app_name: "A",
+            host: "example.com",
+            kind: "HTTPS",
+            scope: sluice_store::Scope::Internet,
+            up: bytes,
+            down: 0,
+        };
+        history
+            .with_store_mut(|store| store.add_traffic_batch(at, 0, &[row]))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_quota_holds_the_limit_back_until_it_is_used_up() {
+        let (limits, fake, history, _) = clocked();
+        block(&limits, OLD).unwrap();
+        let quota = Quota {
+            bytes: 5_000_000,
+            period: Period::Day,
+        };
+        limits.set_quota(&id(OLD), Some(quota)).unwrap();
+        let noon = at(0, 720).unix;
+        used(&history, OLD, noon, 3_000_000);
+        // Yesterday does not count.
+        used(&history, OLD, noon - 86_400, 9_000_000);
+        lock(&limits.usage).clear();
+        limits.tick();
+        assert_eq!(held(&fake, OLD), (false, None));
+        let rule = limits.reply().unwrap().rules.remove(0);
+        assert_eq!((rule.waiting, rule.used), (true, 3_000_000));
+
+        // A new version's traffic is the same program's.
+        used(&history, NEW, noon, 2_000_000);
+        lock(&limits.usage).clear();
+        limits.tick();
+        assert_eq!(held(&fake, OLD), (true, None));
+        assert!(!limits.reply().unwrap().rules[0].waiting);
+
+        // Over a month, yesterday counts.
+        let month = Quota {
+            bytes: 14_000_000,
+            period: Period::Month,
+        };
+        limits.set_quota(&id(OLD), Some(month)).unwrap();
+        assert_eq!(held(&fake, OLD), (true, None));
+        let small = Quota { bytes: 1, ..month };
+        assert_eq!(
+            limits.set_quota(&id(OLD), Some(small)),
+            Err(BAD_QUOTA.to_owned())
+        );
     }
 
     #[test]

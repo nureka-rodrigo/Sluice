@@ -22,8 +22,8 @@ export default function CapChip(props: Props) {
   // A stored cap that is not in effect never looks like one that is.
   const off = () => cap() !== null && !waiting() && rule()?.cap_active !== true;
   const times = () => {
-    const schedule = rule()?.schedule;
-    return waiting() && schedule ? waitingText(schedule) : undefined;
+    const now = rule();
+    return now && waiting() ? waitingText(now) : undefined;
   };
   const note = () => times() ?? (off() ? "Cap is not in effect" : stuck() ? STUCK_NOTE : undefined);
   const disabled = () => !props.connected || limits() === null || pending() !== null;
