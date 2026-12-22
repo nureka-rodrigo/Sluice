@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.5.0...v0.6.0) (2026-12-22)
+
+
+### Features
+
+* add a data plan with warnings and a forecast ([#54](https://github.com/nureka-rodrigo/Sluice/issues/54)) ([c75351e](https://github.com/nureka-rodrigo/Sluice/commit/c75351e8f093876cdd878be727eb61ea0f0ee253))
+
 ## [0.5.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.4.1...v0.5.0) (2026-12-22)
 
 
