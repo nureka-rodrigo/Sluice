@@ -19,7 +19,7 @@
 - **Long memory.** Per-minute detail is kept for 31 days and per-day totals for 2 years, in a local database.
 - **Settings.** Check, start, stop, repair or remove the background service, follow Windows' light or dark theme (or pick one), show speeds in bits or bytes, and open Sluice when you sign in.
 - **A command line.** `sluice top` prints the same live per-app rates in a terminal, and `sluice top --json` prints one JSON line per update for scripts.
-- **Light and private.** The window is a normal app that closes completely. There is no account, no cloud and no telemetry, and your history never leaves your machine.
+- **Light and private.** The window is a normal app that closes completely. There is no account, no cloud and no telemetry, and your history never leaves your machine. Sluice goes online only to check for updates, and only if you click **Check for updates** or switch on **Check when Sluice opens** (off by default). That request asks GitHub for the list of releases, so GitHub sees your IP address, as with any web request.
 - **Open source.** GPLv3. Read every line and build it yourself.
 
 ## Install

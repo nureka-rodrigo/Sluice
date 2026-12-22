@@ -291,6 +291,7 @@ body {
   flex: none;
   color: var(--md-sys-color-error);
 }
+.banner__icon--info { color: var(--md-sys-color-primary); }
 .banner__text { margin: 0; }
 /* M3 filled tonal button: the one thing the banner offers. */
 .banner__action {

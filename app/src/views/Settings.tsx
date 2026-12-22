@@ -5,7 +5,7 @@
 // side by side. Pass `wide` for a card with many rows or wide controls.
 import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
-import { AppearanceIcon, DataIcon, PowerIcon, ServiceIcon, WarningIcon } from "../icons";
+import { AppearanceIcon, DataIcon, PowerIcon, ServiceIcon, UpdateIcon, WarningIcon } from "../icons";
 import { Segmented, SettingRow, SettingsCard, Switch } from "../SettingsParts";
 import { serviceTone } from "../serviceTone";
 import {
@@ -22,6 +22,8 @@ import type { RateUnit } from "../format";
 import { chooseRateUnit, rateUnit } from "../rateUnitStore";
 import { choosePreference, preference } from "../themeStore";
 import type { ThemePreference } from "../theme";
+import { updateText } from "../update";
+import { appVersion, autoCheck, checkNow, chooseAutoCheck, loadVersion, openReleasePage, updateCheck } from "../updateStore";
 import type { Elevated, ElevatedAction, ServiceState } from "../types";
 
 interface Props {
@@ -101,8 +103,16 @@ export default function Settings(props: Props) {
   const [startupUnread, setStartupUnread] = createSignal(false);
   const [writing, setWriting] = createSignal(false);
   const [startupError, setStartupError] = createSignal<string | null>(null);
+  // The newer version to offer, once a check has found one.
+  const newer = () => {
+    const c = updateCheck();
+    return c?.state === "available" ? c.version : null;
+  };
+
   onMount(() => {
     if (!props.inTauri) return;
+    // A version that cannot be read just leaves the line empty.
+    loadVersion().catch(() => {});
     invoke<boolean>("autostart_state").then(setStartup, () => {
       setStartup(null);
       setStartupUnread(true);
@@ -290,6 +300,46 @@ export default function Settings(props: Props) {
         <SettingRow label="History kept" helper={RETENTION_TEXT} />
         <SettingRow label="Data folder" helper="Only administrators can open it.">
           <code class="settings-value">{DATA_FOLDER_TEXT}</code>
+        </SettingRow>
+      </SettingsCard>
+
+      <SettingsCard
+        id="settings-updates"
+        title="Updates"
+        icon={<UpdateIcon size={24} />}
+        description="Sluice goes online only when you ask it to check."
+        wide
+      >
+        <SettingRow
+          label="Version"
+          helper={appVersion()}
+          note={updateText(updateCheck())}
+          noteTone={updateCheck()?.state === "failed" ? "error" : undefined}
+        >
+          <Show when={newer()}>
+            {(version) => (
+              <button type="button" class="btn btn--tonal" onClick={() => openReleasePage(version())}>
+                Open download page
+              </button>
+            )}
+          </Show>
+          <button type="button" class="btn btn--outlined" disabled={!props.inTauri} onClick={() => void checkNow()}>
+            Check for updates
+          </button>
+        </SettingRow>
+        <SettingRow
+          label="Check when Sluice opens"
+          labelFor="settings-update-auto"
+          helper="Asks GitHub for the newest version. Nothing else is sent."
+          helperId="settings-update-auto-note"
+        >
+          <Switch
+            id="settings-update-auto"
+            checked={autoCheck()}
+            disabled={!props.inTauri}
+            describedBy="settings-update-auto-note"
+            onChange={chooseAutoCheck}
+          />
         </SettingRow>
       </SettingsCard>
     </div>
