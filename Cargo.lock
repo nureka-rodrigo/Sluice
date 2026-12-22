@@ -3133,7 +3133,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "sluice-app"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "base64 0.23.1",
  "png",
@@ -3153,14 +3153,14 @@ dependencies = [
 
 [[package]]
 name = "sluice-capture-linux"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "sluice-core",
 ]
 
 [[package]]
 name = "sluice-capture-win"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "ferrisetw",
  "sluice-core",
@@ -3170,7 +3170,7 @@ dependencies = [
 
 [[package]]
 name = "sluice-cli"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3184,7 +3184,7 @@ dependencies = [
 
 [[package]]
 name = "sluice-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -3192,7 +3192,7 @@ dependencies = [
 
 [[package]]
 name = "sluice-daemon"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "rusqlite",
@@ -3212,7 +3212,7 @@ dependencies = [
 
 [[package]]
 name = "sluice-ipc"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3224,14 +3224,14 @@ dependencies = [
 
 [[package]]
 name = "sluice-limit-linux"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "sluice-core",
 ]
 
 [[package]]
 name = "sluice-limit-win"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "sluice-core",
  "sluice-ipc",
@@ -3241,7 +3241,7 @@ dependencies = [
 
 [[package]]
 name = "sluice-store"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "rusqlite",
  "sluice-core",
