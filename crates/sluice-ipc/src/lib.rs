@@ -8,13 +8,13 @@ use std::net::IpAddr;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sluice_core::{AppId, Counter, Pid, Rate, Schedule};
+use sluice_core::{AppId, Counter, Lockdown, Pid, Quota, Rate, Schedule};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -97,6 +97,17 @@ pub enum Request {
         app: AppId,
         schedule: Option<Schedule>,
     },
+    /// Set how much an app uses before its block and cap apply, or `None` for
+    /// nothing. Answered like [`Request::SetSchedule`].
+    SetQuota {
+        app: AppId,
+        quota: Option<Quota>,
+    },
+    /// Cut every program off from the network, or restore it. Answered like
+    /// [`Request::SetBlocked`].
+    SetLockdown {
+        on: bool,
+    },
     /// Lift an app's block and cap. Answered like [`Request::SetBlocked`].
     RemoveLimit {
         app: AppId,
@@ -166,14 +177,23 @@ pub struct LimitStatus {
     pub cap_active: bool,
     /// When the limit is in force. `None` is always.
     pub schedule: Option<Schedule>,
-    /// The schedule says it is not in force now.
+    /// Its schedule or its quota says it is not in force now.
     pub waiting: bool,
+    /// How much the app uses before the limit applies.
+    pub quota: Option<Quota>,
+    /// What it has used of the quota's day or month, in bytes. 0 without one.
+    pub used: u64,
 }
 
 /// The answer to [`Request::Limits`].
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LimitsReply {
     pub rules: Vec<LimitStatus>,
+    /// The user has cut everything off.
+    pub lockdown: bool,
+    /// What is cut off now. It can differ from `lockdown` when a change
+    /// failed.
+    pub lockdown_state: Lockdown,
     /// Changes need admin approval.
     pub prompt: bool,
     /// Why no block works on this PC now, as text for the user.
@@ -619,7 +639,14 @@ mod tests {
                         days: 0x7f,
                     }),
                     waiting: false,
+                    quota: Some(Quota {
+                        bytes: 5_000_000_000,
+                        period: sluice_core::Period::Month,
+                    }),
+                    used: 7,
                 }],
+                lockdown: true,
+                lockdown_state: Lockdown::Partial,
                 prompt: true,
                 problem: Some("off".into()),
                 cap_problem: Some("no scheduler".into()),
@@ -680,7 +707,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":10,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":12,"daemon_version":"1.2.3"}"#
         );
     }
 

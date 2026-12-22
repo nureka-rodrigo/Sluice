@@ -29,7 +29,7 @@ export async function fetchRecent(inTauri: boolean): Promise<RecentReply> {
  */
 export async function saveExport(name: string, text: string, inTauri: boolean): Promise<string> {
   if (inTauri) return invoke<string>("save_export", { name, text });
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([text], { type: name.endsWith(".json") ? "application/json" : "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;

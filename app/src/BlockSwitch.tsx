@@ -20,11 +20,10 @@ export default function BlockSwitch(props: Props) {
   const waiting = () => rule()?.blocked === true && rule()?.waiting === true;
   const on = () => rule()?.active === true || waiting();
   const times = () => {
-    const schedule = rule()?.schedule;
-    if (!waiting()) return undefined;
-    // Still on after its hours: say so, as the switch alone would not.
-    if (rule()?.active) return STUCK_NOTE;
-    return schedule ? waitingText(schedule) : undefined;
+    const now = rule();
+    if (!now || !waiting()) return undefined;
+    // Still on when it should not be: say so, as the switch alone would not.
+    return now.active ? STUCK_NOTE : waitingText(now);
   };
   const disabled = () => !props.connected || limits() === null || pending() !== null;
   const change = (block: boolean) =>

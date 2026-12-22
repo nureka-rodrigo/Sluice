@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sluice_core::{limitable, AppId, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
+use sluice_core::{limitable, AppId, Lockdown, Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
 use sluice_ipc::{client, LimitsReply, Request};
 
 use crate::elevate::{self, Elevated};
@@ -32,6 +32,14 @@ pub enum Change {
     Schedule {
         app: String,
         schedule: Option<Schedule>,
+    },
+    /// `None` applies the limit from the start.
+    Quota {
+        app: String,
+        quota: Option<Quota>,
+    },
+    Lockdown {
+        on: bool,
     },
     Prompt {
         on: bool,
@@ -67,6 +75,26 @@ fn arguments(change: &Change) -> Option<String> {
             .then(|| path("schedule", app))
             .flatten()
             .map(|command| format!("{command} {} {} {}", s.from, s.to, s.days)),
+        Change::Quota { app, quota: None } => {
+            path("quota", app).map(|command| format!("{command} off"))
+        }
+        Change::Quota {
+            app,
+            quota: Some(q),
+        } => q
+            .valid()
+            .then(|| path("quota", app))
+            .flatten()
+            .map(|command| {
+                let period = match q.period {
+                    Period::Day => "day",
+                    Period::Month => "month",
+                };
+                format!("{command} {} {period}", q.bytes)
+            }),
+        Change::Lockdown { on } => {
+            Some(format!("limit lockdown {}", if *on { "on" } else { "off" }))
+        }
         Change::Prompt { on } => Some(format!("limit prompt {}", if *on { "on" } else { "off" })),
     }
 }
@@ -95,6 +123,11 @@ fn unelevated_request(change: &Change) -> Option<Request> {
             app: AppId(app.clone()),
             schedule: *schedule,
         }),
+        Change::Quota { app, quota } => Some(Request::SetQuota {
+            app: AppId(app.clone()),
+            quota: *quota,
+        }),
+        Change::Lockdown { on } => Some(Request::SetLockdown { on: *on }),
         Change::Prompt { .. } => None,
     }
 }
@@ -119,6 +152,19 @@ pub async fn limits_list() -> Result<LimitsReply, String> {
     client::query_limits().await.map_err(|e| e.to_string())
 }
 
+/// What a lockdown of the installed service cuts off now. Read from Windows,
+/// so it is known with the service stopped or gone.
+#[tauri::command]
+pub async fn lockdown_state() -> Result<Lockdown, String> {
+    #[cfg(windows)]
+    let read = || sluice_limit_win::lockdown_state().map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    let read = || Ok(Lockdown::Off);
+    tauri::async_runtime::spawn_blocking(read)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Make one change, with one UAC prompt while the service asks for approval.
 #[tauri::command]
 pub async fn limits_change(change: Change) -> Elevated {
@@ -127,6 +173,9 @@ pub async fn limits_change(change: Change) -> Elevated {
     };
     if let Some(request) = unelevated_request(&change) {
         match client::query_limits().await {
+            // Restoring the network works without the service: the elevated
+            // command removes the rules itself.
+            Err(_) if matches!(change, Change::Lockdown { on: false }) => {}
             // No prompt for a change that could not work anyway.
             Err(_) => return Elevated::Failed { code: 1 },
             Ok(reply) if !reply.prompt => {
@@ -181,6 +230,10 @@ mod tests {
         assert_eq!(
             arguments(&Change::Prompt { on: false }).unwrap(),
             "limit prompt off"
+        );
+        assert_eq!(
+            arguments(&Change::Lockdown { on: true }).unwrap(),
+            "limit lockdown on"
         );
         assert_eq!(
             arguments(&Change::Prompt { on: true }).unwrap(),
@@ -245,6 +298,26 @@ mod tests {
         assert_eq!(of("c:\\a.exe\" prompt off \"", None), None);
         let never = Schedule { days: 0, ..night };
         assert_eq!(of(r"c:\a.exe", Some(never)), None);
+    }
+
+    #[test]
+    fn a_quota_reaches_the_command_line_only_when_valid() {
+        let of = |quota| {
+            arguments(&Change::Quota {
+                app: r"c:\a b.exe".into(),
+                quota,
+            })
+        };
+        let quota = Quota {
+            bytes: 5_000_000,
+            period: Period::Day,
+        };
+        assert_eq!(
+            of(Some(quota)).unwrap(),
+            r#"limit quota "c:\a b.exe" 5000000 day"#
+        );
+        assert_eq!(of(None).unwrap(), r#"limit quota "c:\a b.exe" off"#);
+        assert_eq!(of(Some(Quota { bytes: 1, ..quota })), None);
     }
 
     #[test]

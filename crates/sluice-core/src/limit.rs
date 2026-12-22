@@ -45,6 +45,32 @@ impl Schedule {
     }
 }
 
+/// The stretch a quota is counted over, by the PC's own calendar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Period {
+    Day,
+    Month,
+}
+
+/// The smallest quota, one megabyte, and the largest, a petabyte.
+pub const MIN_QUOTA: u64 = 1_000_000;
+pub const MAX_QUOTA: u64 = 1_000_000_000_000_000;
+
+/// A limit that waits until its app has used this much internet traffic in
+/// the day or month, up and down together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Quota {
+    pub bytes: u64,
+    pub period: Period,
+}
+
+impl Quota {
+    pub fn valid(&self) -> bool {
+        (MIN_QUOTA..=MAX_QUOTA).contains(&self.bytes)
+    }
+}
+
 /// Programs that are never limited: Windows' shared service host, and Sluice's
 /// own programs.
 const NEVER: [&str; 4] = ["svchost.exe", "sluiced.exe", "sluice-app.exe", "sluice.exe"];

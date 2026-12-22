@@ -1,10 +1,10 @@
 // The limits as Solid signals, and the Tauri calls around them.
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
-import { blockDidNothing, capDidNothing, changeFailed, limitOf, promptFailed } from "./limits.ts";
+import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, promptFailed, type LockdownView } from "./limits.ts";
 import { waitingText } from "./schedule.ts";
 import { showToast } from "./toastStore.ts";
-import type { Elevated, LimitChange, LimitsReply } from "./types";
+import type { Elevated, LimitChange, LimitsReply, LockdownRules } from "./types";
 
 /** The service's answer, or `null` while it cannot say. */
 export const [limits, setLimits] = createSignal<LimitsReply | null>(null);
@@ -16,36 +16,66 @@ export const [hasRules, setHasRules] = createSignal(false);
 /** The app being changed (or `"prompt"`), or `null`. One change at a time. */
 export const [pending, setPending] = createSignal<string | null>(null);
 
+/** What is known of a lockdown. The rules are read from Windows, so they are
+ * known with the service stopped. */
+export const [lockdown, setLockdown] = createSignal<LockdownView>({ chosen: null, rules: "off", problem: null });
+/** Whether the question before cutting off is showing. */
+export const [confirmLockdown, setConfirmLockdown] = createSignal(false);
+
 export async function refreshLimits(): Promise<void> {
-  try {
-    const reply = await invoke<LimitsReply>("limits_list");
-    setLimits(reply);
-    setHasRules(reply.rules.length > 0);
-  } catch {
-    setLimits(null);
-  }
+  const [reply, rules] = await Promise.all([
+    invoke<LimitsReply>("limits_list").catch(() => null),
+    invoke<LockdownRules>("lockdown_state").catch(() => null),
+  ]);
+  setLimits(reply);
+  if (reply) setHasRules(reply.rules.length > 0);
+  setLockdown((was) => ({
+    chosen: reply ? reply.lockdown === true : null,
+    rules: rules ?? reply?.lockdown_state ?? was.rules,
+    problem: reply?.problem ?? null,
+  }));
 }
 
-export async function changeLimit(change: LimitChange, name: string): Promise<void> {
+/** Make one change. `also` is added to what is said when it went through, as
+ * only one message shows at a time. */
+export async function changeLimit(change: LimitChange, name: string, also?: string): Promise<void> {
   if (pending() !== null) return;
-  setPending(change.kind === "prompt" ? "prompt" : change.app);
+  setPending(change.kind === "prompt" || change.kind === "lockdown" ? change.kind : change.app);
   try {
     const result = await invoke<Elevated>("limits_change", { change }).catch(
       (): Elevated => ({ result: "failed", code: 0 }),
     );
     const message =
-      change.kind === "prompt" ? promptFailed(result) : changeFailed(name, change.kind, result);
-    if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
+      change.kind === "prompt"
+        ? promptFailed(result)
+        : change.kind === "lockdown"
+          ? lockdownFailed(change.on, result)
+          : changeFailed(name, change.kind, result);
     await refreshLimits();
-    // Accepted and still not in effect: say why, wherever it was pressed.
-    if ((change.kind === "block" || change.kind === "cap") && result.result === "done") {
-      const didNothing = change.kind === "block" ? blockDidNothing : capDidNothing;
-      const why = didNothing(limits(), change.app);
-      if (why) showToast(why, "error");
-      // Accepted and waiting for its hours: nothing changes now.
-      const rule = limitOf(limits(), change.app);
-      if (rule?.waiting && rule.schedule) showToast(waitingText(rule.schedule), "info");
+    if (change.kind === "lockdown") {
+      // A restore can fail to be saved and still have happened.
+      const restored = !change.on && result.result === "failed" && lockdown().rules === "off";
+      if (restored) showToast("The network is back, but Sluice could not save that.", "error");
+      else if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
+      else if (change.on && lockdown().rules !== "on") {
+        showToast(lockdown().problem ?? "Cutting off the network is not in effect.", "error");
+      }
+      return;
     }
+    if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
+    if (result.result !== "done") return;
+    // Accepted and still not in effect: say why, wherever it was pressed. A
+    // limit that waits for its hours or amount changes nothing now either.
+    let why: string | null = null;
+    let waits: string | null = null;
+    if (change.kind === "block" || change.kind === "cap") {
+      const didNothing = change.kind === "block" ? blockDidNothing : capDidNothing;
+      why = didNothing(limits(), change.app);
+      const rule = limitOf(limits(), change.app);
+      if (rule?.waiting) waits = waitingText(rule);
+    }
+    const said = [why ?? waits, also].filter(Boolean).join(" ");
+    if (said) showToast(said, why ? "error" : "info");
   } finally {
     setPending(null);
   }

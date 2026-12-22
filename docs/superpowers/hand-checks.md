@@ -76,8 +76,32 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] Saving times asks for admin approval once, and a decline changes nothing.
 - [ ] A change of the PC's time zone or clock is followed.
 
+## Quotas
+
+- [ ] A block with a 100 MB daily quota comes on within two minutes of the app passing it, also with Sluice closed, and lifts after midnight.
+- [ ] The figure of what an app has used agrees with the Traffic screen for the same day.
+- [ ] A monthly quota lifts on the 1st.
+- [ ] A restart of Windows leaves a used-up quota's block in force.
+
+## Export and command line history
+
+- [ ] `sluice history` shows figures that match the Traffic screen for the same range, by app, host, type and time, and `--csv` and `--json` open cleanly.
+- [ ] All as JSON saves a `.json` file to Downloads.
+
+## Lockdown
+
+Do these on a PC you can reach in person.
+
+- [ ] Cut off: browsers, games and a ping fail, a connection already open stops, and Sluice still shows its screens.
+- [ ] Restore brings the network back without a restart.
+- [ ] It stays cut off after a restart of Windows, and the banner is there.
+- [ ] `sluiced limit lockdown off` from an elevated prompt restores it with Sluice closed.
+- [ ] Uninstalling while cut off brings the network back, and a reinstall does not cut it again.
+- [ ] A decline at the admin prompt changes nothing.
+- [ ] With the service stopped while cut off: the banner is still there after reopening the app, and Restore brings the network back.
+- [ ] WSL2 and a Hyper-V machine lose the network too. If they do not, the question has to say so.
+
 ## Click a spike
 
 - [ ] Clicking a peak on the Traffic graph picks that moment on every range, the lists show what moved then, and the reset button returns.
 - [ ] Clicks still land where pointed after the graph has scrolled, resized and changed theme.
-

@@ -13,7 +13,7 @@ mod firewall;
 mod limiter;
 mod qos;
 
-pub use limiter::WindowsLimiter;
+pub use limiter::{lockdown_state, WindowsLimiter};
 
 #[cfg(test)]
 mod testing {

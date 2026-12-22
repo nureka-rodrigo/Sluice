@@ -7,6 +7,7 @@ import CapDialog from "./CapDialog";
 import { filterApps } from "./filter";
 import { withLimited } from "./limits";
 import { limits, refreshLimits, setLimits } from "./limitsStore";
+import LockdownBanner from "./LockdownBanner";
 import { UpdateIcon, WarningIcon } from "./icons";
 import Shell from "./Shell";
 import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, seedSeries, type State, type View } from "./store";
@@ -203,6 +204,7 @@ export default function App() {
       inTauri={inTauri}
       onSupport={openSupport}
     >
+      <LockdownBanner />
       <Show when={banner()}>{(b) => <ServiceBanner banner={b()} onAction={(kind) => void act(elevatedAction(kind, false), kind)} />}</Show>
       <Show when={offer()}>
         {(version) => (

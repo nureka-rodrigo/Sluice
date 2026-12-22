@@ -128,7 +128,7 @@ fn paint(text: &str, code: &str, color: bool) -> String {
 
 /// Replace control characters: text from the daemon (an executable name,
 /// an error message) must not drive the terminal.
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_control() { '?' } else { c })
         .collect()

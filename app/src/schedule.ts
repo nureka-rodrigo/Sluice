@@ -1,5 +1,6 @@
 // The hours a limit is in force. No Solid or Tauri imports, so tests can load it.
-import type { Schedule } from "./types";
+import { formatBytes } from "./format.ts";
+import type { LimitStatus, Schedule } from "./types";
 
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const EVERY_DAY = 0b1111111;
@@ -31,9 +32,32 @@ export function scheduleText(s: Schedule): string {
   return `${toClock(s.from)} to ${toClock(s.to)}, ${daysText(s.days)}`;
 }
 
-/** What to say of a limit that is outside its hours. */
-export function waitingText(s: Schedule): string {
-  return `Off now. On from ${scheduleText(s)}.`;
+/** What to say of a limit that is waiting for its hours or its quota. */
+export function waitingText(rule: Pick<LimitStatus, "schedule" | "quota" | "used">): string {
+  const parts: string[] = [];
+  const { quota, schedule } = rule;
+  const used = rule.used ?? 0;
+  if (quota && used < quota.bytes) {
+    const period = quota.period === "day" ? "today" : "this month";
+    // What is left: what has been used would round up to the quota itself.
+    parts.push(`after ${formatBytes(quota.bytes)} ${period} (${formatBytes(quota.bytes - used)} to go)`);
+  }
+  if (schedule) parts.push(`from ${scheduleText(schedule)}`);
+  return parts.length === 0 ? "Off now." : `Off now. On ${parts.join(", ")}.`;
+}
+
+/** A quota as its field shows it, in GB. */
+export function formatQuota(bytes: number): string {
+  return String(Number((bytes / 1e9).toFixed(3)));
+}
+
+/** The bytes typed into the quota field, or `null` when they are no quota. */
+export function quotaFromField(text: string): number | null {
+  const typed = text.trim();
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(typed)) return null;
+  const bytes = Math.round(Number(typed) * 1e9);
+  // As MIN_QUOTA and MAX_QUOTA in sluice-core.
+  return bytes >= 1e6 && bytes <= 1e15 ? bytes : null;
 }
 
 /** What to say of a limit that should be off and is still in force. */

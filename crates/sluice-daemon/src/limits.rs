@@ -7,17 +7,18 @@
 // Only Windows has a limiter so far.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use sluice_core::{
-    limitable, version_key, AppId, Applied, Limiter, Problems, Schedule, MAX_CAP_BPS, MIN_CAP_BPS,
+    limitable, version_key, AppId, Applied, Limiter, Lockdown, Period, Problems, Quota, Schedule,
+    MAX_CAP_BPS, MIN_CAP_BPS,
 };
 use sluice_ipc::{LimitStatus, LimitsReply};
 use sluice_store::StoredLimit;
 
-use crate::history::History;
+use crate::history::{local_offset_secs, unix_secs, History};
 
 /// Most apps with a limit.
 const MAX_RULES: usize = 200;
@@ -32,9 +33,17 @@ const CAP: &str = "Could not change the upload cap.";
 pub const NEEDS_ADMIN: &str = "Changing limits needs administrator approval.";
 const FIREWALL: &str = "Could not change the firewall.";
 const UNSAVED: &str = "Could not save the limit.";
+const LIFT_UNSAVED: &str = "The network is back, but this could not be saved.";
 const TOO_MANY: &str = "Too many apps are limited.";
 const NO_LIMIT: &str = "Block or cap the app first.";
 const BAD_SCHEDULE: &str = "That schedule is not valid.";
+const BAD_QUOTA: &str = "That quota is out of range.";
+
+/// How long the figures of what apps have used are trusted. History is written
+/// by the minute, and adding up a month of it takes work.
+const USAGE_FOR: Duration = Duration::from_secs(60);
+/// How soon figures that could not be read are tried again.
+const USAGE_RETRY: Duration = Duration::from_secs(10);
 pub const UNAVAILABLE: &str = "limits unavailable";
 
 /// The firewall rule group of a service. One with its own data folder (a
@@ -63,6 +72,7 @@ struct Seen {
     at: Instant,
     applied: Vec<Applied>,
     problems: Problems,
+    lockdown: Lockdown,
 }
 
 struct Inner {
@@ -70,6 +80,11 @@ struct Inner {
     seen: Option<Seen>,
     /// Changes that failed and could not be undone at once, to undo later.
     repair: Vec<(Change, String)>,
+    /// The network was restored and that could not be saved: the stored
+    /// choice is overruled until it can be.
+    lift_unsaved: bool,
+    /// What was last read, for when the rules cannot be.
+    last_lockdown: Lockdown,
 }
 
 /// What the tick asks about every running app, apart from [`Inner`] so it
@@ -90,8 +105,9 @@ pub struct Limits {
     /// Whether rules the list does not know are ours to remove. False for a
     /// service with its own data folder, which shares the OS with the real one.
     owns_rules: bool,
-    /// The local weekday (0 is Monday) and minute of the day.
     clock: Clock,
+    /// What programs have used, while any limit has a quota.
+    usage: Arc<Mutex<Option<Usage>>>,
     schedules: Arc<Mutex<Schedules>>,
 }
 
@@ -114,11 +130,37 @@ const RETRY_AFTER: [Duration; 3] = [
     Duration::from_secs(300),
 ];
 
-pub type Clock = Arc<dyn Fn() -> (u8, u16) + Send + Sync>;
+/// What every program has used today and this month, by version key, as last
+/// read.
+struct Usage {
+    at: Instant,
+    today: i64,
+    month_from: i64,
+    day: HashMap<String, u64>,
+    month: HashMap<String, u64>,
+}
 
-/// The PC's own time, as its clock shows it.
+pub type Clock = Arc<dyn Fn() -> Now + Send + Sync>;
+
+/// The moment, as the PC's own clock and calendar have it.
+#[derive(Clone, Copy, Debug)]
+pub struct Now {
+    /// 0 is Monday.
+    pub weekday: u8,
+    /// Minutes since local midnight.
+    pub minute: u16,
+    /// Day of the month, from 1.
+    pub day: u8,
+    /// The number of the local date, as history keys its days.
+    pub today: i64,
+}
+
+fn local_date_number() -> i64 {
+    (unix_secs() + local_offset_secs()).div_euclid(86_400)
+}
+
 #[cfg(windows)]
-fn local_time() -> (u8, u16) {
+fn local_time() -> Now {
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
     // SAFETY: the structure is plain numbers, and the call fills all of it.
     let now = unsafe {
@@ -126,25 +168,24 @@ fn local_time() -> (u8, u16) {
         GetLocalTime(&mut now);
         now
     };
-    // Windows counts days from Sunday.
-    let weekday = ((now.wDayOfWeek + 6) % 7) as u8;
-    (weekday, now.wHour * 60 + now.wMinute)
+    Now {
+        // Windows counts days from Sunday.
+        weekday: ((now.wDayOfWeek + 6) % 7) as u8,
+        minute: now.wHour * 60 + now.wMinute,
+        day: now.wDay as u8,
+        today: local_date_number(),
+    }
 }
 
 /// No limiter runs off Windows yet.
 #[cfg(not(windows))]
-fn local_time() -> (u8, u16) {
-    (0, 0)
-}
-
-/// `rule` as the OS should hold it at `now`: outside its schedule, nothing.
-fn effective(rule: &StoredLimit, now: (u8, u16)) -> StoredLimit {
-    let mut rule = rule.clone();
-    if rule.schedule.is_some_and(|s| !s.covers(now.0, now.1)) {
-        rule.blocked = false;
-        rule.up_bps = None;
+fn local_time() -> Now {
+    Now {
+        weekday: 0,
+        minute: 0,
+        day: 1,
+        today: local_date_number(),
     }
-    rule
 }
 
 /// The stored list, or why there is none. An unreadable list is not an empty
@@ -232,7 +273,7 @@ fn inherit(limiter: &mut dyn Limiter, row: &StoredLimit, change: Change) {
 
 /// Make the OS match the list again where a change could not be undone. What
 /// still fails waits for the next read.
-fn repair(inner: &mut Inner, rules: &[StoredLimit], now: (u8, u16)) {
+fn repair(inner: &mut Inner, rules: &[StoredLimit]) {
     let Inner {
         limiter, repair, ..
     } = inner;
@@ -244,10 +285,9 @@ fn repair(inner: &mut Inner, rules: &[StoredLimit], now: (u8, u16)) {
             blocked: false,
             up_bps: None,
             schedule: None,
+            quota: None,
         });
-        change
-            .apply(limiter.as_mut(), &effective(&row, now))
-            .is_err()
+        change.apply(limiter.as_mut(), &row).is_err()
     });
 }
 
@@ -276,11 +316,14 @@ impl Limits {
                 limiter,
                 seen: None,
                 repair: Vec::new(),
+                lift_unsaved: false,
+                last_lockdown: Lockdown::Off,
             })),
             follow: Arc::default(),
             owns_rules,
             clock: Arc::new(local_time),
             schedules: Arc::default(),
+            usage: Arc::default(),
         };
         limits.refresh_follow();
         limits
@@ -292,16 +335,117 @@ impl Limits {
         self
     }
 
+    /// Read the figures again if they are old or of another day. A failed
+    /// read keeps those of the same day, so a limit that is on stays on, and
+    /// otherwise counts nothing, so none goes on by mistake.
+    fn read_usage(&self, held: &mut Option<Usage>, now: Now, max_age: Duration) {
+        let month_from = now.today - i64::from(now.day.saturating_sub(1));
+        let same = |u: &Usage| u.today == now.today && u.month_from == month_from;
+        if held
+            .as_ref()
+            .is_some_and(|u| same(u) && u.at.elapsed() < max_age)
+        {
+            return;
+        }
+        let by_program = |rows: Vec<(String, u64)>| {
+            let mut all: HashMap<String, u64> = HashMap::new();
+            for (path, used) in rows {
+                let sum = all.entry(key_of(&path)).or_default();
+                *sum = sum.saturating_add(used);
+            }
+            all
+        };
+        let read = self.history.with_store(|s| {
+            Ok::<_, sluice_store::Error>((
+                s.used_on(now.today, now.today)?,
+                s.used_on(month_from, now.today)?,
+            ))
+        });
+        match read {
+            Ok((day, month)) => {
+                *held = Some(Usage {
+                    at: Instant::now(),
+                    today: now.today,
+                    month_from,
+                    day: by_program(day),
+                    month: by_program(month),
+                });
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "could not add up what apps have used");
+                let at = Instant::now()
+                    .checked_sub(USAGE_FOR - USAGE_RETRY)
+                    .unwrap_or_else(Instant::now);
+                match held {
+                    Some(u) if same(u) => u.at = at,
+                    _ => {
+                        *held = Some(Usage {
+                            at,
+                            today: now.today,
+                            month_from,
+                            day: HashMap::new(),
+                            month: HashMap::new(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the app of `rule` has used of its quota's day or month.
+    fn used(&self, rule: &StoredLimit, now: Now) -> u64 {
+        let Some(quota) = rule.quota else {
+            return 0;
+        };
+        let mut held = lock(&self.usage);
+        // However old: only the tick pays for a fresh read, so that what is
+        // applied and what is told come from the same figures.
+        self.read_usage(&mut held, now, Duration::MAX);
+        let figures = held.as_ref().map(|u| match quota.period {
+            Period::Day => &u.day,
+            Period::Month => &u.month,
+        });
+        figures
+            .and_then(|f| f.get(&key_of(&rule.app)).copied())
+            .unwrap_or(0)
+    }
+
+    /// Whether the schedule and the quota of `rule` have it in force, and what
+    /// has been used of the quota.
+    fn standing(&self, rule: &StoredLimit) -> (bool, u64) {
+        let now = (self.clock)();
+        let used = self.used(rule, now);
+        let due = rule
+            .schedule
+            .is_none_or(|s| s.covers(now.weekday, now.minute))
+            && rule.quota.is_none_or(|q| used >= q.bytes);
+        (due, used)
+    }
+
+    /// `rule` as the OS should hold it now: while it waits, nothing.
+    fn effective(&self, rule: &StoredLimit) -> StoredLimit {
+        let mut rule = rule.clone();
+        if !self.standing(&rule).0 {
+            rule.blocked = false;
+            rule.up_bps = None;
+        }
+        rule
+    }
+
     /// Make the OS match the list if a schedule has started or ended, or an
     /// earlier attempt is still to be made good.
     pub fn tick(&self) {
-        let now = (self.clock)();
+        self.save_lift();
         let Ok(rules) = stored(&self.history) else {
             return;
         };
+        if rules.iter().any(|r| r.quota.is_some()) {
+            self.read_usage(&mut lock(&self.usage), (self.clock)(), USAGE_FOR);
+        }
         let state: Vec<(String, bool)> = rules
             .iter()
-            .filter_map(|r| Some((r.app.clone(), r.schedule?.covers(now.0, now.1))))
+            .filter(|r| r.schedule.is_some() || r.quota.is_some())
+            .map(|r| (r.app.clone(), self.standing(r).0))
             .collect();
         // Held across the attempt, so two callers do not both make it.
         let mut schedules = lock(&self.schedules);
@@ -333,8 +477,15 @@ impl Limits {
         let Ok(rules) = stored(&self.history) else {
             return false;
         };
-        let now = (self.clock)();
         let mut all = true;
+        // Unreadable, it is left as it is. Lifting also clears half a one.
+        if let Ok(stored) = self.history.with_store(|s| s.lockdown()) {
+            let want = stored && !inner.lift_unsaved;
+            if let Err(e) = inner.limiter.set_lockdown(want) {
+                tracing::warn!(error = %e, "could not restore the lockdown");
+                all = false;
+            }
+        }
         // Whole blocks, and everything of ours, half blocks included.
         let read = inner
             .limiter
@@ -348,7 +499,7 @@ impl Limits {
             }
         };
         for stored_rule in &rules {
-            let rule = effective(stored_rule, now);
+            let rule = self.effective(stored_rule);
             let app = AppId(rule.app.clone());
             let have = applied.iter().find(|a| a.app == app);
             // A cap that waits is lifted whatever was read: a read that fails
@@ -381,13 +532,25 @@ impl Limits {
         all
     }
 
-    /// Set when the limit on `app` and its other versions is in force. If any
-    /// of it fails the list keeps the old times, and the next tick puts the OS
-    /// back to them.
+    /// Set when the limit on `app` and its other versions is in force.
     pub fn set_schedule(&self, app: &AppId, schedule: Option<Schedule>) -> Result<(), String> {
         if schedule.is_some_and(|s| !s.valid()) {
             return Err(BAD_SCHEDULE.to_owned());
         }
+        self.set_condition(app, |row| row.schedule = schedule)
+    }
+
+    /// Set how much `app` uses before its limit applies.
+    pub fn set_quota(&self, app: &AppId, quota: Option<Quota>) -> Result<(), String> {
+        if quota.is_some_and(|q| !q.valid()) {
+            return Err(BAD_QUOTA.to_owned());
+        }
+        self.set_condition(app, |row| row.quota = quota)
+    }
+
+    /// Change what a limit waits for, on every version of `app`. If any of it
+    /// fails the list keeps what it had, and the next tick puts the OS back.
+    fn set_condition(&self, app: &AppId, set: impl Fn(&mut StoredLimit)) -> Result<(), String> {
         let mut inner = lock(&self.inner);
         let rules = stored(&self.history)?;
         let key = version_key(app);
@@ -396,15 +559,12 @@ impl Limits {
             return Err(NO_LIMIT.to_owned());
         }
         inner.seen = None;
-        let now = (self.clock)();
         let mut failed = None;
         'rules: for before in &same {
-            let row = StoredLimit {
-                schedule,
-                ..(*before).clone()
-            };
+            let mut row = (*before).clone();
+            set(&mut row);
             if let Err(e) = self.history.with_store(|s| s.put_limit(&row)) {
-                tracing::warn!(error = %e, "could not save a schedule");
+                tracing::warn!(error = %e, "could not save what a limit waits for");
                 failed = Some(UNSAVED);
                 break;
             }
@@ -413,10 +573,10 @@ impl Limits {
                 row.blocked.then_some(Change::Block(true)),
                 row.up_bps.map(|rate| Change::Cap(Some(rate))),
             ];
-            let on = effective(&row, now);
+            let on = self.effective(&row);
             for change in kinds.into_iter().flatten() {
                 if let Err(e) = change.apply(inner.limiter.as_mut(), &on) {
-                    tracing::warn!(error = %e, "could not apply a schedule");
+                    tracing::warn!(error = %e, "could not apply it");
                     failed = Some(change.failure());
                     break 'rules;
                 }
@@ -427,7 +587,7 @@ impl Limits {
         };
         for before in same {
             if let Err(e) = self.history.with_store(|s| s.put_limit(before)) {
-                tracing::warn!(error = %e, "could not put a schedule back");
+                tracing::warn!(error = %e, "could not put it back");
             }
         }
         // Not under `inner`: the tick takes the two the other way round.
@@ -436,6 +596,46 @@ impl Limits {
         schedules.behind = true;
         schedules.retry_at = None;
         Err(failed.to_owned())
+    }
+
+    /// Cut every program off from the network, or restore it. Lifting works
+    /// even when the choice cannot be saved.
+    pub fn set_lockdown(&self, on: bool) -> Result<(), String> {
+        let mut inner = lock(&self.inner);
+        inner.seen = None;
+        if let Err(e) = inner.limiter.set_lockdown(on) {
+            tracing::warn!(error = %e, "could not change the lockdown");
+            return Err(FIREWALL.to_owned());
+        }
+        if let Err(e) = self.history.with_store(|s| s.set_lockdown(on)) {
+            tracing::warn!(error = %e, "could not save the lockdown");
+            if on {
+                let _ = inner.limiter.set_lockdown(false);
+                return Err(UNSAVED.to_owned());
+            }
+            inner.lift_unsaved = true;
+            return Err(LIFT_UNSAVED.to_owned());
+        }
+        inner.lift_unsaved = false;
+        Ok(())
+    }
+
+    /// Save a restore that could not be.
+    fn save_lift(&self) {
+        let mut inner = lock(&self.inner);
+        if inner.lift_unsaved && self.history.with_store(|s| s.set_lockdown(false)).is_ok() {
+            inner.lift_unsaved = false;
+        }
+    }
+
+    /// Match the OS to the list as the service starts, and have the tick try
+    /// again if some of it failed.
+    pub fn start(&self) {
+        if !self.reconcile() {
+            let mut schedules = lock(&self.schedules);
+            schedules.behind = true;
+            schedules.retry_at = Some(Instant::now() + RETRY_AFTER[0]);
+        }
     }
 
     /// Block `app`, or lift its block.
@@ -454,7 +654,7 @@ impl Limits {
     /// Change one kind of limit on `app` and on every other version of it:
     /// the OS first, then the list.
     fn change(&self, app: &AppId, change: Change) -> Result<(), String> {
-        if !change.lifts() && !limitable(app) {
+        if app.0.is_empty() || (!change.lifts() && !limitable(app)) {
             return Err(REFUSED.to_owned());
         }
         let mut inner = lock(&self.inner);
@@ -474,6 +674,7 @@ impl Limits {
                 blocked: false,
                 up_bps: None,
                 schedule: None,
+                quota: None,
             });
             let mut row = before.clone();
             change.write(&mut row);
@@ -489,9 +690,8 @@ impl Limits {
                     row = same;
                 }
             }
-            let now = (self.clock)();
-            let on = effective(&row, now);
-            let off = effective(&before, now);
+            let on = self.effective(&row);
+            let off = self.effective(&before);
             if let Err(e) = change.apply(inner.limiter.as_mut(), &on) {
                 tracing::warn!(error = %e, "could not change a limit");
                 // A change that failed half way may have taken the old limit
@@ -535,6 +735,9 @@ impl Limits {
 
     /// Lift the limit on `app` and on every other version of it.
     pub fn remove(&self, app: &AppId) -> Result<(), String> {
+        if app.0.is_empty() {
+            return Err(REFUSED.to_owned());
+        }
         let mut inner = lock(&self.inner);
         let rules = stored(&self.history)?;
         inner.seen = None;
@@ -592,31 +795,45 @@ impl Limits {
             .as_ref()
             .is_none_or(|s| s.at.elapsed() >= REREAD_AFTER)
         {
-            repair(&mut inner, &rules, (self.clock)());
+            let due: Vec<StoredLimit> = rules.iter().map(|r| self.effective(r)).collect();
+            repair(&mut inner, &due);
             let caps = rules.iter().any(|r| r.up_bps.is_some());
             let applied = inner.limiter.applied(caps).unwrap_or_else(|e| {
                 tracing::warn!(error = %e, "could not read the firewall rules");
                 Vec::new()
             });
             let problems = inner.limiter.problems(caps);
+            let lockdown = match inner.limiter.lockdown_state() {
+                Ok(state) => state,
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not read the firewall rules");
+                    inner.last_lockdown
+                }
+            };
+            inner.last_lockdown = lockdown;
             inner.seen = Some(Seen {
                 at: Instant::now(),
                 applied,
                 problems,
+                lockdown,
             });
         }
         let seen = inner.seen.as_ref().expect("read above");
         let problem = seen.problems.block.clone();
         let cap_problem = seen.problems.cap.clone();
-        let now = (self.clock)();
+        let lockdown =
+            !inner.lift_unsaved && self.history.with_store(|s| s.lockdown()).unwrap_or(false);
+        let lockdown_state = seen.lockdown;
         let rules = rules
             .into_iter()
             .map(|r| {
                 let have = seen.applied.iter().find(|a| a.app.0 == r.app);
-                let waiting = r.schedule.is_some_and(|s| !s.covers(now.0, now.1));
+                let (due, used) = self.standing(&r);
                 LimitStatus {
-                    waiting,
+                    waiting: !due,
+                    used,
                     schedule: r.schedule,
+                    quota: r.quota,
                     active: r.blocked && problem.is_none() && have.is_some_and(|a| a.blocked),
                     cap_active: r.up_bps.is_some()
                         && cap_problem.is_none()
@@ -630,6 +847,8 @@ impl Limits {
             .collect();
         Ok(LimitsReply {
             rules,
+            lockdown,
+            lockdown_state,
             prompt: self.prompt(),
             problem,
             cap_problem,
@@ -678,7 +897,7 @@ impl Limits {
         // Each kind on its own: a cap that cannot be set must not cost the
         // block. The row is saved whatever happens, so what failed shows as
         // not in effect and is put back at the next start.
-        let now = effective(&limit, (self.clock)());
+        let now = self.effective(&limit);
         let block = now.blocked.then(|| inner.limiter.set_block(app, true));
         let cap = now
             .up_bps
@@ -763,6 +982,7 @@ mod tests {
             blocked: true,
             up_bps: None,
             schedule: None,
+            quota: None,
         }
     }
 
@@ -776,12 +996,28 @@ mod tests {
     /// The weekday and minute a test's clock shows.
     type Hand = Arc<Mutex<(u8, u16)>>;
 
+    /// The date number the tests' clocks show.
+    const TODAY: i64 = 20_000;
+
+    /// Monday the 15th of some month, at the hand's time.
+    fn at(weekday: u8, minute: u16) -> Now {
+        Now {
+            weekday,
+            minute,
+            day: 15,
+            today: TODAY,
+        }
+    }
+
     /// Limits whose clock the test sets, starting at Monday noon.
     fn clocked() -> (Limits, Fake, History, Hand) {
         let (limits, fake, history) = setup(true);
         let now = Arc::new(Mutex::new((0, 720)));
         let read = now.clone();
-        let limits = limits.with_clock(Arc::new(move || *lock(&read)));
+        let limits = limits.with_clock(Arc::new(move || {
+            let (weekday, minute) = *lock(&read);
+            at(weekday, minute)
+        }));
         (limits, fake, history, now)
     }
 
@@ -916,6 +1152,123 @@ mod tests {
         lock(&limits.schedules).retry_at = None;
         limits.tick();
         assert_eq!(held(&fake, APP), (false, None));
+    }
+
+    /// Count `bytes` of internet traffic for `path` at unix time `at`.
+    fn used(history: &History, path: &str, at: i64, bytes: u64) {
+        let row = sluice_store::TrafficRow {
+            app: path,
+            app_name: "A",
+            host: "example.com",
+            kind: "HTTPS",
+            scope: sluice_store::Scope::Internet,
+            up: bytes,
+            down: 0,
+        };
+        history
+            .with_store_mut(|store| store.add_traffic_batch(at, 0, &[row]))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_lockdown_is_kept_restored_and_lifted() {
+        let (limits, fake, history) = setup(true);
+        limits.set_lockdown(true).unwrap();
+        assert_eq!(fake.state().lockdown, Lockdown::On);
+        let reply = limits.reply().unwrap();
+        assert!(reply.lockdown && reply.rules.is_empty());
+        assert_eq!(reply.lockdown_state, Lockdown::On);
+
+        // Someone removed a rule, and the service starts again.
+        fake.state().lockdown = Lockdown::Partial;
+        limits.start();
+        assert_eq!(fake.state().lockdown, Lockdown::On);
+
+        limits.set_lockdown(false).unwrap();
+        assert_eq!(fake.state().lockdown, Lockdown::Off);
+        assert!(!history.with_store(|s| s.lockdown()).unwrap());
+
+        // Half a lockdown that nobody chose is cleared away.
+        fake.state().lockdown = Lockdown::Partial;
+        limits.reconcile();
+        assert_eq!(fake.state().lockdown, Lockdown::Off);
+
+        fake.state().fail = true;
+        assert_eq!(limits.set_lockdown(true), Err(FIREWALL.to_owned()));
+        assert!(!limits.reply().unwrap().lockdown, "not taken as chosen");
+        assert!(limits.set_blocked(&id(""), false).is_err());
+        assert!(limits.remove(&id("")).is_err());
+    }
+
+    #[test]
+    fn a_restore_that_cannot_be_saved_still_holds() {
+        let dir = TempDir::new("limits-lift");
+        let path = dir.path().join("history.db");
+        let history = History::from_store(Store::open(&path).unwrap());
+        let fake = Fake::default();
+        let limits = Limits::new(history.clone(), Box::new(fake.clone()), true);
+        limits.set_lockdown(true).unwrap();
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+        .unwrap();
+
+        assert_eq!(limits.set_lockdown(false), Err(LIFT_UNSAVED.to_owned()));
+        limits.reconcile();
+        limits.tick();
+        assert_eq!(fake.state().lockdown, Lockdown::Off, "not cut again");
+        assert!(!limits.reply().unwrap().lockdown);
+
+        db.execute_batch("DROP TRIGGER full").unwrap();
+        limits.tick();
+        assert!(!history.with_store(|s| s.lockdown()).unwrap());
+    }
+
+    #[test]
+    fn a_quota_holds_the_limit_back_until_it_is_used_up() {
+        let (limits, fake, history, _) = clocked();
+        block(&limits, OLD).unwrap();
+        let quota = Quota {
+            bytes: 5_000_000,
+            period: Period::Day,
+        };
+        limits.set_quota(&id(OLD), Some(quota)).unwrap();
+        let noon = TODAY * 86_400 + 43_200;
+        used(&history, OLD, noon, 3_000_000);
+        // Yesterday does not count.
+        used(&history, OLD, noon - 86_400, 9_000_000);
+        *lock(&limits.usage) = None;
+        limits.tick();
+        assert_eq!(held(&fake, OLD), (false, None));
+        let rule = limits.reply().unwrap().rules.remove(0);
+        assert_eq!((rule.waiting, rule.used), (true, 3_000_000));
+
+        // A new version's traffic is the same program's.
+        used(&history, NEW, noon, 2_000_000);
+        *lock(&limits.usage) = None;
+        limits.tick();
+        assert_eq!(held(&fake, OLD), (true, None));
+        assert!(!limits.reply().unwrap().rules[0].waiting);
+
+        // Over a month, yesterday and the 1st count, not the month before
+        // and not a day still to come.
+        used(&history, OLD, noon - 14 * 86_400, 1_000_000);
+        used(&history, OLD, noon - 15 * 86_400, 50_000_000);
+        used(&history, OLD, noon + 86_400, 50_000_000);
+        *lock(&limits.usage) = None;
+        let month = Quota {
+            bytes: 15_000_000,
+            period: Period::Month,
+        };
+        limits.set_quota(&id(OLD), Some(month)).unwrap();
+        assert_eq!(held(&fake, OLD), (true, None));
+        assert_eq!(limits.reply().unwrap().rules[0].used, 15_000_000);
+        let small = Quota { bytes: 1, ..month };
+        assert_eq!(
+            limits.set_quota(&id(OLD), Some(small)),
+            Err(BAD_QUOTA.to_owned())
+        );
     }
 
     #[test]

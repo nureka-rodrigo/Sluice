@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use sluice_core::{AppId, Applied, Error, Limiter, LimiterCaps, Problems, Result};
+use sluice_core::{AppId, Applied, Error, Limiter, LimiterCaps, Lockdown, Problems, Result};
 
 /// A fresh, empty folder under the system temp folder, removed on drop.
 pub struct TempDir(PathBuf);
@@ -67,6 +67,7 @@ pub struct State {
     pub partial: BTreeSet<AppId>,
     /// Reading the caps finds none, as when WMI does not answer.
     pub blind_caps: bool,
+    pub lockdown: Lockdown,
 }
 
 /// A firewall in memory. The test keeps the other handle on its state.
@@ -132,6 +133,19 @@ impl Limiter for Fake {
             return Err(Error::Backend("no".into()));
         }
         self.change(app, |a| a.up_bps = up_bps)
+    }
+
+    fn set_lockdown(&mut self, on: bool) -> Result<()> {
+        let mut state = self.state();
+        if state.fail {
+            return Err(Error::Backend("no".into()));
+        }
+        state.lockdown = if on { Lockdown::On } else { Lockdown::Off };
+        Ok(())
+    }
+
+    fn lockdown_state(&mut self) -> Result<Lockdown> {
+        Ok(self.state().lockdown)
     }
 
     fn remove(&mut self, app: &AppId) -> Result<()> {

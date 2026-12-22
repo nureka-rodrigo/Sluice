@@ -96,6 +96,7 @@ fn main() {
             elevate::run_service_action,
             limits::limits_list,
             limits::limits_change,
+            limits::lockdown_state,
             autostart::autostart_state,
             autostart::autostart_set,
             prefs::prefs_get,

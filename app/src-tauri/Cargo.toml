@@ -27,6 +27,8 @@ tauri-plugin-single-instance = "~2.4"
 time = { version = "0.3", features = ["local-offset"] }
 
 [target.'cfg(windows)'.dependencies]
+# In limits.rs: what a lockdown has cut off.
+sluice-limit-win.workspace = true
 # Toast notifications, in notify.rs.
 tauri-winrt-notification = "0.8"
 # In icons.rs: SHGetFileInfoW and ShellExecuteW (Shell), DestroyIcon and
