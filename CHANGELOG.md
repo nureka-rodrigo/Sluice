@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.7.0...v0.8.0) (2026-12-22)
+
+
+### Features
+
+* set the times a block or cap applies ([#59](https://github.com/nureka-rodrigo/Sluice/issues/59)) ([b61b7a6](https://github.com/nureka-rodrigo/Sluice/commit/b61b7a6647a5a0db6b1bdc89af1f4a2f581a5049))
+
 ## [0.7.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.6.0...v0.7.0) (2026-12-22)
 
 
