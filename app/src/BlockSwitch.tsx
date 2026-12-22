@@ -2,7 +2,7 @@
 import { Show } from "solid-js";
 import { BLOCK_HINT, limitable, limitOf } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
-import { waitingText } from "./schedule";
+import { STUCK_NOTE, waitingText } from "./schedule";
 import { Switch } from "./SettingsParts";
 
 interface Props {
@@ -21,7 +21,10 @@ export default function BlockSwitch(props: Props) {
   const on = () => rule()?.active === true || waiting();
   const times = () => {
     const schedule = rule()?.schedule;
-    return waiting() && schedule ? waitingText(schedule) : undefined;
+    if (!waiting()) return undefined;
+    // Still on after its hours: say so, as the switch alone would not.
+    if (rule()?.active) return STUCK_NOTE;
+    return schedule ? waitingText(schedule) : undefined;
   };
   const disabled = () => !props.connected || limits() === null || pending() !== null;
   const change = (block: boolean) =>
@@ -30,7 +33,7 @@ export default function BlockSwitch(props: Props) {
   return (
     <Show when={limitable(props.app)}>
       <div class="block">
-        <span title={times() ?? BLOCK_HINT} classList={{ "block__waiting": waiting() }}>
+        <span title={times() ?? BLOCK_HINT} classList={{ "block__waiting": waiting() && !rule()?.active }}>
           <Switch
             label={times() ? `Block ${props.name}. ${times()}` : `Block ${props.name}`}
             checked={on()}

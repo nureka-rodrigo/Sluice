@@ -1,12 +1,13 @@
 // One app's upload cap, and the times its limits apply. Nothing is sent until a
 // button.
-import { createEffect, createSignal, For, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { backdropClose } from "./backdrop";
 import { capTarget, closeCap } from "./capTarget";
 import { CAP_PRESETS, capFromField, capFromSlider, capLabel, capRefusal, capToField, limitOf, sliderFromCap } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
 import ScheduleFields from "./ScheduleFields";
 import { rateUnit } from "./rateUnitStore";
+import { showToast } from "./toastStore";
 
 /** What the field starts at for an app with no cap. */
 const FIRST_CAP = CAP_PRESETS[2];
@@ -32,12 +33,23 @@ export default function CapDialog() {
   };
   // Which app the times are being chosen for. Unset once closed, so the fields
   // are made anew at the next opening.
-  const timesFor = () => (capTarget() && rule() ? capTarget()!.app : false);
+  const timesFor = createMemo<string | false>((was) => {
+    const target = capTarget();
+    if (!target) return false;
+    // One failed read must not throw away what is being chosen.
+    if (limits() === null) return was;
+    return rule() ? target.app : false;
+  }, false);
+  // Each button sends its own half, so say when the other half is dropped.
+  let timesEdited = false;
+  let capEdited = false;
 
   createEffect(() => {
     if (capTarget()) {
       // Read once: a later refresh must not overwrite what is being typed.
       untrack(() => fill(stored() ?? FIRST_CAP));
+      timesEdited = false;
+      capEdited = false;
       if (!dialog.open) dialog.showModal();
     } else if (dialog.open) {
       dialog.close();
@@ -50,7 +62,10 @@ export default function CapDialog() {
     // Closed first, so it is out of the way of the admin prompt.
     closeCap();
     const change = up_bps === null ? { kind: "uncap" as const, app: target.app } : { kind: "cap" as const, app: target.app, up_bps };
-    void changeLimit(change, target.name);
+    const dropped = timesEdited;
+    void changeLimit(change, target.name).then(() => {
+      if (dropped) showToast("The times were not saved. Open the limits again to save them.", "info");
+    });
   }
 
   return (
@@ -75,7 +90,7 @@ export default function CapDialog() {
         <div class="cap-dialog__presets">
           <For each={CAP_PRESETS}>
             {(preset) => (
-              <button type="button" class="chip cap__chip" aria-pressed={value() === preset} onClick={() => fill(preset)}>
+              <button type="button" class="chip cap__chip" aria-pressed={value() === preset} onClick={() => { capEdited = true; fill(preset); }}>
                 {text(preset)}
               </button>
             )}
@@ -89,7 +104,7 @@ export default function CapDialog() {
           aria-label="Upload cap"
           aria-valuetext={value() === null ? undefined : text(value()!)}
           value={sliderFromCap(value() ?? 0)}
-          onInput={(e) => fill(capFromSlider(Number(e.currentTarget.value)))}
+          onInput={(e) => { capEdited = true; fill(capFromSlider(Number(e.currentTarget.value))); }}
         />
         <label class="cap-dialog__field">
           <span>Cap</span>
@@ -99,7 +114,7 @@ export default function CapDialog() {
             autocomplete="off"
             value={field()}
             aria-invalid={value() === null}
-            onInput={(e) => setField(e.currentTarget.value)}
+            onInput={(e) => { capEdited = true; setField(e.currentTarget.value); }}
           />
           <span>{unit()}</span>
         </label>
@@ -121,10 +136,14 @@ export default function CapDialog() {
             <ScheduleFields
               stored={untrack(() => limitOf(limits(), app)?.schedule ?? null)}
               disabled={blocked()}
+              onEdited={(edited) => (timesEdited = edited)}
               onSave={(schedule) => {
                 const name = capTarget()?.name ?? "";
+                const dropped = capEdited;
                 closeCap();
-                void changeLimit({ kind: "schedule", app, schedule }, name);
+                void changeLimit({ kind: "schedule", app, schedule }, name).then(() => {
+                  if (dropped) showToast("The cap was not changed. Open the limits again to set it.", "info");
+                });
               }}
             />
           )}

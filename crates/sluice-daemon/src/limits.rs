@@ -92,9 +92,27 @@ pub struct Limits {
     owns_rules: bool,
     /// The local weekday (0 is Monday) and minute of the day.
     clock: Clock,
-    /// Which scheduled rules were in force when the OS was last made to match.
-    in_force: Arc<Mutex<Vec<(String, bool)>>>,
+    schedules: Arc<Mutex<Schedules>>,
 }
+
+/// Where the schedules stand, so the OS is only touched when one changes.
+#[derive(Default)]
+struct Schedules {
+    /// Which scheduled rules were in force at the last attempt to match.
+    tried: Vec<(String, bool)>,
+    /// The OS may not match the list: that attempt failed, or a change did.
+    behind: bool,
+    failures: u32,
+    retry_at: Option<Instant>,
+}
+
+/// How long to wait after the first, second and later failed attempts. A rule
+/// that cannot be applied must not cost a full reconcile every few seconds.
+const RETRY_AFTER: [Duration; 3] = [
+    Duration::from_secs(10),
+    Duration::from_secs(60),
+    Duration::from_secs(300),
+];
 
 pub type Clock = Arc<dyn Fn() -> (u8, u16) + Send + Sync>;
 
@@ -262,7 +280,7 @@ impl Limits {
             follow: Arc::default(),
             owns_rules,
             clock: Arc::new(local_time),
-            in_force: Arc::default(),
+            schedules: Arc::default(),
         };
         limits.refresh_follow();
         limits
@@ -274,8 +292,8 @@ impl Limits {
         self
     }
 
-    /// Make the OS match the list if a schedule has started or ended. A failed
-    /// attempt is tried again at the next call.
+    /// Make the OS match the list if a schedule has started or ended, or an
+    /// earlier attempt is still to be made good.
     pub fn tick(&self) {
         let now = (self.clock)();
         let Ok(rules) = stored(&self.history) else {
@@ -285,8 +303,25 @@ impl Limits {
             .iter()
             .filter_map(|r| Some((r.app.clone(), r.schedule?.covers(now.0, now.1))))
             .collect();
-        if *lock(&self.in_force) != state && self.reconcile() {
-            *lock(&self.in_force) = state;
+        // Held across the attempt, so two callers do not both make it.
+        let mut schedules = lock(&self.schedules);
+        let changed = schedules.tried != state;
+        let waited = schedules.retry_at.is_none_or(|at| Instant::now() >= at);
+        if !changed && !(schedules.behind && waited) {
+            return;
+        }
+        if changed {
+            schedules.failures = 0;
+        }
+        schedules.tried = state;
+        schedules.behind = !self.reconcile();
+        if schedules.behind {
+            let step = (schedules.failures as usize).min(RETRY_AFTER.len() - 1);
+            schedules.retry_at = Some(Instant::now() + RETRY_AFTER[step]);
+            schedules.failures = schedules.failures.saturating_add(1);
+        } else {
+            schedules.failures = 0;
+            schedules.retry_at = None;
         }
     }
 
@@ -316,6 +351,9 @@ impl Limits {
             let rule = effective(stored_rule, now);
             let app = AppId(rule.app.clone());
             let have = applied.iter().find(|a| a.app == app);
+            // A cap that waits is lifted whatever was read: a read that fails
+            // finds none, and it would stay all day.
+            let waits = stored_rule.up_bps.is_some() && rule.up_bps.is_none();
             // A rule that is not a block may still have half of one.
             if !(rule.blocked && have.is_some_and(|a| a.blocked)) {
                 if let Err(e) = inner.limiter.set_block(&app, rule.blocked) {
@@ -323,7 +361,7 @@ impl Limits {
                     all = false;
                 }
             }
-            if rule.up_bps != have.and_then(|a| a.up_bps) {
+            if waits || rule.up_bps != have.and_then(|a| a.up_bps) {
                 if let Err(e) = inner.limiter.set_cap(&app, rule.up_bps) {
                     tracing::warn!(error = %e, "could not restore an upload cap");
                     all = false;
@@ -343,7 +381,9 @@ impl Limits {
         all
     }
 
-    /// Set when the limit on `app` and its other versions is in force.
+    /// Set when the limit on `app` and its other versions is in force. If any
+    /// of it fails the list keeps the old times, and the next tick puts the OS
+    /// back to them.
     pub fn set_schedule(&self, app: &AppId, schedule: Option<Schedule>) -> Result<(), String> {
         if schedule.is_some_and(|s| !s.valid()) {
             return Err(BAD_SCHEDULE.to_owned());
@@ -357,30 +397,45 @@ impl Limits {
         }
         inner.seen = None;
         let now = (self.clock)();
-        for before in same {
+        let mut failed = None;
+        'rules: for before in &same {
             let row = StoredLimit {
                 schedule,
-                ..before.clone()
+                ..(*before).clone()
             };
+            if let Err(e) = self.history.with_store(|s| s.put_limit(&row)) {
+                tracing::warn!(error = %e, "could not save a schedule");
+                failed = Some(UNSAVED);
+                break;
+            }
             // Only the kinds the row has: a broken one it lacks is left alone.
             let kinds = [
                 row.blocked.then_some(Change::Block(true)),
                 row.up_bps.map(|rate| Change::Cap(Some(rate))),
             ];
-            let (on, off) = (effective(&row, now), effective(before, now));
+            let on = effective(&row, now);
             for change in kinds.into_iter().flatten() {
                 if let Err(e) = change.apply(inner.limiter.as_mut(), &on) {
                     tracing::warn!(error = %e, "could not apply a schedule");
-                    let _ = change.apply(inner.limiter.as_mut(), &off);
-                    return Err(change.failure().to_owned());
+                    failed = Some(change.failure());
+                    break 'rules;
                 }
             }
-            if let Err(e) = self.history.with_store(|s| s.put_limit(&row)) {
-                tracing::warn!(error = %e, "could not save a schedule");
-                return Err(UNSAVED.to_owned());
+        }
+        let Some(failed) = failed else {
+            return Ok(());
+        };
+        for before in same {
+            if let Err(e) = self.history.with_store(|s| s.put_limit(before)) {
+                tracing::warn!(error = %e, "could not put a schedule back");
             }
         }
-        Ok(())
+        // Not under `inner`: the tick takes the two the other way round.
+        drop(inner);
+        let mut schedules = lock(&self.schedules);
+        schedules.behind = true;
+        schedules.retry_at = None;
+        Err(failed.to_owned())
     }
 
     /// Block `app`, or lift its block.
@@ -528,6 +583,8 @@ impl Limits {
 
     /// Every limit, and whether each is in effect.
     pub fn reply(&self) -> Result<LimitsReply, String> {
+        // So a schedule that has just started or ended is not told as a fault.
+        self.tick();
         let mut inner = lock(&self.inner);
         let rules = stored(&self.history)?;
         if inner
@@ -560,12 +617,8 @@ impl Limits {
                 LimitStatus {
                     waiting,
                     schedule: r.schedule,
-                    active: !waiting
-                        && r.blocked
-                        && problem.is_none()
-                        && have.is_some_and(|a| a.blocked),
-                    cap_active: !waiting
-                        && r.up_bps.is_some()
+                    active: r.blocked && problem.is_none() && have.is_some_and(|a| a.blocked),
+                    cap_active: r.up_bps.is_some()
                         && cap_problem.is_none()
                         && have.is_some_and(|a| a.up_bps == r.up_bps),
                     app: r.app,
@@ -808,6 +861,61 @@ mod tests {
             limits.set_schedule(&id(APP), Some(none)),
             Err(BAD_SCHEDULE.to_owned())
         );
+    }
+
+    #[test]
+    fn a_cap_is_lifted_at_the_end_even_when_it_cannot_be_read() {
+        let (limits, fake, _, now) = clocked();
+        cap(&limits, APP, 125_000).unwrap();
+        limits.set_schedule(&id(APP), Some(NIGHT)).unwrap();
+        *lock(&now) = (0, 1320);
+        limits.tick();
+        assert_eq!(held(&fake, APP), (false, Some(125_000)));
+        fake.state().blind_caps = true;
+        *lock(&now) = (1, 360);
+        limits.tick();
+        assert_eq!(held(&fake, APP), (false, None));
+    }
+
+    #[test]
+    fn a_rule_that_will_not_go_is_told_and_tried_less_often() {
+        let (limits, fake, _, now) = clocked();
+        block(&limits, APP).unwrap();
+        limits.set_schedule(&id(APP), Some(NIGHT)).unwrap();
+        *lock(&now) = (0, 1320);
+        limits.tick();
+        fake.state().fail = true;
+        *lock(&now) = (1, 360);
+        let rule = limits.reply().unwrap().rules.remove(0);
+        assert!(rule.waiting && rule.active, "off by its times, still on");
+        // Not again at once, even though it is behind.
+        fake.state().fail = false;
+        limits.tick();
+        assert_eq!(held(&fake, APP), (true, None));
+        lock(&limits.schedules).retry_at = None;
+        limits.tick();
+        assert_eq!(held(&fake, APP), (false, None));
+    }
+
+    #[test]
+    fn times_that_cannot_be_applied_leave_the_old_ones() {
+        let (limits, fake, _, _) = clocked();
+        block(&limits, APP).unwrap();
+        cap(&limits, APP, 125_000).unwrap();
+        limits.set_schedule(&id(APP), Some(NIGHT)).unwrap();
+        limits.tick();
+        // The block goes back on and then the cap fails.
+        fake.state().fail_caps = true;
+        assert_eq!(limits.set_schedule(&id(APP), None), Err(CAP.to_owned()));
+        assert_eq!(
+            limits.reply().unwrap().rules[0].schedule,
+            Some(NIGHT),
+            "the list is as it was"
+        );
+        fake.state().fail_caps = false;
+        lock(&limits.schedules).retry_at = None;
+        limits.tick();
+        assert_eq!(held(&fake, APP), (false, None));
     }
 
     #[test]

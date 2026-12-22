@@ -65,6 +65,8 @@ pub struct State {
     pub cap_reads: u32,
     /// Apps with only half a block.
     pub partial: BTreeSet<AppId>,
+    /// Reading the caps finds none, as when WMI does not answer.
+    pub blind_caps: bool,
 }
 
 /// A firewall in memory. The test keeps the other handle on its state.
@@ -146,7 +148,7 @@ impl Limiter for Fake {
         let mut state = self.state();
         state.cap_reads += u32::from(caps);
         let mut applied: Vec<Applied> = state.applied.values().cloned().collect();
-        if !caps {
+        if !caps || state.blind_caps {
             applied.iter_mut().for_each(|a| a.up_bps = None);
         }
         Ok(applied)

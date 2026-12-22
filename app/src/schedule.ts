@@ -36,6 +36,9 @@ export function waitingText(s: Schedule): string {
   return `Off now. On from ${scheduleText(s)}.`;
 }
 
+/** What to say of a limit that should be off and is still in force. */
+export const STUCK_NOTE = "Should be off now, but is still in force.";
+
 /** Why these cannot be saved, or `null` when they can. */
 export function scheduleError(from: number | null, to: number | null, days: number): string | null {
   if (from === null || to === null) return "Enter both times.";

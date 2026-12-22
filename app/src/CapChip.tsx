@@ -4,7 +4,7 @@ import { openCap } from "./capTarget";
 import { capLabel, limitable, limitOf } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
 import { rateUnit } from "./rateUnitStore";
-import { waitingText } from "./schedule";
+import { STUCK_NOTE, waitingText } from "./schedule";
 
 interface Props {
   app: string;
@@ -17,14 +17,15 @@ interface Props {
 export default function CapChip(props: Props) {
   const rule = () => limitOf(limits(), props.app);
   const cap = () => rule()?.up_bps ?? null;
-  const waiting = () => cap() !== null && rule()?.waiting === true;
+  const waiting = () => cap() !== null && rule()?.waiting === true && !rule()?.cap_active;
+  const stuck = () => cap() !== null && rule()?.waiting === true && rule()?.cap_active === true;
   // A stored cap that is not in effect never looks like one that is.
   const off = () => cap() !== null && !waiting() && rule()?.cap_active !== true;
   const times = () => {
     const schedule = rule()?.schedule;
     return waiting() && schedule ? waitingText(schedule) : undefined;
   };
-  const note = () => times() ?? (off() ? "Cap is not in effect" : undefined);
+  const note = () => times() ?? (off() ? "Cap is not in effect" : stuck() ? STUCK_NOTE : undefined);
   const disabled = () => !props.connected || limits() === null || pending() !== null;
   const label = () => capLabel(cap(), rateUnit());
 

@@ -167,6 +167,8 @@ where
         // Schedules start and end without anyone asking.
         tokio::spawn(async move {
             let mut every = tokio::time::interval(std::time::Duration::from_secs(10));
+            // No burst after a slow round or a sleep.
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 every.tick().await;
                 let limits = limits.clone();

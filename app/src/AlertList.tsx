@@ -81,7 +81,7 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
                     </button>
                   }
                 >
-                  <span class="alert__done">{ruleOf(a)?.waiting ? "Blocked at set times" : ruleOf(a)?.active ? "Blocked" : "Block not in effect"}</span>
+                  <span class="alert__done">{ruleOf(a)?.active ? "Blocked" : ruleOf(a)?.waiting ? "Blocked at set times" : "Block not in effect"}</span>
                 </Show>
               </Show>
               <button

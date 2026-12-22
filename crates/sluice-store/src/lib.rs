@@ -333,10 +333,11 @@ impl Store {
 
     /// Drop the limit for `app`. Dropping a missing one is not an error.
     pub fn delete_limit(&self, app: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM limit_schedules WHERE app = ?1", params![app])?;
-        self.conn
-            .execute("DELETE FROM limits WHERE app = ?1", params![app])?;
+        // Together: a row left without its schedule would apply all day.
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM limit_schedules WHERE app = ?1", params![app])?;
+        tx.execute("DELETE FROM limits WHERE app = ?1", params![app])?;
+        tx.commit()?;
         Ok(())
     }
 

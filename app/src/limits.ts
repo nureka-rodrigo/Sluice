@@ -43,7 +43,7 @@ export function limitsNote(reply: LimitsReply | null): string | null {
   const off = rules.filter(
     (r) => !r.waiting && ((r.blocked && !r.active) || (r.up_bps !== null && !r.cap_active)),
   ).length;
-  const waiting = rules.filter((r) => r.waiting).length;
+  const waiting = rules.filter((r) => r.waiting && !r.active && !r.cap_active).length;
   const parts = [
     blocked ? `${blocked} blocked` : "",
     capped ? `${capped} capped` : "",
