@@ -1,9 +1,11 @@
 // The quick popup from the tray icon: rates now and the three busiest apps.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { createSignal, For, Match, onCleanup, onMount, Switch } from "solid-js";
+import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { formatRate } from "../format";
 import { avatarLetter, topApps } from "../live";
+import { planOutlook } from "../plan";
+import { planStatus, readPlanStatus } from "../planStore";
 import { popupTotals, popupWords } from "../popup";
 import { rateUnit } from "../rateUnitStore";
 import type { AppStat, DaemonStatus, Snapshot } from "../types";
@@ -17,6 +19,8 @@ export default function Popup() {
   const open = () => void invoke("open_main_window").then(() => invoke("close_popup"));
 
   onMount(() => {
+    // The popup is built anew each time it opens, so one read is enough.
+    void readPlanStatus(true);
     const listening: Promise<UnlistenFn>[] = [
       listen<DaemonStatus>("daemon-status", (e) => {
         setStatus(e.payload);
@@ -70,6 +74,7 @@ export default function Popup() {
           </ul>
         </Match>
       </Switch>
+      <Show when={planStatus()}>{(p) => <p class="popup__note">{planOutlook(p())}</p>}</Show>
       <button type="button" class="btn btn--tonal popup__open" onClick={open}>Open Sluice</button>
     </main>
   );

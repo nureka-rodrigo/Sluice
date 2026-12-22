@@ -55,5 +55,7 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] An installed copy shows the toast, and a click on it opens the window.
 - [ ] The portable ZIP: a toast may not show, as it has no Start menu entry.
 - [ ] The Live card against your provider's figure, after a reset day and across it.
-- [ ] Keyboard use of the day and hour dropdowns.
+- [ ] Keyboard and screen reader use of the day and hour dropdowns (arrow keys move correctly in headless Edge).
+- [ ] The dropdowns in Windows high contrast.
+- [ ] The plan line in the tray popup.
 

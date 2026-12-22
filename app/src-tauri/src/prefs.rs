@@ -89,6 +89,20 @@ impl PrefsState {
         }
         Ok(next)
     }
+
+    /// Change even if it cannot be saved: for what only stops repeats, which
+    /// is still worth keeping for the rest of this run.
+    pub fn remember(&self, change: impl FnOnce(&mut Prefs)) {
+        let mut now = self.lock();
+        let mut next = *now;
+        change(&mut next);
+        if next != *now {
+            *now = next;
+            if let Err(e) = save(&self.path, next) {
+                eprintln!("could not save the preferences: {e}");
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -180,5 +194,7 @@ mod tests {
         let state = PrefsState::new(path);
         assert!(state.update(|p| p.keep_in_tray = false).is_err());
         assert!(state.get().keep_in_tray);
+        state.remember(|p| p.keep_in_tray = false);
+        assert!(!state.get().keep_in_tray);
     }
 }

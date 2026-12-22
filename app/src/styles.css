@@ -1974,7 +1974,6 @@ label.setting-row__label { cursor: pointer; }
   border: 2px solid var(--md-sys-color-outline);
 }
 
-/* A value shown as text, such as a path. */
 .settings-field {
   display: inline-flex;
   align-items: center;
@@ -2065,7 +2064,19 @@ select.settings-input { cursor: pointer; }
     background: var(--md-sys-color-primary);
     color: var(--md-sys-color-on-primary);
   }
+  /* High contrast throws our colours away, which would hide the chosen one. */
+  @media (forced-colors: active) {
+    select.settings-input option:checked {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    select.settings-input::picker-icon { transition: none; }
+  }
 }
+/* A value shown as text, such as a path. */
 .settings-value {
   display: inline-block;
   max-width: 100%;

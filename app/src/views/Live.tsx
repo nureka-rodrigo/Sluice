@@ -2,7 +2,7 @@ import type { JSX } from "solid-js";
 import { backdropClose } from "../backdrop";
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { planNote, planOutlook } from "../plan";
-import { planStatus, readPlanStatus } from "../planStore";
+import { planStale, planStatus, readPlanStatus } from "../planStore";
 import ActivityChart from "../ActivityChart";
 import BlockSwitch from "../BlockSwitch";
 import CapChip from "../CapChip";
@@ -251,7 +251,7 @@ export default function Live(props: Props) {
               value={split(formatBytes(p().up + p().down))[0]}
               unit={split(formatBytes(p().up + p().down))[1]}
               note={planNote(p())}
-              extra={planOutlook(p())}
+              extra={planStale() ? "Not updated. The service is not answering." : planOutlook(p())}
             />
           )}
         </Show>

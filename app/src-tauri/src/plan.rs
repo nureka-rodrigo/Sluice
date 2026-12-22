@@ -133,13 +133,27 @@ pub fn runs_out(used: u64, allowance: u64, start: i64, end: i64, now: i64) -> Op
         .then(|| start + (allowance as f64 / rate) as i64)
 }
 
-/// The highest threshold reached that is above the last one told.
-pub fn to_tell(used: u64, allowance: u64, told: u8) -> Option<u8> {
+/// The highest threshold `used` has reached, or 0.
+fn reached(used: u64, allowance: u64) -> u8 {
     THRESHOLDS
         .into_iter()
         .rev()
         .find(|&t| u128::from(used) * 100 >= u128::from(allowance) * u128::from(t))
-        .filter(|&t| t > told)
+        .unwrap_or(0)
+}
+
+/// What to remember after a look at cycle `key`, and the threshold to warn
+/// about, if any. `told` is `None` just after the plan was set up or changed:
+/// what is already passed then is noted without a warning, as the user is
+/// looking at it.
+pub fn advance(told: Option<Told>, key: u64, used: u64, allowance: u64) -> (Told, Option<u8>) {
+    let now = reached(used, allowance);
+    let before = told.map(|t| if t.cycle == key { t.percent } else { 0 });
+    let told = Told {
+        cycle: key,
+        percent: now.max(before.unwrap_or(0)),
+    };
+    (told, before.filter(|&b| now > b).map(|_| now))
 }
 
 fn offset_at(at: OffsetDateTime) -> UtcOffset {
@@ -152,12 +166,24 @@ fn to_local(unix: i64) -> PrimitiveDateTime {
     PrimitiveDateTime::new(local.date(), local.time())
 }
 
-fn from_local(local: PrimitiveDateTime) -> i64 {
+/// The instant a local time names, given the offset in force at any instant.
+/// An hour the clocks repeat means its first pass, and one they skip means the
+/// moment of the change.
+fn from_local_with(local: PrimitiveDateTime, offset: impl Fn(OffsetDateTime) -> UtcOffset) -> i64 {
     let guess = local.assume_utc();
-    let near = guess.unix_timestamp() - i64::from(offset_at(guess).whole_seconds());
-    // The offset at the real instant may differ from the one at the guess.
-    let near = OffsetDateTime::from_unix_timestamp(near).unwrap_or(guess);
-    local.assume_offset(offset_at(near)).unix_timestamp()
+    let before = offset(guess - time::Duration::DAY);
+    let after = offset(guess + time::Duration::DAY);
+    let holds = |o: UtcOffset| offset(local.assume_offset(o)) == o;
+    let chosen = if holds(before) || !holds(after) {
+        before
+    } else {
+        after
+    };
+    local.assume_offset(chosen).unix_timestamp()
+}
+
+fn from_local(local: PrimitiveDateTime) -> i64 {
+    from_local_with(local, offset_at)
 }
 
 /// How the cycle in progress stands.
@@ -239,26 +265,24 @@ async fn check(app: &AppHandle) -> Result<(), String> {
     }
     let status = status(plan).await?;
     let mut tell = None;
-    // Decided inside the update, so two checks at once give one warning.
-    prefs.update(|p| {
-        let told = p
-            .plan_told
-            .filter(|t| t.cycle == status.key)
-            .map_or(0, |t| t.percent);
+    let mut before = None;
+    // Decided under the lock, so two checks at once give one warning.
+    prefs.remember(|p| {
         // Not for a plan that was changed while the service was answering.
         if p.plan == plan {
-            if let Some(percent) = to_tell(status.used(), status.allowance, told) {
-                p.plan_told = Some(Told {
-                    cycle: status.key,
-                    percent,
-                });
-                tell = Some(percent);
-            }
+            before = p.plan_told;
+            let (told, warn) = advance(before, status.key, status.used(), status.allowance);
+            p.plan_told = Some(told);
+            tell = warn;
         }
-    })?;
+    });
     if let Some(percent) = tell {
         let (title, body) = warning(percent, &status);
-        crate::notify::show(app, &title, &body);
+        if let Err(e) = crate::notify::show(app, &title, &body) {
+            // Not told after all, so the next round tries again.
+            prefs.remember(|p| p.plan_told = before);
+            return Err(e);
+        }
     }
     Ok(())
 }
@@ -299,7 +323,12 @@ pub async fn plan_status(app: AppHandle) -> Result<Option<PlanStatus>, String> {
 #[tauri::command]
 pub fn prefs_set_plan(app: AppHandle, plan: Plan) -> Result<(), String> {
     plan.check()?;
-    app.state::<PrefsState>().update(|p| p.plan = plan)?;
+    app.state::<PrefsState>().update(|p| {
+        if p.plan != plan {
+            p.plan = plan;
+            p.plan_told = None;
+        }
+    })?;
     check_soon(&app);
     Ok(())
 }
@@ -397,13 +426,71 @@ mod tests {
 
     #[test]
     fn each_threshold_is_told_once_and_a_jump_tells_the_highest() {
-        assert_eq!(to_tell(49, 100, 0), None);
-        assert_eq!(to_tell(50, 100, 0), Some(50));
-        assert_eq!(to_tell(60, 100, 50), None);
-        assert_eq!(to_tell(85, 100, 0), Some(80));
-        assert_eq!(to_tell(120, 100, 80), Some(100));
-        assert_eq!(to_tell(200, 100, 100), None);
-        assert_eq!(to_tell(u64::MAX, u64::MAX, 0), Some(100));
+        let told = |percent| Some(Told { cycle: 7, percent });
+        let after = |before, used| advance(before, 7, used, 100);
+        assert_eq!(after(told(0), 49).1, None);
+        assert_eq!(after(told(0), 50), (told(50).unwrap(), Some(50)));
+        assert_eq!(after(told(50), 60).1, None);
+        assert_eq!(after(told(0), 85), (told(80).unwrap(), Some(80)));
+        assert_eq!(after(told(80), 120), (told(100).unwrap(), Some(100)));
+        assert_eq!(after(told(100), 200).1, None);
+        assert_eq!(advance(told(0), 7, u64::MAX, u64::MAX).1, Some(100));
+        // A new cycle starts over.
+        assert_eq!(advance(told(100), 8, 55, 100).1, Some(50));
+    }
+
+    #[test]
+    fn what_is_passed_when_the_plan_changes_is_noted_without_a_warning() {
+        let (told, warn) = advance(None, 7, 85, 100);
+        assert_eq!((told.percent, warn), (80, None));
+        assert_eq!(advance(Some(told), 7, 101, 100).1, Some(100));
+        let (told, warn) = advance(None, 7, 10, 100);
+        assert_eq!((told.percent, warn), (0, None));
+        assert_eq!(advance(Some(told), 7, 50, 100).1, Some(50));
+    }
+
+    /// The offset of a zone that changes once, at `change`.
+    fn zone(change: i64, before: i8, after: i8) -> impl Fn(OffsetDateTime) -> UtcOffset {
+        move |at| {
+            let hours = if at.unix_timestamp() < change {
+                before
+            } else {
+                after
+            };
+            UtcOffset::from_hms(hours, 0, 0).unwrap()
+        }
+    }
+
+    #[test]
+    fn a_reset_at_a_clock_change_is_one_instant() {
+        let utc = |d: PrimitiveDateTime| d.assume_utc().unix_timestamp();
+        // US Eastern skips 02:00 to 03:00 on 14 March 2027.
+        let spring = utc(at(2027, 3, 14, 7));
+        let eastern = zone(spring, -5, -4);
+        assert_eq!(from_local_with(at(2027, 3, 14, 2), &eastern), spring);
+        assert_eq!(
+            from_local_with(at(2027, 3, 14, 4), &eastern),
+            utc(at(2027, 3, 14, 8))
+        );
+        assert_eq!(
+            from_local_with(at(2027, 3, 14, 1), &eastern),
+            utc(at(2027, 3, 14, 6))
+        );
+        // Berlin passes 02:00 to 03:00 twice on 31 October 2027.
+        let autumn = utc(at(2027, 10, 31, 1));
+        let berlin = zone(autumn, 2, 1);
+        assert_eq!(
+            from_local_with(at(2027, 10, 31, 2), &berlin),
+            utc(at(2027, 10, 31, 0))
+        );
+        assert_eq!(
+            from_local_with(at(2027, 10, 31, 5), &berlin),
+            utc(at(2027, 10, 31, 4))
+        );
+        assert_eq!(
+            from_local_with(at(2027, 10, 30, 2), &berlin),
+            utc(at(2027, 10, 30, 0))
+        );
     }
 
     #[test]
