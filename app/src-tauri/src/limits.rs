@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sluice_core::{limitable, AppId, MAX_CAP_BPS, MIN_CAP_BPS};
+use sluice_core::{limitable, AppId, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
 use sluice_ipc::{client, LimitsReply, Request};
 
 use crate::elevate::{self, Elevated};
@@ -27,6 +27,11 @@ pub enum Change {
     },
     Uncap {
         app: String,
+    },
+    /// `None` is always.
+    Schedule {
+        app: String,
+        schedule: Option<Schedule>,
     },
     Prompt {
         on: bool,
@@ -50,6 +55,18 @@ fn arguments(change: &Change) -> Option<String> {
             .flatten()
             .map(|command| format!("{command} {up_bps}")),
         Change::Uncap { app } => path("uncap", app),
+        Change::Schedule {
+            app,
+            schedule: None,
+        } => path("schedule", app).map(|command| format!("{command} off")),
+        Change::Schedule {
+            app,
+            schedule: Some(s),
+        } => s
+            .valid()
+            .then(|| path("schedule", app))
+            .flatten()
+            .map(|command| format!("{command} {} {} {}", s.from, s.to, s.days)),
         Change::Prompt { on } => Some(format!("limit prompt {}", if *on { "on" } else { "off" })),
     }
 }
@@ -73,6 +90,10 @@ fn unelevated_request(change: &Change) -> Option<Request> {
         Change::Uncap { app } => Some(Request::SetCap {
             app: AppId(app.clone()),
             up_bps: None,
+        }),
+        Change::Schedule { app, schedule } => Some(Request::SetSchedule {
+            app: AppId(app.clone()),
+            schedule: *schedule,
         }),
         Change::Prompt { .. } => None,
     }
@@ -198,6 +219,32 @@ mod tests {
             .unwrap(),
             r#"limit uncap "c:\a.exe""#
         );
+    }
+
+    #[test]
+    fn a_schedule_reaches_the_command_line_only_when_valid() {
+        let of = |app: &str, schedule| {
+            arguments(&Change::Schedule {
+                app: app.into(),
+                schedule,
+            })
+        };
+        let night = Schedule {
+            from: 1320,
+            to: 360,
+            days: 127,
+        };
+        assert_eq!(
+            of(r"c:\a b.exe", Some(night)).unwrap(),
+            r#"limit schedule "c:\a b.exe" 1320 360 127"#
+        );
+        assert_eq!(
+            of(r"c:\a.exe", None).unwrap(),
+            r#"limit schedule "c:\a.exe" off"#
+        );
+        assert_eq!(of("c:\\a.exe\" prompt off \"", None), None);
+        let never = Schedule { days: 0, ..night };
+        assert_eq!(of(r"c:\a.exe", Some(never)), None);
     }
 
     #[test]

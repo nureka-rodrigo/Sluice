@@ -68,3 +68,11 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] The weekly summary arrives once on a Monday, with last week's figures.
 - [ ] The service's memory and CPU with alerts on, over a day of normal use (under 30 MB and 1%).
 
+## Schedules
+
+- [ ] A block with times starts and ends within half a minute of them, also with Sluice closed.
+- [ ] Times over midnight, on the days chosen and not the others.
+- [ ] A restart of Windows inside and outside the hours leaves the right rules.
+- [ ] Saving times asks for admin approval once, and a decline changes nothing.
+- [ ] A change of the PC's time zone or clock is followed.
+

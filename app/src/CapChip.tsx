@@ -4,6 +4,7 @@ import { openCap } from "./capTarget";
 import { capLabel, limitable, limitOf } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
 import { rateUnit } from "./rateUnitStore";
+import { STUCK_NOTE, waitingText } from "./schedule";
 
 interface Props {
   app: string;
@@ -16,8 +17,15 @@ interface Props {
 export default function CapChip(props: Props) {
   const rule = () => limitOf(limits(), props.app);
   const cap = () => rule()?.up_bps ?? null;
+  const waiting = () => cap() !== null && rule()?.waiting === true && !rule()?.cap_active;
+  const stuck = () => cap() !== null && rule()?.waiting === true && rule()?.cap_active === true;
   // A stored cap that is not in effect never looks like one that is.
-  const off = () => cap() !== null && rule()?.cap_active !== true;
+  const off = () => cap() !== null && !waiting() && rule()?.cap_active !== true;
+  const times = () => {
+    const schedule = rule()?.schedule;
+    return waiting() && schedule ? waitingText(schedule) : undefined;
+  };
+  const note = () => times() ?? (off() ? "Cap is not in effect" : stuck() ? STUCK_NOTE : undefined);
   const disabled = () => !props.connected || limits() === null || pending() !== null;
   const label = () => capLabel(cap(), rateUnit());
 
@@ -27,10 +35,14 @@ export default function CapChip(props: Props) {
         <button
           type="button"
           class="chip cap__chip"
-          classList={{ "cap__chip--on": cap() !== null && !off(), "cap__chip--off": off() }}
-          aria-label={`Upload cap for ${props.name}: ${label()}${off() ? ", not in effect" : ""}`}
+          classList={{
+            "cap__chip--on": cap() !== null && !off() && !waiting(),
+            "cap__chip--off": off(),
+            "cap__chip--waiting": waiting(),
+          }}
+          aria-label={`Upload cap for ${props.name}: ${label()}${note() ? `. ${note()}` : ""}`}
           aria-haspopup="dialog"
-          title={off() ? "Cap is not in effect" : undefined}
+          title={note()}
           disabled={disabled()}
           onClick={() => openCap(props.app, props.name)}
         >

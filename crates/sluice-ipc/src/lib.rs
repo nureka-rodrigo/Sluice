@@ -8,13 +8,13 @@ use std::net::IpAddr;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sluice_core::{AppId, Counter, Pid, Rate};
+use sluice_core::{AppId, Counter, Pid, Rate, Schedule};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -91,6 +91,12 @@ pub enum Request {
         app: AppId,
         up_bps: Option<u64>,
     },
+    /// Set when an app's block and cap are in force, or `None` for always.
+    /// The app must have one already. Answered like [`Request::SetBlocked`].
+    SetSchedule {
+        app: AppId,
+        schedule: Option<Schedule>,
+    },
     /// Lift an app's block and cap. Answered like [`Request::SetBlocked`].
     RemoveLimit {
         app: AppId,
@@ -158,6 +164,10 @@ pub struct LimitStatus {
     pub active: bool,
     /// The cap is in effect now, at this rate.
     pub cap_active: bool,
+    /// When the limit is in force. `None` is always.
+    pub schedule: Option<Schedule>,
+    /// The schedule says it is not in force now.
+    pub waiting: bool,
 }
 
 /// The answer to [`Request::Limits`].
@@ -603,6 +613,12 @@ mod tests {
                     up_bps: Some(125_000),
                     active: false,
                     cap_active: true,
+                    schedule: Some(Schedule {
+                        from: 1320,
+                        to: 360,
+                        days: 0x7f,
+                    }),
+                    waiting: false,
                 }],
                 prompt: true,
                 problem: Some("off".into()),
@@ -664,7 +680,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":9,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":10,"daemon_version":"1.2.3"}"#
         );
     }
 

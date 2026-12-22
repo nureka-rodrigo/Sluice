@@ -7,7 +7,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use sluice_core::{MAX_CAP_BPS, MIN_CAP_BPS};
+use sluice_core::{Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
 
 /// The command finished.
 pub const EXIT_OK: u8 = 0;
@@ -58,6 +58,8 @@ pub enum LimitCommand {
     /// Cap the app's upload at this many bytes per second.
     Cap(String, u64),
     Uncap(String),
+    /// Set when the app's limit is in force, or `None` for always.
+    Schedule(String, Option<Schedule>),
     /// Switch admin approval for limit changes on or off.
     Prompt(bool),
 }
@@ -76,6 +78,7 @@ const USAGE: &str = "usage: sluiced [install [--allow-any-path] | uninstall [--p
                      setup [--allow-any-path [--dir <path>]] | start | stop | status [--json] | \
                      limit block <path> | limit unblock <path> |\n\
                      limit cap <path> <bytes-per-second> | limit uncap <path> |\n\
+                     limit schedule <path> off|<from-minute> <to-minute> <days> |\n\
                      limit prompt on|off]\n\
                      With no arguments, runs in this console until Ctrl+C.";
 
@@ -126,6 +129,16 @@ fn cap_rate(text: &str) -> Option<u64> {
     (MIN_CAP_BPS..=MAX_CAP_BPS).contains(&rate).then_some(rate)
 }
 
+/// A schedule from its three numbers, when the service would accept it.
+fn schedule(from: &str, to: &str, days: &str) -> Option<Schedule> {
+    let schedule = Schedule {
+        from: from.parse().ok()?,
+        to: to.parse().ok()?,
+        days: days.parse().ok()?,
+    };
+    schedule.valid().then_some(schedule)
+}
+
 /// `limit block|unblock|uncap <path>`, `limit cap <path> <bytes-per-second>`
 /// or `limit prompt on|off`.
 fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
@@ -137,12 +150,18 @@ fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
             LimitCommand::Cap((*path).to_owned(), cap_rate(rate).unwrap_or_default())
         }
         ["uncap", path] => LimitCommand::Uncap((*path).to_owned()),
+        ["schedule", path, "off"] => LimitCommand::Schedule((*path).to_owned(), None),
+        ["schedule", path, from, to, days] if schedule(from, to, days).is_some() => {
+            LimitCommand::Schedule((*path).to_owned(), schedule(from, to, days))
+        }
         ["prompt", "on"] => LimitCommand::Prompt(true),
         ["prompt", "off"] => LimitCommand::Prompt(false),
         _ => {
             return Err(usage(
                 "use limit block <path>, limit unblock <path>, \
-                 limit cap <path> <bytes-per-second>, limit uncap <path> or limit prompt on|off",
+                 limit cap <path> <bytes-per-second>, limit uncap <path>, \
+                 limit schedule <path> off|<from-minute> <to-minute> <days> \
+                 or limit prompt on|off",
             ))
         }
     };
@@ -330,6 +349,30 @@ mod tests {
             limit(&["limit", "prompt", "off"]),
             Ok(Command::Limit(LimitCommand::Prompt(false)))
         );
+    }
+
+    #[test]
+    fn a_schedule_is_read_only_when_it_makes_sense() {
+        let path = r"c:\a.exe";
+        let of = |words: &[&str]| parse(words.iter().map(|w| (*w).to_owned()));
+        assert_eq!(
+            of(&["limit", "schedule", path, "1320", "360", "127"]),
+            Ok(Command::Limit(LimitCommand::Schedule(
+                path.into(),
+                Some(Schedule {
+                    from: 1320,
+                    to: 360,
+                    days: 127
+                })
+            )))
+        );
+        assert_eq!(
+            of(&["limit", "schedule", path, "off"]),
+            Ok(Command::Limit(LimitCommand::Schedule(path.into(), None)))
+        );
+        for bad in [["60", "60", "1"], ["0", "60", "0"], ["x", "60", "1"]] {
+            assert!(of(&["limit", "schedule", path, bad[0], bad[1], bad[2]]).is_err());
+        }
     }
 
     #[test]

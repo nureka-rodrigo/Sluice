@@ -24,9 +24,10 @@ pub use traffic::{
 use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
+use sluice_core::Schedule;
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -127,6 +128,13 @@ CREATE TABLE IF NOT EXISTS limits (
     blocked INTEGER NOT NULL,
     up_bps  INTEGER -- bytes per second, NULL for no cap
 );
+-- Schema v7: when a limit is in force. No row means always.
+CREATE TABLE IF NOT EXISTS limit_schedules (
+    app      TEXT PRIMARY KEY,
+    from_min INTEGER NOT NULL,
+    to_min   INTEGER NOT NULL,
+    days     INTEGER NOT NULL -- bit 0 Monday
+);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -158,6 +166,8 @@ pub struct StoredLimit {
     pub blocked: bool,
     /// Upload cap in bytes per second.
     pub up_bps: Option<u64>,
+    /// When the limit is in force. `None` is always.
+    pub schedule: Option<Schedule>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -275,15 +285,20 @@ impl Store {
 
     /// Every stored limit, ordered by path.
     pub fn limits(&self) -> Result<Vec<StoredLimit>> {
-        let mut statement = self
-            .conn
-            .prepare_cached("SELECT app, name, blocked, up_bps FROM limits ORDER BY app")?;
+        let mut statement = self.conn.prepare_cached(
+            "SELECT app, name, blocked, up_bps, from_min, to_min, days
+             FROM limits LEFT JOIN limit_schedules USING (app) ORDER BY app",
+        )?;
         let rows = statement.query_map([], |r| {
             Ok(StoredLimit {
                 app: r.get(0)?,
                 name: r.get(1)?,
                 blocked: r.get(2)?,
                 up_bps: r.get::<_, Option<i64>>(3)?.map(|v| v.max(0) as u64),
+                schedule: match (r.get(4)?, r.get(5)?, r.get(6)?) {
+                    (Some(from), Some(to), Some(days)) => Some(Schedule { from, to, days }),
+                    _ => None,
+                },
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -291,7 +306,8 @@ impl Store {
 
     /// Add a limit, or replace the one for the same path.
     pub fn put_limit(&self, limit: &StoredLimit) -> Result<()> {
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "INSERT OR REPLACE INTO limits (app, name, blocked, up_bps) VALUES (?1, ?2, ?3, ?4)",
             params![
                 limit.app,
@@ -300,13 +316,28 @@ impl Store {
                 limit.up_bps.map(clamp)
             ],
         )?;
+        match limit.schedule {
+            Some(s) => tx.execute(
+                "INSERT OR REPLACE INTO limit_schedules (app, from_min, to_min, days)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![limit.app, s.from, s.to, s.days],
+            )?,
+            None => tx.execute(
+                "DELETE FROM limit_schedules WHERE app = ?1",
+                params![limit.app],
+            )?,
+        };
+        tx.commit()?;
         Ok(())
     }
 
     /// Drop the limit for `app`. Dropping a missing one is not an error.
     pub fn delete_limit(&self, app: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM limits WHERE app = ?1", params![app])?;
+        // Together: a row left without its schedule would apply all day.
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM limit_schedules WHERE app = ?1", params![app])?;
+        tx.execute("DELETE FROM limits WHERE app = ?1", params![app])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -769,6 +800,7 @@ mod tests {
             name: "A".into(),
             blocked: true,
             up_bps: None,
+            schedule: None,
         }
     }
 

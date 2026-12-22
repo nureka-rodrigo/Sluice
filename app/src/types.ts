@@ -239,6 +239,10 @@ export interface LimitStatus {
   active: boolean;
   /** The cap is in effect now. */
   cap_active: boolean;
+  /** When the limit is in force. None is always. */
+  schedule?: Schedule | null;
+  /** The schedule says it is not in force now. */
+  waiting?: boolean;
 }
 
 export interface LimitsReply {
@@ -252,11 +256,21 @@ export interface LimitsReply {
 }
 
 // Mirrors the Change the `limits_change` command accepts.
+/** `sluice_core::Schedule`: when a limit is in force. */
+export interface Schedule {
+  /** Minutes after local midnight. An end before the start is on the next day. */
+  from: number;
+  to: number;
+  /** Bit 0 is Monday. */
+  days: number;
+}
+
 export type LimitChange =
   | { kind: "block"; app: string }
   | { kind: "unblock"; app: string }
   | { kind: "cap"; app: string; up_bps: number }
   | { kind: "uncap"; app: string }
+  | { kind: "schedule"; app: string; schedule: Schedule | null }
   | { kind: "prompt"; on: boolean };
 
 /** What the Rust side keeps in `prefs.json`. */
