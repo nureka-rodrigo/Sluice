@@ -263,4 +263,25 @@ export type LimitChange =
 export interface Prefs {
   keep_in_tray: boolean;
   rate_unit: "bits" | "bytes";
+  plan: Plan;
+}
+
+/** `plan.rs::Plan`. */
+export interface Plan {
+  enabled: boolean;
+  allowance_bytes: number;
+  /** Day of the month, 1 to 31. */
+  reset_day: number;
+  /** Local hour, 0 to 23. */
+  reset_hour: number;
+}
+
+/** `plan.rs::PlanStatus`: the cycle in progress. Times are unix seconds. */
+export interface PlanStatus {
+  up: number;
+  down: number;
+  allowance: number;
+  start: number;
+  end: number;
+  runs_out: number | null;
 }

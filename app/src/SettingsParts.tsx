@@ -45,6 +45,7 @@ export function SettingRow(props: {
   helper?: JSX.Element;
   helperId?: string;
   note?: JSX.Element;
+  noteId?: string;
   noteTone?: "error";
   children?: JSX.Element;
 }) {
@@ -61,6 +62,7 @@ export function SettingRow(props: {
           <span id={props.helperId} class="setting-row__helper">{props.helper}</span>
         </Show>
         <span
+          id={props.noteId}
           class="setting-row__note"
           classList={{ "setting-row__note--error": props.noteTone === "error" }}
           role="status"
