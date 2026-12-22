@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.3.0...v0.4.0) (2026-12-22)
+
+
+### Features
+
+* cap how fast an app uploads ([#48](https://github.com/nureka-rodrigo/Sluice/issues/48)) ([21e02ef](https://github.com/nureka-rodrigo/Sluice/commit/21e02ef97434cb165ae1e61f6ae798474b761a04))
+
 ## [0.3.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.2.0...v0.3.0) (2026-12-22)
 
 
