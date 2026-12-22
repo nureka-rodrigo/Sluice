@@ -59,6 +59,17 @@ pub fn refresh(key: &str, exe: &Path, tray: bool) -> Result<(), String> {
     }
 }
 
+/// [`refresh`] for this app's own exe. A failure is only reported: the old
+/// entry still starts Sluice.
+pub fn refresh_own(tray: bool) {
+    if let Err(e) = std::env::current_exe()
+        .map_err(|e| e.to_string())
+        .and_then(|exe| refresh(RUN_KEY, &exe, tray))
+    {
+        eprintln!("could not update the sign-in entry: {e}");
+    }
+}
+
 /// Whether Sluice opens at sign-in, for this app's own exe.
 #[tauri::command]
 pub fn autostart_state() -> bool {

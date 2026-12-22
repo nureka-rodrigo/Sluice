@@ -151,7 +151,7 @@ impl ConnectionsTask {
     }
 
     /// Abort the task, if any. Safe to call when none is running.
-    fn stop(&self) {
+    pub(crate) fn stop(&self) {
         if let Some(handle) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
             handle.abort();
         }

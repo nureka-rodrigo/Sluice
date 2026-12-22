@@ -9,49 +9,50 @@ mod icons;
 mod limits;
 mod prefs;
 mod service;
+mod tray;
 mod update;
+mod window;
 
-/// How long the window may stay hidden if the page never says it is ready, so a
-/// broken page can never leave the app with no window at all.
-const SHOW_FALLBACK: std::time::Duration = std::time::Duration::from_secs(5);
-
-/// Shows the main window. The window is created hidden (and maximised) so the
-/// user never sees an empty frame, and the page calls this after its first paint.
-#[tauri::command]
-fn show_main_window(window: tauri::WebviewWindow) {
-    let _ = window.show();
-}
+use tauri::{Manager, RunEvent, WindowEvent};
 
 fn main() {
     tauri::Builder::default()
+        // First, so a second launch stops before it does anything else.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == autostart::TRAY_ARG) {
+                window::open_main(app);
+            }
+        }))
         // Managed before `setup` so the state exists before any command runs.
         .manage(daemon::initial_status())
         .manage(icons::IconCache::default())
         .manage(daemon::ConnectionsTask::default())
         .setup(|app| {
-            let config = tauri::Manager::path(app).app_config_dir()?;
+            let config = app.path().app_config_dir()?;
             let prefs = prefs::PrefsState::new(config.join("prefs.json"));
-            // An entry written by an earlier version gains the tray argument.
             let keep = prefs.get().keep_in_tray;
-            if let Err(e) = std::env::current_exe()
-                .map_err(|e| e.to_string())
-                .and_then(|exe| autostart::refresh(autostart::RUN_KEY, &exe, keep))
-            {
-                eprintln!("could not update the sign-in entry: {e}");
-            }
-            tauri::Manager::manage(app, prefs);
+            // An entry written by an earlier version gains the tray argument.
+            autostart::refresh_own(keep);
+            app.manage(prefs);
             daemon::spawn(app.handle().clone());
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(SHOW_FALLBACK);
-                if let Some(w) = tauri::Manager::get_webview_window(&handle, "main") {
-                    let _ = w.show();
-                }
-            });
+            tray::build(app.handle())?;
+            tray::set_shown(app.handle(), keep);
+            let args: Vec<String> = std::env::args().collect();
+            if !window::starts_hidden(&args, keep) {
+                window::open_main(app.handle());
+            }
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // The connection stream is for an open screen only.
+            if window.label() == window::MAIN && matches!(event, WindowEvent::Destroyed) {
+                window.state::<daemon::ConnectionsTask>().stop();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
-            show_main_window,
+            window::show_main_window,
+            window::claim_open_check,
+            window::prefs_set_keep_in_tray,
             daemon::daemon_status,
             daemon::connections_start,
             daemon::connections_stop,
@@ -71,6 +72,14 @@ fn main() {
             prefs::prefs_get,
             prefs::prefs_set_rate_unit
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Sluice");
+        .build(tauri::generate_context!())
+        .expect("error while running Sluice")
+        .run(|app, event| {
+            if let RunEvent::ExitRequested { code, api, .. } = event {
+                let keep = app.state::<prefs::PrefsState>().get().keep_in_tray;
+                if window::keeps_running(keep, code) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

@@ -112,7 +112,12 @@ export default function App() {
     }
 
     // Once per launch, and only if the user switched it on.
-    if (autoCheck()) void checkOnOpen().then((version) => alive && setOffer(version));
+    // The window may be opened again in the same run.
+    if (autoCheck()) {
+      void invoke<boolean>("claim_open_check")
+        .then((first) => (first ? checkOnOpen() : null))
+        .then((version) => alive && setOffer(version));
+    }
 
     let disposed = false;
     const pending: Promise<UnlistenFn>[] = [
