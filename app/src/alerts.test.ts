@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { alertText, alertTitle, alertWhen, mutedName } from "./alerts.ts";
+import type { Alert } from "./types";
+
+const alert = (kind: Alert["kind"]): Alert => ({ id: 1, at: 0, kind, app: "c:\\a\\sync.exe", name: "Sync", bytes: 250e6 });
+
+test("an alert says what happened", () => {
+  assert.equal(alertTitle(alert("new_app")), "New app online");
+  assert.equal(alertText(alert("new_app")), "Sync used the internet for the first time.");
+  assert.equal(alertTitle(alert("unusual_upload")), "Unusual upload");
+  assert.equal(alertText(alert("unusual_upload")), "Sync uploaded 250 MB in 10 minutes.");
+});
+
+test("a time today has no date", () => {
+  const now = new Date(2026, 11, 22, 18, 0);
+  const at = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m).getTime() / 1000;
+  assert.equal(alertWhen(at(22, 9, 5), now), "09:05");
+  assert.equal(alertWhen(at(21, 23, 59), now), "Dec 21, 23:59");
+});
+
+test("a silenced program is named by its file", () => {
+  assert.equal(mutedName("c:\\u\\app-*\\sync.exe"), "sync.exe");
+  assert.equal(mutedName("system"), "system");
+});

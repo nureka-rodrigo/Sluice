@@ -4,6 +4,8 @@ import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "
 import { planNote, planOutlook } from "../plan";
 import { planStale, planStatus, readPlanStatus } from "../planStore";
 import ActivityChart from "../ActivityChart";
+import AlertList from "../AlertList";
+import { alerts, clearAlerts, setAlertsOpen } from "../alertsStore";
 import BlockSwitch from "../BlockSwitch";
 import CapChip from "../CapChip";
 import { filterApps } from "../filter";
@@ -22,6 +24,8 @@ import type { AppStat, Snapshot } from "../types";
 import { createHistory } from "../useHistory";
 
 const TOP_N = 5;
+/** Alerts shown on the card; the dialog has the rest. */
+const ALERTS_N = 3;
 
 type ChartRange = "live" | Extract<RangeId, "1h" | "24h" | "7d">;
 
@@ -344,6 +348,21 @@ export default function Live(props: Props) {
             </Show>
           </div>
         </div>
+      </section>
+
+      <section class="card panel" aria-labelledby="alerts-title">
+        <div class="panel__head">
+          <h2 id="alerts-title" class="panel__title">Recent alerts</h2>
+          <Show when={alerts().length > ALERTS_N}>
+            <button type="button" class="text-btn" onClick={() => setAlertsOpen(true)}>See all {alerts().length}</button>
+          </Show>
+          <Show when={alerts().length > 0}>
+            <button type="button" class="text-btn" onClick={() => void clearAlerts()}>Clear all</button>
+          </Show>
+        </div>
+        <Show when={alerts().length > 0} fallback={<p class="panel__empty">No alerts.</p>}>
+          <AlertList alerts={alerts().slice(0, ALERTS_N)} />
+        </Show>
       </section>
 
       <dialog

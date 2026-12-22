@@ -59,3 +59,12 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] The dropdowns in Windows high contrast.
 - [ ] The plan line in the tray popup.
 
+## Alerts
+
+- [ ] A program that was never online before raises one alert and one toast within two minutes. An update of it into a new version folder raises none.
+- [ ] A large upload from an app with some history (over 100 MB in ten minutes) raises one alert, once that day.
+- [ ] A fresh install raises no new-app alerts on its first day, and an upgrade raises none for apps already in the history.
+- [ ] Block on an alert blocks the app. Ignore, Clear all, Don't warn about this app and Warn again survive a restart of Sluice.
+- [ ] The weekly summary arrives once on a Monday, with last week's figures.
+- [ ] The service's memory and CPU with alerts on, over a day of normal use (under 30 MB and 1%).
+

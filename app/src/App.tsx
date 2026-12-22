@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { watchAlerts } from "./alertsStore";
 import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { demoSnapshot } from "./demo";
 import CapDialog from "./CapDialog";
@@ -103,6 +104,7 @@ export default function App() {
     }
   }
 
+  onMount(() => onCleanup(watchAlerts(inTauri)));
   onMount(() => {
     if (!inTauri) {
       accept(state().snap);

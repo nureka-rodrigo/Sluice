@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::plan::{Plan, Told};
@@ -25,6 +26,9 @@ pub struct Prefs {
     pub rate_unit: RateUnit,
     pub plan: Plan,
     pub plan_told: Option<Told>,
+    pub notify_new_app: bool,
+    pub notify_upload: bool,
+    pub notify_weekly: bool,
 }
 
 impl Default for Prefs {
@@ -34,12 +38,19 @@ impl Default for Prefs {
             rate_unit: RateUnit::default(),
             plan: Plan::default(),
             plan_told: None,
+            notify_new_app: true,
+            notify_upload: true,
+            notify_weekly: true,
         }
     }
 }
 
 /// What the file says, or the defaults when it is missing or broken.
 pub fn load(path: &Path) -> Prefs {
+    load_json(path)
+}
+
+pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     std::fs::read(path)
         .ok()
         // A struct would also parse from an array, which is not ours.
@@ -50,11 +61,15 @@ pub fn load(path: &Path) -> Prefs {
 
 /// Write the file, whole or not at all.
 pub fn save(path: &Path, prefs: Prefs) -> std::io::Result<()> {
+    save_json(path, &prefs)
+}
+
+pub fn save_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let part = path.with_extension("json.part");
-    std::fs::write(&part, serde_json::to_vec(&prefs)?)?;
+    std::fs::write(&part, serde_json::to_vec(value)?)?;
     std::fs::rename(&part, path)
 }
 
@@ -118,6 +133,22 @@ pub fn prefs_set_rate_unit(
     state.update(|p| p.rate_unit = unit).map(|_| ())
 }
 
+#[tauri::command]
+pub fn prefs_set_notify(
+    state: tauri::State<'_, PrefsState>,
+    new_app: bool,
+    upload: bool,
+    weekly: bool,
+) -> Result<(), String> {
+    state
+        .update(|p| {
+            p.notify_new_app = new_app;
+            p.notify_upload = upload;
+            p.notify_weekly = weekly;
+        })
+        .map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,6 +203,8 @@ mod tests {
                 cycle: 2_026_120_500,
                 percent: 50,
             }),
+            notify_weekly: false,
+            ..Prefs::default()
         };
         save(&path, chosen).unwrap(); // creates the folder
         assert_eq!(load(&path), chosen);
