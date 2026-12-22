@@ -1,4 +1,4 @@
-//! Saving a CSV export to the user's Downloads folder.
+//! Saving a CSV or JSON export to the user's Downloads folder.
 //!
 //! The webview cannot be relied on to save a file itself, and a file dialog
 //! would need a plugin. The screen hands over a name and the text; this picks
@@ -17,10 +17,13 @@ const MAX_BYTES: usize = 8 << 20;
 /// Longest file name kept, in characters, extension included.
 const MAX_NAME: usize = 80;
 
-/// Only plain characters survive, and the name always ends in `.csv`, so a
-/// caller cannot reach another folder or write an executable.
-fn clean_name(name: &str) -> String {
-    let stem = name.strip_suffix(".csv").unwrap_or(name);
+/// Only plain characters survive, and the name always ends in `.csv` or
+/// `.json`, so a caller cannot reach another folder or write an executable.
+fn clean_name(name: &str) -> (String, &'static str) {
+    let (stem, extension) = match name.strip_suffix(".json") {
+        Some(stem) => (stem, "json"),
+        None => (name.strip_suffix(".csv").unwrap_or(name), "csv"),
+    };
     let mut kept: String = stem
         .chars()
         .map(|c| {
@@ -30,12 +33,12 @@ fn clean_name(name: &str) -> String {
                 '-'
             }
         })
-        .take(MAX_NAME - 4)
+        .take(MAX_NAME - 5)
         .collect();
     if kept.trim_matches('-').is_empty() {
         kept = "sluice-export".to_owned();
     }
-    format!("{kept}.csv")
+    (kept, extension)
 }
 
 /// Write `text` to a new file named after `name` in `dir`, adding ` (2)`,
@@ -44,13 +47,12 @@ fn save_in(dir: &Path, name: &str, text: &str) -> Result<PathBuf, String> {
     if text.len() > MAX_BYTES {
         return Err("the export is too large".into());
     }
-    let clean = clean_name(name);
-    let stem = clean.strip_suffix(".csv").unwrap_or(&clean);
+    let (stem, extension) = clean_name(name);
     for n in 1..=1000 {
         let file = if n == 1 {
-            clean.clone()
+            format!("{stem}.{extension}")
         } else {
-            format!("{stem} ({n}).csv")
+            format!("{stem} ({n}).{extension}")
         };
         let path = dir.join(file);
         // `create_new` fails if the file exists, so nothing is overwritten.
@@ -67,7 +69,7 @@ fn save_in(dir: &Path, name: &str, text: &str) -> Result<PathBuf, String> {
     Err("too many exports with that name".into())
 }
 
-/// Save `text` as a CSV in Downloads; returns the full path.
+/// Save `text` as a file in Downloads; returns the full path.
 #[tauri::command]
 pub fn save_export(app: AppHandle, name: String, text: String) -> Result<String, String> {
     let dir = app
@@ -88,16 +90,22 @@ mod tests {
     }
 
     #[test]
-    fn names_are_plain_and_end_in_csv() {
+    fn names_are_plain_and_end_in_csv_or_json() {
+        let full = |name: &str| {
+            let (stem, extension) = clean_name(name);
+            format!("{stem}.{extension}")
+        };
         assert_eq!(
-            clean_name("sluice-usage-7d-2026-12-18.csv"),
+            full("sluice-usage-7d-2026-12-18.csv"),
             "sluice-usage-7d-2026-12-18.csv"
         );
-        assert_eq!(clean_name("..\\..\\evil.exe"), "------evil-exe.csv");
-        assert_eq!(clean_name("a/b:c*?.csv"), "a-b-c--.csv");
-        assert_eq!(clean_name(""), "sluice-export.csv");
-        assert_eq!(clean_name("..."), "sluice-export.csv");
-        assert!(clean_name(&"x".repeat(500)).chars().count() <= MAX_NAME);
+        assert_eq!(full("sluice-all-7d.json"), "sluice-all-7d.json");
+        assert_eq!(full("..\\..\\evil.exe"), "------evil-exe.csv");
+        assert_eq!(full("a/b:c*?.csv"), "a-b-c--.csv");
+        assert_eq!(full(""), "sluice-export.csv");
+        assert_eq!(full("..."), "sluice-export.csv");
+        assert!(full(&"x".repeat(500)).chars().count() <= MAX_NAME);
+        assert!(full(&format!("{}.json", "x".repeat(500))).chars().count() <= MAX_NAME);
     }
 
     #[test]

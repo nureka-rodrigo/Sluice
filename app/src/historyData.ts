@@ -206,10 +206,24 @@ export function kindsCsv(reply: Pick<TrafficReply, "kinds">): string {
   return ["traffic_type,down_bytes,up_bytes", ...rows].join("\r\n") + "\r\n";
 }
 
-export type ExportKind = "usage" | "apps" | "hosts" | "types";
+/**
+ * Everything the view's reply holds, with times in unix seconds and sizes in
+ * bytes. `filter` says what was picked: the list of one kind ignores its own
+ * pick, as on screen.
+ */
+export function viewJson(reply: TrafficReply, filter: TrafficFilter): string {
+  const { bucket_secs, buckets, apps, hosts, kinds, scopes } = reply;
+  // The window the buckets cover.
+  const start = buckets[0]?.start ?? null;
+  const end = buckets.length > 0 ? buckets[buckets.length - 1].start + bucket_secs : null;
+  const out = { start, end, filter, bucket_secs, buckets, apps, hosts, types: kinds, scopes };
+  return `${JSON.stringify(out, null, 2)}\n`;
+}
 
-/** A file name for an export: `sluice-<what>-<range>-<date>.csv`, with `selection` for a window picked on the scrubber. */
+export type ExportKind = "usage" | "apps" | "hosts" | "types" | "all";
+
+/** A file name for an export: `sluice-<what>-<range>-<date>.csv` (`.json` for all), with `selection` for a window picked on the scrubber. */
 export function exportName(what: ExportKind, range: RangeId | "selection", now: Date): string {
   const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  return `sluice-${what}-${range}-${date}.csv`;
+  return `sluice-${what}-${range}-${date}.${what === "all" ? "json" : "csv"}`;
 }
