@@ -7,6 +7,7 @@ mod elevate;
 mod export;
 mod icons;
 mod service;
+mod update;
 
 /// How long the window may stay hidden if the page never says it is ready, so a
 /// broken page can never leave the app with no window at all.
@@ -47,6 +48,7 @@ fn main() {
             export::save_export,
             icons::app_icon,
             icons::open_support_page,
+            update::open_release_page,
             service::service_state,
             elevate::run_service_action,
             autostart::autostart_state,

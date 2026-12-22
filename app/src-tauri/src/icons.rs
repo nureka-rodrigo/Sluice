@@ -171,7 +171,7 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 #[cfg(windows)]
-fn open_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
     use std::ptr::null;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -202,7 +202,7 @@ fn open_url(url: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn open_url(_url: &str) -> Result<(), String> {
+pub(crate) fn open_url(_url: &str) -> Result<(), String> {
     Err("opening links is only supported on Windows".into())
 }
 

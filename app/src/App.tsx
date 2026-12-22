@@ -3,13 +3,14 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { demoSnapshot } from "./demo";
 import { filterApps } from "./filter";
-import { WarningIcon } from "./icons";
+import { UpdateIcon, WarningIcon } from "./icons";
 import Shell from "./Shell";
 import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, seedSeries, type State, type View } from "./store";
 import { fetchRecent } from "./historyApi";
 import { bannerFor, type Action, type Banner } from "./serviceBanner";
 import { clearsResult, elevatedAction, type ServiceAction } from "./settings";
 import type { DaemonStatus, Elevated, ElevatedAction, ServiceState, Snapshot } from "./types";
+import { autoCheck, checkOnOpen, openReleasePage } from "./updateStore";
 import Apps from "./views/Apps";
 import Connections from "./views/Connections";
 import Traffic from "./views/Traffic";
@@ -42,6 +43,8 @@ export default function App() {
   const [last, setLast] = createSignal<{ action: ServiceAction; result: Elevated } | null>(null);
   let alive = true;
   onCleanup(() => (alive = false));
+  // A newer version found as Sluice opened, until "Not now".
+  const [offer, setOffer] = createSignal<string | null>(null);
   // True from a click until its run and the refresh after it are done.
   let settling = false;
 
@@ -102,6 +105,9 @@ export default function App() {
       onCleanup(() => clearInterval(id));
       return;
     }
+
+    // Once per launch, and only if the user switched it on.
+    if (autoCheck()) void checkOnOpen().then((version) => alive && setOffer(version));
 
     let disposed = false;
     const pending: Promise<UnlistenFn>[] = [
@@ -180,6 +186,11 @@ export default function App() {
       onSupport={openSupport}
     >
       <Show when={banner()}>{(b) => <ServiceBanner banner={b()} onAction={(kind) => void act(elevatedAction(kind, false), kind)} />}</Show>
+      <Show when={offer()}>
+        {(version) => (
+          <UpdateBanner version={version()} onDownload={() => openReleasePage(version())} onDismiss={() => setOffer(null)} />
+        )}
+      </Show>
 
       <Switch
         fallback={
@@ -248,6 +259,21 @@ function ServiceBanner(props: { banner: Banner; onAction: (kind: Action) => void
           </button>
         )}
       </Show>
+    </div>
+  );
+}
+
+function UpdateBanner(props: { version: string; onDownload: () => void; onDismiss: () => void }) {
+  return (
+    <div class="banner" role="status">
+      <UpdateIcon class="banner__icon banner__icon--info" size={24} />
+      <p class="banner__text">Sluice {props.version} is available.</p>
+      <button type="button" class="banner__action" onClick={props.onDownload}>
+        Download
+      </button>
+      <button type="button" class="btn" onClick={props.onDismiss}>
+        Not now
+      </button>
     </div>
   );
 }

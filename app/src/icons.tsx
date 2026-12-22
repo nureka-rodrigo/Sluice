@@ -154,5 +154,13 @@ export const PowerIcon = icon(() => (
   </>
 ));
 
+/** Updates: two arrows going round. */
+export const UpdateIcon = icon(() => (
+  <>
+    <path d="M20 11a8 8 0 0 0-14.3-4.4M4 13a8 8 0 0 0 14.3 4.4" />
+    <path d="M5 3v4h4M19 21v-4h-4" />
+  </>
+));
+
 /** Three lines: collapse or expand the sidebar. */
 export const MenuIcon = icon(() => <path d="M4 6h16M4 12h16M4 18h16" />);
