@@ -15,7 +15,7 @@ mod network;
 mod qos;
 
 pub use limiter::{lockdown_state, WindowsLimiter};
-pub use network::{connected_networks, Network};
+pub use network::{connected_networks, private_devices, Device, Network};
 
 #[cfg(test)]
 mod testing {

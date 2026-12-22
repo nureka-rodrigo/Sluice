@@ -333,6 +333,17 @@ impl History {
         *last = stored.then_some((now, looks));
     }
 
+    /// Read who else is on the private networks and raise alerts for
+    /// strangers.
+    pub fn watch_devices(&self) {
+        for (network, devices) in crate::sysconf::devices() {
+            let done = self.lock().note_devices(&network, &devices, unix_secs());
+            if let Err(e) = done {
+                tracing::warn!(error = %e, "could not note the devices on a network");
+            }
+        }
+    }
+
     /// The alerts numbered above `after`, or why they cannot be read.
     pub async fn alerts(&self, after: i64) -> Result<AlertsReply, &'static str> {
         let history = self.clone();
@@ -350,6 +361,7 @@ impl History {
                             sluice_store::AlertKind::DnsChanged => AlertKind::DnsChanged,
                             sluice_store::AlertKind::ProxyChanged => AlertKind::ProxyChanged,
                             sluice_store::AlertKind::HostsChanged => AlertKind::HostsChanged,
+                            sluice_store::AlertKind::NewDevice => AlertKind::NewDevice,
                         },
                         app: a.app,
                         name: a.name,

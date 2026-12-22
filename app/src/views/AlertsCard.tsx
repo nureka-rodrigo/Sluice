@@ -7,7 +7,7 @@ import { BellIcon } from "../icons";
 import { SettingRow, SettingsCard, Switch } from "../SettingsParts";
 import type { Prefs } from "../types";
 
-type Notify = Pick<Prefs, "notify_new_app" | "notify_upload" | "notify_system" | "notify_weekly">;
+type Notify = Pick<Prefs, "notify_new_app" | "notify_upload" | "notify_system" | "notify_device" | "notify_weekly">;
 
 const SWITCHES: { key: keyof Notify; id: string; label: string; helper: string }[] = [
   {
@@ -27,6 +27,12 @@ const SWITCHES: { key: keyof Notify; id: string; label: string; helper: string }
     id: "settings-alert-system",
     label: "Network settings changed",
     helper: "When a DNS server, proxy or hosts file line appears that this PC has not had before.",
+  },
+  {
+    key: "notify_device",
+    id: "settings-alert-device",
+    label: "New device on your network",
+    helper: "On a network Windows marks as private, once Sluice has learnt what is on it.",
   },
   {
     key: "notify_weekly",
@@ -60,6 +66,7 @@ export default function AlertsCard(props: { inTauri: boolean }) {
       newApp: next.notify_new_app,
       upload: next.notify_upload,
       system: next.notify_system,
+      device: next.notify_device,
       weekly: next.notify_weekly,
     }).catch((e) => {
       setError(typeof e === "string" && e ? e : "Could not change the setting.");
@@ -87,7 +94,7 @@ export default function AlertsCard(props: { inTauri: boolean }) {
           >
             <Switch
               id={s.id}
-              checked={notify()?.[s.key] ?? true}
+              checked={notify()?.[s.key] ?? s.key !== "notify_device"}
               disabled={notify() === null}
               describedBy={`${s.id}-note`}
               onChange={(on) => save({ [s.key]: on })}

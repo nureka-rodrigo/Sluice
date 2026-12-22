@@ -346,6 +346,31 @@ pub fn read() -> Vec<Look> {
     dns().into_iter().chain(proxies()).chain(hosts()).collect()
 }
 
+/// The devices on each private network, told apart by their MAC.
+#[cfg(windows)]
+pub fn devices() -> Vec<(String, Vec<SettingValue>)> {
+    sluice_limit_win::private_devices()
+        .into_iter()
+        .map(|(network, devices)| {
+            let values = devices.iter().map(|d| device_value(d.mac, d.ip)).collect();
+            (network, values)
+        })
+        .collect()
+}
+
+#[cfg(not(windows))]
+pub fn devices() -> Vec<(String, Vec<SettingValue>)> {
+    Vec::new()
+}
+
+fn device_value(mac: [u8; 6], ip: std::net::IpAddr) -> SettingValue {
+    let mac = mac.map(|b| format!("{b:02x}")).join(":");
+    SettingValue {
+        shown: format!("{mac} at {ip}"),
+        key: mac,
+    }
+}
+
 #[cfg(not(windows))]
 pub fn read() -> Vec<Look> {
     Vec::new()
@@ -357,6 +382,13 @@ mod tests {
 
     fn keys(values: &[SettingValue]) -> Vec<&str> {
         values.iter().map(|v| v.key.as_str()).collect()
+    }
+
+    #[test]
+    fn a_device_is_known_by_its_mac_whatever_its_address() {
+        let value = device_value([0xa4, 0x83, 0xe7, 0, 0x2b, 0xff], [192, 168, 1, 9].into());
+        assert_eq!(value.key, "a4:83:e7:00:2b:ff");
+        assert_eq!(value.shown, "a4:83:e7:00:2b:ff at 192.168.1.9");
     }
 
     #[test]

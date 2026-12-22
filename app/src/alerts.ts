@@ -8,6 +8,7 @@ const TITLES: Record<Alert["kind"], string> = {
   dns_changed: "DNS server changed",
   proxy_changed: "Proxy changed",
   hosts_changed: "Hosts file changed",
+  new_device: "New device on your network",
 };
 
 export function alertTitle(a: Alert): string {
@@ -26,6 +27,9 @@ export function alertText(a: Alert, held = false): string {
   if (a.kind === "hosts_changed") {
     if (a.bytes) return `${a.bytes} lines were added to the hosts file.`;
     return a.name ? `A line was added to the hosts file: ${a.name}.` : "The hosts file changed.";
+  }
+  if (a.kind === "new_device") {
+    return a.bytes ? `${a.bytes} devices not seen here before.` : `Sluice has not seen this device here before: ${a.name}.`;
   }
   return a.kind === "new_app"
     ? `${a.name} used the internet for the first time.`
