@@ -40,6 +40,7 @@ sluice-ipc = { path = "crates/sluice-ipc" }
 sluice-store = { path = "crates/sluice-store" }
 sluice-capture-win = { path = "crates/sluice-capture-win" }
 sluice-capture-linux = { path = "crates/sluice-capture-linux" }
+sluice-limit-win = { path = "crates/sluice-limit-win" }
 
 # External (minimum versions; cargo picks the newest compatible release)
 anyhow = "1"

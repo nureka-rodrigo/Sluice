@@ -2,9 +2,10 @@
 //! engine, the limiter and the history store; serves clients over IPC.
 //!
 //! Current state: captures per-process traffic, groups it into apps once a
-//! second, serves the snapshots over the IPC endpoint, and keeps a per-minute
-//! usage history on disk. It runs in a console or as a Windows service
-//! (see `service.rs`). Limits come later.
+//! second, serves the snapshots over the IPC endpoint, keeps a per-minute
+//! usage history on disk and blocks apps the user chose (`limits.rs`). It
+//! runs in a console or as a Windows service (see `service.rs`). Upload caps
+//! come later.
 
 mod apps;
 mod cli;
@@ -25,6 +26,7 @@ mod testutil;
 mod traffic;
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -38,6 +40,7 @@ use tracing_subscriber::EnvFilter;
 use crate::apps::AppTable;
 use crate::connections::{ConnectionTracker, TableCache, FLOW_BUFFER};
 use crate::history::History;
+use crate::limits::Limits;
 use crate::peak::PeakTracker;
 use crate::selfstats::SelfStats;
 
@@ -154,7 +157,18 @@ where
             None
         }
     };
-    let server = tokio::spawn(server::run(listener, rx, connections_rx, history.clone()));
+    let limits = limits_for(history.as_ref());
+    if let Some(limits) = limits.clone() {
+        // Rules removed while the service was stopped come back now.
+        tokio::task::spawn_blocking(move || limits.reconcile());
+    }
+    let server = tokio::spawn(server::run(
+        listener,
+        rx,
+        connections_rx,
+        history.clone(),
+        limits.clone(),
+    ));
 
     let mut capture_ok = true;
     let mut table = AppTable::default();
@@ -224,6 +238,21 @@ where
                     if let Some(rec) = recorder.as_mut() {
                         rec.usage.record(info, d.direction, d.bytes);
                         rec.recent.record(ms, d.direction, d.bytes);
+                    }
+                }
+                // A limited app that moved to a new version folder.
+                if let Some(limits) = &limits {
+                    for info in resolved.values() {
+                        if limits.claim_follow(&info.app) {
+                            let limits = limits.clone();
+                            let (app, name) = (info.app.clone(), info.name.clone());
+                            tokio::task::spawn_blocking(move || {
+                                // A file that cannot be checked counts as there.
+                                limits.follow(&app, &name, |a| {
+                                    Path::new(&a.0).try_exists().unwrap_or(true)
+                                });
+                            });
+                        }
                     }
                 }
                 let elapsed = tick_elapsed(now, last);
@@ -381,6 +410,23 @@ fn unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Limits need the history database for their list, and a firewall.
+#[cfg(windows)]
+fn limits_for(history: Option<&History>) -> Option<Limits> {
+    history.map(|history| {
+        Limits::new(
+            history.clone(),
+            Box::new(sluice_limit_win::WindowsLimiter::new()),
+            datadir::is_default(),
+        )
+    })
+}
+
+#[cfg(not(windows))]
+fn limits_for(_history: Option<&History>) -> Option<Limits> {
+    None
 }
 
 type Platform = (

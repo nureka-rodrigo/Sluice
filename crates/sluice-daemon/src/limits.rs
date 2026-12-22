@@ -4,6 +4,9 @@
 //! Every method but [`Limits::claim_follow`] reads the database and the OS,
 //! so call them from a blocking thread.
 
+// Only Windows has a limiter so far.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -349,73 +352,17 @@ impl Limits {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-    use std::sync::{Arc, Mutex};
-
-    use sluice_core::{AppId, Error, LimitRule, Limiter, LimiterCaps, Result};
+    use sluice_core::{AppId, LimitRule};
     use sluice_store::{Store, StoredLimit};
 
     use super::*;
     use crate::history::History;
-    use crate::testutil::TempDir;
+    use crate::testutil::{Fake, TempDir};
 
     const APP: &str = r"c:\games\a.exe";
     const OTHER: &str = r"c:\games\b.exe";
     const OLD: &str = r"c:\u\app-1.0.9\a.exe";
     const NEW: &str = r"c:\u\app-1.0.10\a.exe";
-
-    #[derive(Default)]
-    struct State {
-        applied: BTreeSet<AppId>,
-        problem: Option<String>,
-        fail: bool,
-    }
-
-    /// A firewall in memory. The test keeps the other handle on its state.
-    #[derive(Clone, Default)]
-    struct Fake(Arc<Mutex<State>>);
-
-    impl Fake {
-        fn state(&self) -> std::sync::MutexGuard<'_, State> {
-            self.0.lock().unwrap()
-        }
-
-        fn applied_paths(&self) -> Vec<String> {
-            self.state().applied.iter().map(|a| a.0.clone()).collect()
-        }
-    }
-
-    impl Limiter for Fake {
-        fn capabilities(&self) -> LimiterCaps {
-            LimiterCaps::default()
-        }
-
-        fn apply(&mut self, rule: &LimitRule) -> Result<()> {
-            let mut state = self.state();
-            if state.fail {
-                return Err(Error::Backend("no".into()));
-            }
-            state.applied.insert(rule.app.clone());
-            Ok(())
-        }
-
-        fn remove(&mut self, app: &AppId) -> Result<()> {
-            let mut state = self.state();
-            if state.fail {
-                return Err(Error::Backend("no".into()));
-            }
-            state.applied.remove(app);
-            Ok(())
-        }
-
-        fn applied(&mut self) -> Result<Vec<AppId>> {
-            Ok(self.state().applied.iter().cloned().collect())
-        }
-
-        fn problem(&mut self) -> Option<String> {
-            self.state().problem.clone()
-        }
-    }
 
     fn id(path: &str) -> AppId {
         AppId(path.to_owned())

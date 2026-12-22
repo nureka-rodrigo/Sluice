@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Context};
-use sluice_ipc::transport::Listener;
+use sluice_ipc::transport::{Caller, Listener};
 use sluice_ipc::{
     encode, read_frame_limited, ConnectionsFrame, Error as IpcError, Request, Response, Snapshot,
     MAX_REQUEST_FRAME, PROTOCOL_VERSION,
@@ -18,6 +18,7 @@ use tokio::sync::{watch, Semaphore};
 use tokio::time::timeout;
 
 use crate::history::History;
+use crate::limits::{may_change, Limits, NEEDS_ADMIN, UNAVAILABLE};
 
 /// Most clients served at once; more are told so and disconnected.
 pub const MAX_CLIENTS: usize = 16;
@@ -50,8 +51,6 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 /// reading; drop it instead of holding its connection slot forever.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
-const NOT_SUPPORTED: &str = "not supported yet";
-
 /// What a client hears when the daemon runs without a history database.
 const HISTORY_UNAVAILABLE: &str = "history unavailable";
 
@@ -60,11 +59,12 @@ const HISTORY_UNAVAILABLE: &str = "history unavailable";
 /// Returns `Ok` when the client leaves cleanly (EOF, or a protocol mismatch
 /// that was answered) and `Err` for a broken, oversize or silent client. Either
 /// way the connection closes when this returns, because `stream` is dropped.
-pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
+pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin + Caller>(
     mut stream: S,
     snapshots: watch::Receiver<Snapshot>,
     connections: watch::Receiver<ConnectionsFrame>,
     history: Option<History>,
+    limits: Option<Limits>,
 ) -> anyhow::Result<()> {
     let first = match timeout(HELLO_TIMEOUT, read_request(&mut stream)).await {
         Err(_) => bail!("no Hello within {}s", HELLO_TIMEOUT.as_secs()),
@@ -157,13 +157,11 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
             | Request::RemoveLimit { .. }
             | Request::Limits
             | Request::SetLimitPrompt { .. } => {
-                send(
-                    &mut stream,
-                    &Response::Error {
-                        message: NOT_SUPPORTED.into(),
-                    },
-                )
-                .await?;
+                // Asked here, after reading from the client, as the check
+                // needs, and only for a change.
+                let admin = !matches!(request, Request::Limits) && stream.is_admin();
+                let response = limit_response(limits.clone(), request, admin).await;
+                send(&mut stream, &response).await?;
             }
             Request::Hello { .. } => {
                 send(
@@ -176,6 +174,39 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
             }
         }
     }
+}
+
+/// Answer a limit request. The database and the firewall are slow, so it runs
+/// on a blocking thread.
+async fn limit_response(limits: Option<Limits>, request: Request, admin: bool) -> Response {
+    let Some(limits) = limits else {
+        return Response::Error {
+            message: UNAVAILABLE.into(),
+        };
+    };
+    let work = tokio::task::spawn_blocking(move || {
+        let allowed = |ok: bool| ok.then_some(()).ok_or_else(|| NEEDS_ADMIN.to_owned());
+        let done = match request {
+            Request::Limits => {
+                return limits.reply().map(|reply| Response::Limits { reply });
+            }
+            Request::SetLimit { rule } => {
+                allowed(may_change(limits.prompt(), admin)).and_then(|()| limits.set(rule))
+            }
+            Request::RemoveLimit { app } => {
+                allowed(may_change(limits.prompt(), admin)).and_then(|()| limits.remove(&app))
+            }
+            // The setting itself always needs an administrator.
+            Request::SetLimitPrompt { on } => allowed(admin).and_then(|()| limits.set_prompt(on)),
+            _ => Err(UNAVAILABLE.to_owned()),
+        };
+        done.map(|()| Response::Ok)
+    });
+    let result = work.await.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "a limit request did not finish");
+        Err(UNAVAILABLE.to_owned())
+    });
+    result.unwrap_or_else(|message| Response::Error { message })
 }
 
 /// The daemon's runtime. One thread keeps the footprint small; blocking
@@ -196,6 +227,7 @@ pub async fn run(
     snapshots: watch::Receiver<Snapshot>,
     connections: watch::Receiver<ConnectionsFrame>,
     history: Option<History>,
+    limits: Option<Limits>,
 ) {
     let slots = Arc::new(Semaphore::new(MAX_CLIENTS));
     let rejecting = Arc::new(Semaphore::new(MAX_REJECTING));
@@ -222,8 +254,9 @@ pub async fn run(
         let snapshots = snapshots.clone();
         let connections = connections.clone();
         let history = history.clone();
+        let limits = limits.clone();
         tokio::spawn(async move {
-            if let Err(e) = serve_client(stream, snapshots, connections, history).await {
+            if let Err(e) = serve_client(stream, snapshots, connections, history, limits).await {
                 tracing::debug!(error = format!("{e:#}"), "IPC client dropped");
             }
             drop(slot);
@@ -369,12 +402,16 @@ async fn send_frame<W: AsyncWrite + Unpin>(writer: &mut W, frame: &[u8]) -> anyh
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::Fake;
     use sluice_core::{AppId, Counter, LimitRule, Rate};
     use sluice_ipc::transport::{connect_at, Listener};
     use sluice_ipc::{
         read_frame, write_frame, AppStat, ConnState, Connection, Response, Scope, Transport,
         MAX_FRAME, PROTOCOL_VERSION,
     };
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use tokio::io::ReadBuf;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
     use tokio::task::JoinHandle;
 
@@ -446,7 +483,7 @@ mod tests {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let (tx, rx) = watch::channel(initial);
         let (frames, frames_rx) = watch::channel(frame);
-        let served = tokio::spawn(serve_client(server, rx, frames_rx, None));
+        let served = tokio::spawn(serve_client(server, rx, frames_rx, None, None));
         (client, tx, frames, served)
     }
 
@@ -562,7 +599,7 @@ mod tests {
         let (mut client, server) = tokio::io::duplex(64);
         let (tx, rx) = watch::channel(snap(1));
         let (_frames, frames_rx) = watch::channel(conns(0));
-        let served = tokio::spawn(serve_client(server, rx, frames_rx, None));
+        let served = tokio::spawn(serve_client(server, rx, frames_rx, None, None));
         write_frame(
             &mut client,
             &Request::Hello {
@@ -650,6 +687,125 @@ mod tests {
         }
     }
 
+    /// A duplex stream whose client is an elevated administrator.
+    struct Admin(DuplexStream);
+
+    impl Caller for Admin {
+        fn is_admin(&self) -> bool {
+            true
+        }
+    }
+
+    impl AsyncRead for Admin {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            Pin::new(&mut self.0).poll_read(cx, buf)
+        }
+    }
+
+    impl AsyncWrite for Admin {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            Pin::new(&mut self.0).poll_write(cx, buf)
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Pin::new(&mut self.0).poll_flush(cx)
+        }
+
+        fn poll_shutdown(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            Pin::new(&mut self.0).poll_shutdown(cx)
+        }
+    }
+
+    /// A greeted client of a server with `limits`, elevated or not.
+    async fn limit_client(admin: bool, limits: Option<Limits>) -> DuplexStream {
+        let (mut client, server) = tokio::io::duplex(64 * 1024);
+        let (_tx, rx) = watch::channel(snap(0));
+        let (_frames, frames_rx) = watch::channel(conns(0));
+        if admin {
+            tokio::spawn(serve_client(Admin(server), rx, frames_rx, None, limits));
+        } else {
+            tokio::spawn(serve_client(server, rx, frames_rx, None, limits));
+        }
+        handshake(&mut client).await;
+        client
+    }
+
+    async fn ask(client: &mut DuplexStream, request: &Request) -> Response {
+        write_frame(client, request).await.unwrap();
+        read_frame(client).await.unwrap()
+    }
+
+    fn set_block(path: &str) -> Request {
+        Request::SetLimit {
+            rule: LimitRule {
+                app: AppId(path.into()),
+                up_bps: None,
+                down_bps: None,
+                blocked: true,
+            },
+        }
+    }
+
+    fn refused(message: &str) -> Response {
+        Response::Error {
+            message: message.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn limit_changes_need_an_admin_while_the_prompt_is_on() {
+        const NEEDS: &str = "Changing limits needs administrator approval.";
+        let fake = Fake::default();
+        let limits = Limits::new(History::in_memory(), Box::new(fake.clone()), true);
+        let mut plain = limit_client(false, Some(limits.clone())).await;
+        let mut admin = limit_client(true, Some(limits)).await;
+
+        let block = set_block(r"c:\a.exe");
+        assert_eq!(ask(&mut plain, &block).await, refused(NEEDS));
+        assert!(fake.applied_paths().is_empty());
+        assert_eq!(ask(&mut admin, &block).await, Response::Ok);
+        assert_eq!(fake.applied_paths(), [r"c:\a.exe"]);
+        let lift = Request::RemoveLimit {
+            app: AppId(r"c:\a.exe".into()),
+        };
+        assert_eq!(ask(&mut plain, &lift).await, refused(NEEDS));
+
+        let off = Request::SetLimitPrompt { on: false };
+        assert_eq!(ask(&mut plain, &off).await, refused(NEEDS));
+        assert_eq!(ask(&mut admin, &off).await, Response::Ok);
+        assert_eq!(ask(&mut plain, &lift).await, Response::Ok);
+        assert!(fake.applied_paths().is_empty());
+        let on = Request::SetLimitPrompt { on: true };
+        assert_eq!(ask(&mut plain, &on).await, refused(NEEDS));
+
+        let Response::Limits { reply } = ask(&mut plain, &Request::Limits).await else {
+            panic!("expected the limits");
+        };
+        assert!(!reply.prompt && reply.rules.is_empty());
+    }
+
+    #[tokio::test]
+    async fn without_a_database_limits_are_unavailable() {
+        let mut admin = limit_client(true, None).await;
+        for request in [Request::Limits, set_block(r"c:\a.exe")] {
+            assert_eq!(
+                ask(&mut admin, &request).await,
+                refused("limits unavailable")
+            );
+        }
+    }
+
     #[tokio::test]
     async fn history_without_a_database_says_so() {
         let (mut client, _tx, _served) = connect(snap(0));
@@ -671,7 +827,7 @@ mod tests {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let (_tx, rx) = watch::channel(snap(0));
         let (_frames, frames_rx) = watch::channel(conns(0));
-        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history)));
+        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history), None));
         let mut client = client;
         handshake(&mut client).await;
 
@@ -736,7 +892,7 @@ mod tests {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let (_tx, rx) = watch::channel(snap(0));
         let (_frames, frames_rx) = watch::channel(conns(0));
-        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history)));
+        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history), None));
         let mut client = client;
         handshake(&mut client).await;
 
@@ -779,7 +935,7 @@ mod tests {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let (_tx, rx) = watch::channel(snap(0));
         let (_frames, frames_rx) = watch::channel(conns(0));
-        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history)));
+        let _served = tokio::spawn(serve_client(server, rx, frames_rx, Some(history), None));
         let mut client = client;
         handshake(&mut client).await;
         let now = crate::history::unix_secs();
@@ -808,46 +964,6 @@ mod tests {
         assert_eq!(
             read_frame::<_, Response>(&mut client).await.unwrap(),
             Response::Snapshot { snapshot: snap(0) }
-        );
-    }
-
-    #[tokio::test]
-    async fn set_limit_not_supported() {
-        let (mut client, _tx, _served) = connect(snap(0));
-        handshake(&mut client).await;
-        let not_supported = Response::Error {
-            message: "not supported yet".into(),
-        };
-
-        write_frame(
-            &mut client,
-            &Request::SetLimit {
-                rule: LimitRule {
-                    app: AppId("x.exe".into()),
-                    up_bps: Some(1),
-                    down_bps: None,
-                    blocked: false,
-                },
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            read_frame::<_, Response>(&mut client).await.unwrap(),
-            not_supported
-        );
-
-        write_frame(
-            &mut client,
-            &Request::RemoveLimit {
-                app: AppId("x.exe".into()),
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            read_frame::<_, Response>(&mut client).await.unwrap(),
-            not_supported
         );
     }
 
@@ -904,7 +1020,7 @@ mod tests {
         let (mut client, server) = tokio::io::duplex(64);
         let (_snapshots, rx) = watch::channel(snap(1));
         let (frames, frames_rx) = watch::channel(conns(1));
-        let served = tokio::spawn(serve_client(server, rx, frames_rx, None));
+        let served = tokio::spawn(serve_client(server, rx, frames_rx, None, None));
         write_frame(
             &mut client,
             &Request::Hello {
@@ -937,6 +1053,7 @@ mod tests {
                 server,
                 snapshots_rx.clone(),
                 frames_rx.clone(),
+                None,
                 None,
             ));
             handshake(&mut client).await;
@@ -1161,7 +1278,7 @@ mod tests {
             let listener = Listener::bind_at(&endpoint).unwrap();
             let (tx, rx) = watch::channel(big_snap(0));
             let (_frames, frames_rx) = watch::channel(conns(0));
-            let server = tokio::spawn(run(listener, rx, frames_rx, None));
+            let server = tokio::spawn(run(listener, rx, frames_rx, None, None));
             let ticker = tokio::spawn(async move {
                 let mut n = 0;
                 loop {
@@ -1227,7 +1344,7 @@ mod tests {
         let listener = Listener::bind_at(&endpoint).unwrap();
         let (_tx, rx) = watch::channel(snap(5));
         let (_frames, frames_rx) = watch::channel(conns(0));
-        let server = tokio::spawn(run(listener, rx, frames_rx, None));
+        let server = tokio::spawn(run(listener, rx, frames_rx, None, None));
 
         // A completed handshake proves the server holds a slot for the client.
         let mut held = Vec::new();

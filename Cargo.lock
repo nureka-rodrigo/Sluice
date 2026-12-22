@@ -2947,6 +2947,7 @@ dependencies = [
  "sluice-capture-win",
  "sluice-core",
  "sluice-ipc",
+ "sluice-limit-win",
  "sluice-store",
  "tokio",
  "tracing",
