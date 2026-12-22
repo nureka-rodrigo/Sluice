@@ -77,10 +77,9 @@ test("destructive buttons and the confirmation panel meet WCAG AA", () => {
   }
 });
 
-test("cards fill the width and opt into a full row, with no position rules", () => {
-  assert.match(styles, /\.settings \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(styles, /\.settings \{[^}]*align-items: stretch/);
-  assert.match(styles, /\.settings-card--wide \{ grid-column: 1 \/ -1; \}/);
+test("cards stack in one column, each the full width, with no position rules", () => {
+  assert.match(styles, /\.settings \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  for (const src of [styles, parts, view]) assert.ok(!/settings-card--wide|\bwide\b/.test(src.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "")), "no card opts into a width");
   assert.ok(!/\.settings > :first-child/.test(styles), "no card is placed by its position");
   assert.ok(!/\.settings[^{]*\{[^}]*max-width: 720px/.test(styles), "the screen is not capped narrow");
 });
@@ -119,11 +118,11 @@ test("no Settings screen text contains a semicolon", () => {
 test("a card's width class is never set by a second, competing class binding", () => {
   // In Solid a reactive `class` rewrites the whole attribute, so any class that
   // `classList` added is lost when `class` changes. The Service card's busy
-  // class did exactly that to `settings-card--wide`.
+  // class once wiped another class off the card that way.
   const card = parts.slice(parts.indexOf("export function SettingsCard"), parts.indexOf("export function SettingRow"));
   const section = card.slice(card.indexOf("<section"), card.indexOf(">", card.indexOf("<section")));
   const hasClass = /\bclass=\{/.test(section);
   const hasClassList = /\bclassList=\{/.test(section);
   assert.equal(hasClass && hasClassList, false, "use one binding for every class on the card");
-  assert.ok(section.includes("settings-card--wide"), "the wide class is still applied");
+  assert.ok(section.includes("props.class"), "the card's own class is still applied");
 });
