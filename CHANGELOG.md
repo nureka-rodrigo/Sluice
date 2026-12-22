@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.10.0...v0.11.0) (2026-12-22)
+
+
+### Features
+
+* block new programs until they are allowed ([#67](https://github.com/nureka-rodrigo/Sluice/issues/67)) ([67cf1de](https://github.com/nureka-rodrigo/Sluice/commit/67cf1deba2f224e3394e1b058afdfa897f98fc4e))
+* click the traffic graph to see what caused a spike ([#63](https://github.com/nureka-rodrigo/Sluice/issues/63)) ([789f96b](https://github.com/nureka-rodrigo/Sluice/commit/789f96be15a03a6f6240480b439c9055bb5ab0e2))
+
 ## [0.10.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.9.0...v0.10.0) (2026-12-22)
 
 
