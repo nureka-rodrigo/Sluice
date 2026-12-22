@@ -153,7 +153,10 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin>(
                 };
                 send(&mut stream, &response).await?;
             }
-            Request::SetLimit { .. } | Request::RemoveLimit { .. } => {
+            Request::SetLimit { .. }
+            | Request::RemoveLimit { .. }
+            | Request::Limits
+            | Request::SetLimitPrompt { .. } => {
                 send(
                     &mut stream,
                     &Response::Error {
@@ -265,6 +268,8 @@ fn request_name(request: &Request) -> &'static str {
         Request::Recent => "Recent",
         Request::SetLimit { .. } => "SetLimit",
         Request::RemoveLimit { .. } => "RemoveLimit",
+        Request::Limits => "Limits",
+        Request::SetLimitPrompt { .. } => "SetLimitPrompt",
     }
 }
 
