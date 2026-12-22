@@ -871,9 +871,10 @@ col.col-num {
 .conn__host--listen { color: var(--md-sys-color-on-surface-variant); }
 /* Takes no room until the row is pointed at, the button is focused or it has been used. */
 .conn__where { display: flex; align-items: center; gap: 8px; }
-.conn__names { flex: 1; min-width: 0; }
+.conn__where .conn__who { flex: 1; min-width: 0; }
 .conn__ping {
   flex: none;
+  margin-left: auto;
   max-width: 0;
   overflow: hidden;
   padding: 2px 0;
