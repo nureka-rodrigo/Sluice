@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.1.2...v0.2.0) (2026-12-22)
+
+
+### Features
+
+* check for updates ([#42](https://github.com/nureka-rodrigo/Sluice/issues/42)) ([55b2128](https://github.com/nureka-rodrigo/Sluice/commit/55b2128f66c01d8b89b93de09a663cbb5cf7b891))
+
+
+### Bug Fixes
+
+* keep the live chart across service restarts ([#41](https://github.com/nureka-rodrigo/Sluice/issues/41)) ([96d7e65](https://github.com/nureka-rodrigo/Sluice/commit/96d7e65908dab1e8029971802a108ef30ac88084))
+* steady y axis and smoother chart motion, centred scrubber button ([#40](https://github.com/nureka-rodrigo/Sluice/issues/40)) ([e8c95b6](https://github.com/nureka-rodrigo/Sluice/commit/e8c95b6881a069c36a6dbdf2d460c4253f7f8368))
+
 ## [0.1.2](https://github.com/nureka-rodrigo/Sluice/compare/v0.1.1...v0.1.2) (2026-12-20)
 
 
