@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropoutText, hourSeries, lossText, lostMinutes, msText } from "./ping.ts";
+import { dropoutText, hostPingText, hourSeries, lossText, lostMinutes, msText } from "./ping.ts";
 
 const minute = (at: number, sent: number, lost: number, sum_ms: number) => ({ at, sent, lost, sum_ms });
 
@@ -23,4 +23,12 @@ test("a ping and a dropout in words", () => {
   assert.equal(msText(0), "1 ms");
   assert.match(dropoutText({ from: 100, to: 120, side: "local" }), /for 25 s\. Your router did not answer either\.$/);
   assert.match(dropoutText({ from: 0, to: 600, side: "beyond" }), /for 10 min\. Your router answered, the internet did not\.$/);
+});
+
+test("a connection's ping button", () => {
+  assert.equal(hostPingText(undefined), "Ping");
+  assert.equal(hostPingText("wait"), "Pinging…");
+  assert.equal(hostPingText(null), "No answer");
+  assert.equal(hostPingText("failed"), "Could not ping");
+  assert.equal(hostPingText(24), "24 ms");
 });

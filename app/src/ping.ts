@@ -32,6 +32,17 @@ export interface PingView {
 
 export const msText = (ms: number | null | undefined) => (ms === null || ms === undefined ? "no answer" : `${Math.max(ms, 1)} ms`);
 
+/** A round trip, `null` with no answer, under way, or never sent. */
+export type HostPing = number | null | "wait" | "failed";
+
+/** What a connection's ping button says: nothing yet, under way, or the result. */
+export function hostPingText(result: HostPing | undefined): string {
+  if (result === undefined) return "Ping";
+  if (result === "wait") return "Pinging…";
+  if (result === "failed") return "Could not ping";
+  return result === null ? "No answer" : msText(result);
+}
+
 /** The share of pings lost, as text, or `null` with none sent. */
 export function lossText(minutes: PingMinute[]): string | null {
   const sent = minutes.reduce((n, m) => n + m.sent, 0);

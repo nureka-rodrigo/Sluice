@@ -146,3 +146,10 @@ Do these on a PC you can reach in person.
 - [ ] On: the router and internet times agree with `ping` within a few ms, and they keep being noted with the window closed.
 - [ ] Pulling the router's internet cable shows a dropout with "Your router answered". Turning Wi-Fi off shows one without.
 - [ ] Sleep does not show as an hours-long dropout.
+
+
+
+## Ping a connection
+
+- [ ] **Ping** on an IPv4 and an IPv6 internet connection gives a time that agrees with `ping`.
+- [ ] The result stays on its row while the list refreshes and after re-sorting.

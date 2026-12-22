@@ -408,7 +408,7 @@ export default function Settings(props: Props) {
         id="settings-updates"
         title="Updates"
         icon={<UpdateIcon size={24} />}
-        description="Sluice goes online only when you ask it to check."
+        description="Sluice checks for updates only when you ask it to."
       >
         <SettingRow
           label="Version"

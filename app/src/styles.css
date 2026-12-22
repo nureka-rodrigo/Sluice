@@ -869,6 +869,27 @@ col.col-num {
   white-space: nowrap;
 }
 .conn__host--listen { color: var(--md-sys-color-on-surface-variant); }
+/* Seen when the row is pointed at, the button is focused or it has been used. */
+.conn__label { position: relative; flex: 1; min-width: 0; }
+.conn__label .conn__name { display: block; }
+.conn__label .conn__ping { position: absolute; top: 100%; left: 0; }
+.conn__ping {
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-primary);
+  font: inherit;
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+}
+.conn__ping:focus-visible { outline-offset: -2px; }
+tr:hover .conn__ping,
+.conn__ping:focus-visible,
+.conn__ping--done { opacity: 1; }
 .conn__ip {
   overflow: hidden;
   text-overflow: ellipsis;

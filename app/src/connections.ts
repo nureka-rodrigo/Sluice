@@ -172,6 +172,15 @@ export function emptyMessage(connected: boolean, query: string, filteredOut: boo
 }
 
 /**
+ * The ids to show while the order is held for a ping button: those on screen
+ * stay where they are, even ones that have gone, and new ones go at the end.
+ */
+export function holdOrder(shown: string[], next: string[]): string[] {
+  const have = new Set(shown);
+  return [...shown, ...next.filter((id) => !have.has(id))];
+}
+
+/**
  * Pair each row with an id that is unique within the frame. Two rows can
  * share a key (a listener bound on both IPv4 and IPv6 looks the same), so
  * later ones get a `#n` suffix.

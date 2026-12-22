@@ -1,9 +1,9 @@
-//! The ping and dropout log. Only while the user has it on: the router and one
-//! address on the internet are pinged every few seconds, for as long as
-//! Sluice runs.
+//! Pings. The ping and dropout log, only while the user has it on: the router
+//! and one address on the internet are pinged every few seconds, for as long
+//! as Sluice runs. And the pings of one address, when the user clicks for them.
 
 use std::collections::VecDeque;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -336,10 +336,35 @@ fn route() -> Route {
     }
 }
 
-/// The round trip to `to` in milliseconds, or `None` without an answer in a
-/// second.
-#[cfg(windows)]
+/// Nothing could be sent, which says nothing about the far end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Unsent;
+
+/// The round trip to `to` in milliseconds, or `None` without an answer.
 fn ping(to: Ipv4Addr) -> Option<u32> {
+    try_ping(to).ok().flatten()
+}
+
+/// What a call that returned `count` replies means.
+#[cfg(windows)]
+fn outcome(count: u32, status: u32, ms: u32) -> Result<Option<u32>, Unsent> {
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::NetworkManagement::IpHelper::IP_REQ_TIMED_OUT;
+
+    if count > 0 {
+        Ok((status == 0).then_some(ms))
+    // SAFETY: reads the calling thread's last error, set by the call just made.
+    } else if unsafe { GetLastError() } == IP_REQ_TIMED_OUT {
+        Ok(None)
+    } else {
+        Err(Unsent)
+    }
+}
+
+/// The same, waiting a second, and telling a silent far end from a ping that
+/// never left.
+#[cfg(windows)]
+fn try_ping(to: Ipv4Addr) -> Result<Option<u32>, Unsent> {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY,
@@ -353,7 +378,7 @@ fn ping(to: Ipv4Addr) -> Option<u32> {
     unsafe {
         let handle = IcmpCreateFile();
         if handle == INVALID_HANDLE_VALUE {
-            return None;
+            return Err(Unsent);
         }
         let count = IcmpSendEcho(
             handle,
@@ -365,10 +390,101 @@ fn ping(to: Ipv4Addr) -> Option<u32> {
             size_of_val(&reply) as u32,
             1_000,
         );
-        IcmpCloseHandle(handle);
         let first = &*reply.as_ptr().cast::<ICMP_ECHO_REPLY>();
-        (count > 0 && first.Status == 0).then_some(first.RoundTripTime)
+        let result = outcome(count, first.Status, first.RoundTripTime);
+        IcmpCloseHandle(handle);
+        result
     }
+}
+
+/// The same, over IPv6.
+#[cfg(windows)]
+fn try_ping6(to: Ipv6Addr) -> Result<Option<u32>, Unsent> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        Icmp6CreateFile, Icmp6SendEcho2, IcmpCloseHandle, ICMPV6_ECHO_REPLY_LH,
+    };
+    use windows_sys::Win32::Networking::WinSock::{AF_INET6, SOCKADDR_IN6};
+
+    // Sent from whichever address Windows picks.
+    let source = SOCKADDR_IN6 {
+        sin6_family: AF_INET6,
+        ..SOCKADDR_IN6::default()
+    };
+    let mut destination = source;
+    destination.sin6_addr.u.Byte = to.octets();
+    let data = [0u8; 32];
+    let mut reply = [0u64; 32];
+    // SAFETY: the handle is closed below, both addresses outlive the call, and
+    // both sizes are those of the buffers passed. With no event and no routine
+    // the call returns when it is done.
+    unsafe {
+        let handle = Icmp6CreateFile();
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(Unsent);
+        }
+        let count = Icmp6SendEcho2(
+            handle,
+            std::ptr::null_mut(),
+            None,
+            std::ptr::null(),
+            &source,
+            &destination,
+            data.as_ptr().cast(),
+            data.len() as u16,
+            std::ptr::null(),
+            reply.as_mut_ptr().cast(),
+            size_of_val(&reply) as u32,
+            1_000,
+        );
+        let first = &*reply.as_ptr().cast::<ICMPV6_ECHO_REPLY_LH>();
+        let result = outcome(count, first.Status, first.RoundTripTime);
+        IcmpCloseHandle(handle);
+        result
+    }
+}
+
+#[cfg(not(windows))]
+fn try_ping6(_to: Ipv6Addr) -> Result<Option<u32>, Unsent> {
+    Err(Unsent)
+}
+
+/// The pings sent for one click.
+const TRIES: u32 = 3;
+
+/// The average round trip of those answered. `Err` when none could be sent.
+fn average(one: impl Fn() -> Result<Option<u32>, Unsent>) -> Result<Option<u32>, Unsent> {
+    let rounds: Vec<_> = (0..TRIES).map(|_| one()).collect();
+    if rounds.iter().all(Result::is_err) {
+        return Err(Unsent);
+    }
+    let answers: Vec<u32> = rounds
+        .into_iter()
+        .filter_map(|r| r.ok().flatten())
+        .collect();
+    let count = answers.len() as u32;
+    Ok((count > 0).then(|| answers.iter().sum::<u32>() / count))
+}
+
+/// An address that stands for one machine.
+fn pingable(text: &str) -> Option<IpAddr> {
+    let ip: IpAddr = text.parse().ok()?;
+    let ip = ip.to_canonical();
+    let many = ip.is_multicast() || matches!(ip, IpAddr::V4(v4) if v4.is_broadcast());
+    (!many && !ip.is_unspecified()).then_some(ip)
+}
+
+/// Ping one connection's address, when the user asks for it.
+#[tauri::command]
+pub async fn ping_host(ip: String) -> Result<Option<u32>, String> {
+    let ip = pingable(&ip).ok_or("not an address that can be pinged")?;
+    tauri::async_runtime::spawn_blocking(move || match ip {
+        IpAddr::V4(to) => average(|| try_ping(to)),
+        IpAddr::V6(to) => average(|| try_ping6(to)),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|Unsent| "could not send the pings".to_owned())
 }
 
 #[cfg(not(windows))]
@@ -377,8 +493,8 @@ fn route() -> Route {
 }
 
 #[cfg(not(windows))]
-fn ping(_to: Ipv4Addr) -> Option<u32> {
-    None
+fn try_ping(_to: Ipv4Addr) -> Result<Option<u32>, Unsent> {
+    Err(Unsent)
 }
 
 /// What the card shows.
@@ -545,5 +661,36 @@ mod tests {
     #[test]
     fn this_pc_answers_its_own_ping() {
         assert!(ping(Ipv4Addr::LOCALHOST).is_some());
+        assert!(matches!(try_ping6(Ipv6Addr::LOCALHOST), Ok(Some(_))));
+    }
+
+    #[test]
+    fn only_one_machine_can_be_pinged() {
+        for bad in [
+            "",
+            "example.com",
+            "0.0.0.0",
+            "::",
+            "255.255.255.255",
+            "224.0.0.1",
+            "ff02::1",
+        ] {
+            assert_eq!(pingable(bad), None, "{bad}");
+        }
+        assert_eq!(pingable("1.1.1.1"), Some(Ipv4Addr::new(1, 1, 1, 1).into()));
+        assert_eq!(pingable("::ffff:1.1.1.1"), pingable("1.1.1.1"));
+        assert!(pingable("2606:4700::1111").is_some());
+    }
+
+    #[test]
+    fn a_click_averages_the_pings_answered() {
+        let rounds = std::cell::Cell::new(0);
+        let one = || {
+            rounds.set(rounds.get() + 1);
+            [Ok(None), Ok(Some(20)), Ok(Some(31))][rounds.get() as usize - 1]
+        };
+        assert_eq!(average(one), Ok(Some(25)));
+        assert_eq!(average(|| Ok(None)), Ok(None));
+        assert_eq!(average(|| Err(Unsent)), Err(Unsent));
     }
 }
