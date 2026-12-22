@@ -22,6 +22,7 @@
 - **Network settings watch.** An alert when a DNS server set by hand, a proxy or a hosts file line appears that this PC has not had before. Sluice reads them on the PC and asks nothing of the network.
 - **Limit profiles.** Keep your limits as a set, such as Home or Phone hotspot, and switch by hand or when that network is joined.
 - **See which service.** Windows runs many services as `svchost`. Connections names each one by the services it runs, and groups them apart.
+- **Look-alike Wi-Fi.** Turn it on in Settings to be told when you join a network by the name of one you know as secured, but without security. Windows needs location access for desktop apps for this.
 - **Listed hosts.** Download a list of ad and malware hosts in Settings, and Connections and Traffic mark what is on it. Nothing is blocked.
 - **Countries.** Download the country list in Settings and Connections shows where each address is. It is looked up on your PC.
 - **Ping a connection.** Click **Ping** on a connection to see how far away that server is.

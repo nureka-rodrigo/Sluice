@@ -183,3 +183,11 @@ Do these on a PC you can reach in person.
 ## Listed hosts
 
 - [ ] Download in Settings works in the installed app, a visit to a listed host shows the mark in Connections and in the Traffic hosts list, and Remove takes the marks away.
+
+
+
+## Look-alike Wi-Fi
+
+- [ ] With location access off, the card says so and the button opens the right Windows page.
+- [ ] With it on, joining a secured network and then an open one of the same name (a phone hotspot will do) shows a notification once.
+- [ ] Note whether Windows shows the location-in-use icon at every check.

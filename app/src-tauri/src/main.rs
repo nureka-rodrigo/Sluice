@@ -20,6 +20,7 @@ mod signature;
 mod tray;
 mod tray_icon;
 mod update;
+mod wifi;
 mod window;
 
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -51,6 +52,8 @@ fn main() {
             alerts::spawn(app.handle().clone());
             app.manage(ping::PingState::new(config.join("ping.json")));
             tauri::async_runtime::spawn(ping::run(app.handle().clone()));
+            app.manage(wifi::WifiState::new(config.join("wifi.json")));
+            tauri::async_runtime::spawn(wifi::run(app.handle().clone()));
             // No icon is no reason not to start: a second launch still opens the window.
             let icon = tray::build(app.handle())
                 .inspect_err(|e| eprintln!("could not add the tray icon: {e}"))
@@ -85,6 +88,10 @@ fn main() {
             ping::ping_host,
             services::service_names,
             lists::list_fetch,
+            wifi::wifi_status,
+            wifi::wifi_set,
+            wifi::wifi_trust,
+            wifi::open_location_settings,
             alerts::program_keys,
             prefs::prefs_set_notify,
             plan::plan_status,
