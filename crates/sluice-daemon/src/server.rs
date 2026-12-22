@@ -236,7 +236,11 @@ async fn limit_response(limits: Option<Limits>, request: Request, admin: bool) -
             Request::DeleteProfile { name } => allowed(may_change(limits.prompt(), admin))
                 .and_then(|()| limits.delete_profile(&name)),
             Request::BindProfile { name, here } => allowed(may_change(limits.prompt(), admin))
-                .and_then(|()| limits.bind_profile(&name, here)),
+                .and_then(|()| {
+                    // The network may have changed since the last read.
+                    limits.note_networks(&crate::joined_networks());
+                    limits.bind_profile(&name, here)
+                }),
             // The setting itself always needs an administrator.
             Request::SetLimitPrompt { on } => allowed(admin).and_then(|()| limits.set_prompt(on)),
             _ => Err(UNAVAILABLE.to_owned()),

@@ -1,5 +1,5 @@
 // Saved sets of limits, on the Settings screen.
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, Index, Show } from "solid-js";
 import { ProfileIcon } from "../icons";
 import { MAX_PROFILES, profileHelper, profileNameRefusal } from "../limits";
 import { changeLimit, limits, pending } from "../limitsStore";
@@ -9,8 +9,9 @@ export default function ProfilesCard(props: { inTauri: boolean }) {
   const [name, setName] = createSignal("");
   const profiles = () => limits()?.profiles ?? [];
   const idle = () => props.inTauri && limits() !== null && pending() === null;
-  // Saving under a name in use replaces that profile.
-  const known = () => profiles().some((p) => p.name.toLowerCase() === name().trim().toLowerCase());
+  // Saving under a name in use replaces that profile. The service folds only A to Z.
+  const fold = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const known = () => profiles().some((p) => fold(p.name) === fold(name().trim()));
   const refusal = () => {
     if (name() === "") return null;
     const why = profileNameRefusal(name().trim());
@@ -22,8 +23,7 @@ export default function ProfilesCard(props: { inTauri: boolean }) {
     e.preventDefault();
     const wanted = name().trim();
     if (!wanted || refusal() || !idle()) return;
-    await changeLimit({ kind: "profile_save", name: wanted }, wanted);
-    if (limits()?.profiles?.some((p) => p.name.toLowerCase() === wanted.toLowerCase())) setName("");
+    if (await changeLimit({ kind: "profile_save", name: wanted }, wanted)) setName("");
   };
 
   return (
@@ -59,38 +59,39 @@ export default function ProfilesCard(props: { inTauri: boolean }) {
           </button>
         </form>
       </SettingRow>
-      <For each={profiles()}>
+      {/* By position: each poll brings new objects, and rows rebuilt would drop the focus. */}
+      <Index each={profiles()}>
         {(p) => (
-          <SettingRow label={p.name} helper={profileHelper(p, limits()?.network)}>
+          <SettingRow label={p().name} helper={profileHelper(p(), limits()?.network)}>
             <button
               type="button"
               class="btn btn--tonal"
-              aria-label={`Switch to ${p.name}`}
+              aria-label={`Switch to ${p().name}`}
               disabled={!idle()}
-              onClick={() => void changeLimit({ kind: "profile_apply", name: p.name }, p.name)}
+              onClick={() => void changeLimit({ kind: "profile_apply", name: p().name }, p().name)}
             >
               Switch
             </button>
             <Show
-              when={p.network !== null}
+              when={p().network !== null}
               fallback={
                 <button
                   type="button"
                   class="btn btn--outlined"
-                  aria-label={`Use ${p.name} on this network`}
+                  aria-label={`Use ${p().name} on ${limits()?.network ?? "this network"}`}
                   disabled={!idle() || !limits()?.network}
-                  onClick={() => void changeLimit({ kind: "profile_here", name: p.name }, p.name)}
+                  onClick={() => void changeLimit({ kind: "profile_here", name: p().name }, p().name)}
                 >
-                  Use on this network
+                  Use on {limits()?.network ?? "this network"}
                 </button>
               }
             >
               <button
                 type="button"
                 class="btn btn--outlined"
-                aria-label={`Stop switching to ${p.name} by network`}
+                aria-label={`Stop switching to ${p().name} by network`}
                 disabled={!idle()}
-                onClick={() => void changeLimit({ kind: "profile_away", name: p.name }, p.name)}
+                onClick={() => void changeLimit({ kind: "profile_away", name: p().name }, p().name)}
               >
                 Stop switching
               </button>
@@ -98,15 +99,15 @@ export default function ProfilesCard(props: { inTauri: boolean }) {
             <button
               type="button"
               class="text-btn"
-              aria-label={`Delete ${p.name}`}
+              aria-label={`Delete ${p().name}`}
               disabled={!idle()}
-              onClick={() => void changeLimit({ kind: "profile_delete", name: p.name }, p.name)}
+              onClick={() => void changeLimit({ kind: "profile_delete", name: p().name }, p().name)}
             >
               Delete
             </button>
           </SettingRow>
         )}
-      </For>
+      </Index>
     </SettingsCard>
   );
 }

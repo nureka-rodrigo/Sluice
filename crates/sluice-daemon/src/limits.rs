@@ -124,8 +124,8 @@ pub struct Limits {
     /// What programs have used, while any limit has a quota.
     usage: Arc<Mutex<Option<Usage>>>,
     schedules: Arc<Mutex<Schedules>>,
-    /// The network this PC is on, as last noted.
-    network: Arc<Mutex<Option<profiles::Network>>>,
+    /// The networks this PC is on, as last noted.
+    network: Arc<Mutex<profiles::Watch>>,
 }
 
 /// Where the schedules stand, so the OS is only touched when one changes.
@@ -512,6 +512,7 @@ impl Limits {
     pub fn tick(&self) {
         self.save_lift();
         self.block_pending();
+        self.repair_left();
         let Ok(rules) = stored(&self.history) else {
             return;
         };
@@ -543,6 +544,21 @@ impl Limits {
             schedules.failures = 0;
             schedules.retry_at = None;
         }
+    }
+
+    /// Undo again what could not be undone, without waiting for someone to
+    /// ask for the list.
+    fn repair_left(&self) {
+        let mut inner = lock(&self.inner);
+        if inner.repair.is_empty() {
+            return;
+        }
+        let Ok(rules) = stored(&self.history) else {
+            return;
+        };
+        let due: Vec<StoredLimit> = rules.iter().map(|r| self.effective(r)).collect();
+        repair(&mut inner, &due);
+        inner.seen = None;
     }
 
     /// Make the OS match the list: add missing rules, and remove leftovers of
@@ -600,6 +616,7 @@ impl Limits {
                 if !rules.iter().any(|r| r.app == app.0) {
                     if let Err(e) = inner.limiter.remove(&app) {
                         tracing::warn!(error = %e, "could not remove a leftover rule");
+                        all = false;
                     }
                 }
             }

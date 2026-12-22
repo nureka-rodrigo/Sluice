@@ -84,7 +84,8 @@ impl Store {
     }
 
     /// Switch to profile `name` on `network` (its id and name), or on none. A
-    /// network has one profile. `false` when there is no such profile.
+    /// network has one profile, and one set for a network counts as switched to
+    /// there already. `false` when there is no such profile.
     pub fn set_profile_network(&self, name: &str, network: Option<(&str, &str)>) -> Result<bool> {
         let tx = self.conn.unchecked_transaction()?;
         if let Some((id, _)) = network {
@@ -98,6 +99,12 @@ impl Store {
             params![name, network.map(|n| n.0), network.map(|n| n.1)],
         )? > 0;
         if found {
+            if let Some((id, _)) = network {
+                tx.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES ('profile_network', ?1)",
+                    [id],
+                )?;
+            }
             tx.commit()?;
         }
         Ok(found)
@@ -209,6 +216,11 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         s.put_limit(&rule("a")).unwrap();
         s.replace_limits(&[rule("b")], &["a".to_owned()]).unwrap();
+        // Setting a network counts as switched to there.
+        s.save_profile("P", &[]).unwrap();
+        s.set_profile_network("P", Some(("n", "N"))).unwrap();
+        assert_eq!(s.profile_network().unwrap().as_deref(), Some("n"));
+        s.set_profile_network_used(None).unwrap();
         assert_eq!(s.limits().unwrap(), [rule("b")]);
         assert_eq!(s.profile_network().unwrap(), None);
         s.set_profile_network_used(Some("x")).unwrap();

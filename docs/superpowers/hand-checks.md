@@ -135,4 +135,5 @@ Do these on a PC you can reach in person.
 - [ ] Switching lifts limits the profile does not have and puts back those it has, times and daily amounts included.
 - [ ] A profile set for a phone hotspot switches within a minute of joining it, also with Sluice closed, and not again after sleep or a restart.
 - [ ] A VPN or virtual adapter does not keep switching profiles.
+- [ ] Turning Wi-Fi off and on again within a minute does not switch again.
 - [ ] `sluiced limit profile save "Phone hotspot"` from an elevated prompt works.

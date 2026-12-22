@@ -191,10 +191,20 @@ where
             loop {
                 every.tick().await;
                 let limits = limits.clone();
+                let _ = tokio::task::spawn_blocking(move || limits.tick()).await;
+            }
+        });
+    }
+    if let Some(limits) = limits.clone() {
+        // On its own, so a network service that hangs stops nothing else.
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(10));
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                every.tick().await;
+                let limits = limits.clone();
                 let _ = tokio::task::spawn_blocking(move || {
-                    // First, so a switched set of limits has its schedules run.
                     limits.follow_network(&joined_networks());
-                    limits.tick();
                 })
                 .await;
             }

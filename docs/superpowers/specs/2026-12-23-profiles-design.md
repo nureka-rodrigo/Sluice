@@ -15,7 +15,9 @@ The limits wanted on a phone hotspot (hold back updates and backups) are not tho
 - A profile is a copy of all limits of the moment: blocks, caps, times and amounts. Saving under the same name replaces it. At most 20.
 - Switching makes the limits equal the profile: the others are lifted. Blocks made automatically for new programs are left as they are, and are not saved in a profile.
 - A profile can be set for the network the PC is on. A network has one profile.
-- The service switches when such a network is joined. It does not switch again after a drop, sleep or restart on the same network, so changes made there by hand stay. Setting a profile for a network does not switch to it there and then.
+- The service switches when such a network is joined. It does not switch again after a drop of under a minute, sleep, or a restart on the same network, so changes made there by hand stay. Setting a profile for a network does not switch to it there and then.
+- When the network in use has been gone for a minute and another with a profile is up, that one's profile comes on.
+- The button names the network it will set.
 - On a network without a profile nothing changes.
 - Every change needs the same approval as a limit. Switching by network needs none, since setting it up did.
 

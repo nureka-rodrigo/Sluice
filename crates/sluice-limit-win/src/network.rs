@@ -42,11 +42,15 @@ fn read() -> windows::core::Result<Vec<Network>> {
             let internet = network
                 .IsConnectedToInternet()
                 .is_ok_and(|yes| yes.as_bool());
+            // One that goes away while it is read is left out, not the rest.
+            let (Ok(name), Ok(id)) = (network.GetName(), network.GetNetworkId()) else {
+                continue;
+            };
             found.push((
                 !internet,
                 Network {
-                    name: network.GetName()?.to_string(),
-                    id: format!("{:032x}", network.GetNetworkId()?.to_u128()),
+                    name: name.to_string(),
+                    id: format!("{:032x}", id.to_u128()),
                 },
             ));
         }

@@ -7,7 +7,7 @@ use sluice_core::{profile_name_ok, MAX_PROFILES};
 use sluice_ipc::ProfileInfo;
 use sluice_store::{StoredLimit, StoredProfile};
 
-use super::{key_of, lift, lock, stored, Change, Limits, MAX_RULES, TOO_MANY, UNSAVED};
+use super::{key_of, lock, stored, Change, Limits, MAX_RULES, TOO_MANY, UNSAVED};
 use crate::history::unix_secs;
 
 const UNREADABLE: &str = "Could not read the profiles.";
@@ -15,11 +15,21 @@ const BAD_NAME: &str = "A profile name has 1 to 40 characters, without quotes or
 const NO_PROFILE: &str = "There is no profile of that name.";
 const FULL: &str = "There are already 20 profiles. Delete one first.";
 const NO_NETWORK: &str = "This PC is not on a network.";
-const PARTLY: &str =
-    "The profile is applied, but Windows did not take every limit. Sluice keeps trying.";
+/// A network has to be missing from this many reads in a row to count as
+/// left. They are ten seconds apart, and none are made while the PC sleeps.
+const GONE_AFTER: u32 = 6;
 
 /// A joined network's id and name.
 pub type Network = (String, String);
+
+#[derive(Default)]
+pub(super) struct Watch {
+    /// The first of the networks joined now.
+    current: Option<Network>,
+    /// The networks joined lately, each with how many reads it has been
+    /// missing from. `None` before the first read.
+    seen: Option<HashMap<String, u32>>,
+}
 
 impl Limits {
     fn profiles_stored(&self) -> Result<Vec<StoredProfile>, String> {
@@ -50,6 +60,9 @@ impl Limits {
         if !profile_name_ok(name) {
             return Err(BAD_NAME.to_owned());
         }
+        // A new program half way through being blocked would look like the
+        // user's own.
+        let _held = lock(&self.holding);
         let profiles = self.profiles_stored()?;
         let known = profiles.iter().any(|p| p.name.eq_ignore_ascii_case(name));
         if !known && profiles.len() >= MAX_PROFILES {
@@ -74,43 +87,46 @@ impl Limits {
             .map_err(|_| UNSAVED.to_owned())
     }
 
+    /// Note which networks are joined now.
+    pub fn note_networks(&self, joined: &[Network]) {
+        lock(&self.network).current = joined.first().cloned();
+    }
+
     /// Switch to `name` whenever the network of now is joined, or no longer.
     pub fn bind_profile(&self, name: &str, here: bool) -> Result<(), String> {
         let network = if here {
-            let now = lock(&self.network).clone();
+            let now = lock(&self.network).current.clone();
             Some(now.ok_or_else(|| NO_NETWORK.to_owned())?)
         } else {
             None
         };
+        // Joined already, so the limits of now stay until it is joined again.
+        if let Some((id, _)) = &network {
+            if let Some(seen) = lock(&self.network).seen.as_mut() {
+                seen.insert(id.clone(), 0);
+            }
+        }
         let pair = network.as_ref().map(|(id, n)| (id.as_str(), n.as_str()));
         let found = self
             .history
             .with_store(|s| s.set_profile_network(name, pair))
             .map_err(|_| UNSAVED.to_owned())?;
-        if !found {
-            return Err(NO_PROFILE.to_owned());
-        }
-        // The limits of now stay until the network is joined again.
-        if let Some((id, _)) = network {
-            let _ = self
-                .history
-                .with_store(|s| s.set_profile_network_used(Some(&id)));
-        }
-        Ok(())
-    }
-
-    /// Make the limits those of `name`.
-    pub fn apply_profile(&self, name: &str) -> Result<(), String> {
-        if self.switch_to(&self.profile(name)?)? {
+        if found {
             Ok(())
         } else {
-            Err(PARTLY.to_owned())
+            Err(NO_PROFILE.to_owned())
         }
     }
 
-    /// The list first, in one piece, then the OS. `Ok(false)` when the list
-    /// changed and the OS did not take all of it yet.
-    fn switch_to(&self, profile: &StoredProfile) -> Result<bool, String> {
+    /// Make the limits those of `name`. What Windows did not take yet shows as
+    /// not in effect and is tried again.
+    pub fn apply_profile(&self, name: &str) -> Result<(), String> {
+        self.switch_to(&self.profile(name)?)
+    }
+
+    /// The list first, in one piece, then the OS. An error means the list is
+    /// as it was.
+    fn switch_to(&self, profile: &StoredProfile) -> Result<(), String> {
         // So that no new program is blocked half way through.
         let held = lock(&self.holding);
         let mut inner = lock(&self.inner);
@@ -164,12 +180,23 @@ impl Limits {
             }
         }
         inner.seen = None;
-        let mut all = true;
+        // Each kind on its own, so one that fails does not keep the other, and
+        // is tried again.
         for row in &lifted {
-            if let Err(e) = lift(inner.limiter.as_mut(), row) {
-                tracing::warn!(error = %e, "could not lift a limit");
-                inner.repair.push((Change::Block(false), row.app.clone()));
-                all = false;
+            let off = StoredLimit {
+                blocked: false,
+                up_bps: None,
+                ..row.clone()
+            };
+            let kinds = [
+                row.blocked.then_some(Change::Block(false)),
+                row.up_bps.map(|_| Change::Cap(None)),
+            ];
+            for change in kinds.into_iter().flatten() {
+                if let Err(e) = change.apply(inner.limiter.as_mut(), &off) {
+                    tracing::warn!(error = %e, "could not lift a limit");
+                    inner.repair.push((change, row.app.clone()));
+                }
             }
         }
         drop(inner);
@@ -182,16 +209,16 @@ impl Limits {
             let mut schedules = lock(&self.schedules);
             schedules.behind = true;
             schedules.retry_at = None;
-            all = false;
         }
-        Ok(all)
+        Ok(())
     }
 
-    /// Note the networks joined now, and switch to the profile of one that was
-    /// not joined before. Staying on a network, or dropping off it for a
-    /// moment, changes nothing, so what the user changes there is kept.
+    /// Note the networks joined now, and switch to the profile of one that has
+    /// just been joined. Dropping off a network for a moment, sleeping or
+    /// restarting on it changes nothing, so what the user changes there is
+    /// kept.
     pub fn follow_network(&self, joined: &[Network]) {
-        *lock(&self.network) = joined.first().cloned();
+        self.note_networks(joined);
         if joined.is_empty() {
             return;
         }
@@ -201,36 +228,69 @@ impl Limits {
         let Ok((profiles, used)) = read else {
             return;
         };
-        let on = |id: &str| joined.iter().any(|(joined, _)| joined == id);
+        let (first, arrived, left) = {
+            let mut watch = lock(&self.network);
+            let first = watch.seen.is_none();
+            let seen = watch.seen.get_or_insert_with(HashMap::new);
+            let arrived: Vec<&Network> = joined
+                .iter()
+                .filter(|(id, _)| !seen.contains_key(id))
+                .collect();
+            let mut left = Vec::new();
+            seen.retain(|id, missing| {
+                *missing += 1;
+                let kept = *missing < GONE_AFTER || joined.iter().any(|(on, _)| on == id);
+                if !kept {
+                    left.push(id.clone());
+                }
+                kept
+            });
+            seen.extend(joined.iter().map(|(id, _)| (id.clone(), 0)));
+            (first, arrived, left)
+        };
         let bound = |id: &str| {
             profiles
                 .iter()
                 .find(|p| p.network.as_ref().is_some_and(|(n, _)| n == id))
         };
-        if used
-            .as_deref()
-            .is_some_and(|id| on(id) && bound(id).is_some())
+        let used = used.as_deref();
+        // Restarted where the last switch was made.
+        if first && used.is_some_and(|u| joined.iter().any(|(id, _)| id == u) && bound(u).is_some())
         {
             return;
         }
-        let next = joined.iter().find_map(|(id, _)| Some((id, bound(id)?)));
+        let left_used = used.is_some_and(|u| left.iter().any(|id| id == u));
+        let next = arrived
+            .iter()
+            .find_map(|(id, _)| Some((id, bound(id)?)))
+            .or_else(|| {
+                // The one in use is gone, and another is still here.
+                left_used
+                    .then(|| joined.iter().find_map(|(id, _)| Some((id, bound(id)?))))
+                    .flatten()
+            });
         let now_used = match next {
             Some((id, profile)) => match self.switch_to(profile) {
-                Ok(_) => Some(id.as_str()),
+                Ok(()) => Some(id.as_str()),
                 Err(e) => {
                     tracing::warn!(error = e, "could not switch to a network's profile");
+                    // Too many limits will not fix itself. Anything else may.
+                    if e != TOO_MANY {
+                        if let Some(seen) = lock(&self.network).seen.as_mut() {
+                            seen.remove(id);
+                        }
+                    }
                     return;
                 }
             },
-            None => None,
+            None if left_used => None,
+            None => return,
         };
-        if now_used != used.as_deref() {
-            if let Err(e) = self
-                .history
-                .with_store(|s| s.set_profile_network_used(now_used))
-            {
-                tracing::warn!(error = %e, "could not note the network");
-            }
+        if let Err(e) = self
+            .history
+            .with_store(|s| s.set_profile_network_used(now_used))
+        {
+            tracing::warn!(error = %e, "could not note the network");
         }
     }
 
@@ -246,7 +306,7 @@ impl Limits {
                 name: p.name,
             })
             .collect();
-        let network = lock(&self.network).clone().map(|(_, name)| name);
+        let network = lock(&self.network).current.clone().map(|(_, name)| name);
         (profiles, network)
     }
 }
@@ -325,9 +385,17 @@ mod tests {
         assert_eq!(limits.profile("Later").unwrap().rules, []);
     }
 
+    /// Read the same networks until the ones missing count as left.
+    fn stay(limits: &Limits, networks: &[Network]) {
+        for _ in 0..GONE_AFTER {
+            limits.follow_network(networks);
+        }
+    }
+
     #[test]
     fn a_network_switches_once_when_it_is_joined() {
         let (limits, fake) = setup();
+        let (phone, home, vpn) = (net("phone"), net("home"), net("vpn"));
         limits.set_blocked(&id(A), true).unwrap();
         limits.save_profile("Phone").unwrap();
         limits.set_blocked(&id(A), false).unwrap();
@@ -335,24 +403,46 @@ mod tests {
             limits.bind_profile("Phone", true),
             Err(NO_NETWORK.to_owned())
         );
-        limits.follow_network(&[net("phone")]);
+        limits.follow_network(std::slice::from_ref(&phone));
         limits.bind_profile("Phone", true).unwrap();
-        limits.follow_network(&[net("phone")]);
+        stay(&limits, std::slice::from_ref(&phone));
         assert!(!blocked(&fake, A), "binding changes nothing by itself");
 
-        limits.follow_network(&[net("home")]);
-        limits.follow_network(&[net("phone")]);
+        stay(&limits, std::slice::from_ref(&home));
+        limits.follow_network(std::slice::from_ref(&phone));
         assert!(blocked(&fake, A));
-        // Unblocked by hand, it stays so through a drop.
+        // Unblocked by hand, it stays so through a drop, with or without
+        // another network up.
         limits.set_blocked(&id(A), false).unwrap();
         limits.follow_network(&[]);
-        limits.follow_network(&[net("phone")]);
+        limits.follow_network(&[phone.clone(), vpn.clone()]);
+        limits.follow_network(std::slice::from_ref(&vpn));
+        limits.follow_network(&[phone.clone(), vpn.clone()]);
         assert!(!blocked(&fake, A));
 
         limits.bind_profile("Phone", false).unwrap();
-        limits.follow_network(&[net("home")]);
-        limits.follow_network(&[net("phone")]);
+        stay(&limits, std::slice::from_ref(&home));
+        limits.follow_network(std::slice::from_ref(&phone));
         assert!(!blocked(&fake, A));
+    }
+
+    #[test]
+    fn going_back_within_a_minute_ends_on_the_right_profile() {
+        let (limits, fake) = setup();
+        let (phone, home) = (net("phone"), net("home"));
+        limits.save_profile("Home").unwrap();
+        limits.set_blocked(&id(A), true).unwrap();
+        limits.save_profile("Phone").unwrap();
+        limits.follow_network(std::slice::from_ref(&home));
+        limits.bind_profile("Home", true).unwrap();
+        limits.follow_network(std::slice::from_ref(&phone));
+        limits.bind_profile("Phone", true).unwrap();
+
+        stay(&limits, std::slice::from_ref(&home));
+        limits.follow_network(std::slice::from_ref(&phone));
+        limits.follow_network(std::slice::from_ref(&home));
+        stay(&limits, std::slice::from_ref(&home));
+        assert!(!blocked(&fake, A), "home's limits");
     }
 
     #[test]
