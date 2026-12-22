@@ -198,7 +198,8 @@ export default function Traffic(props: Props) {
       apps: () => appsCsv(reply),
       hosts: () => hostsCsv(reply),
       types: () => kindsCsv(reply),
-      all: () => viewJson(reply, { bucket: graph()?.bucket ?? traffic().bucket(), buckets: graph()?.buckets ?? reply.buckets }),
+      // The reply's own buckets, so that one file agrees with itself.
+      all: () => viewJson(reply, filter()),
     }[what]();
     try {
       const where = await saveExport(exportName(what, sel() !== null ? "selection" : range(), new Date()), text, props.inTauri);

@@ -240,11 +240,20 @@ test("a fine bucket still filling is not stretched over its whole length", () =>
   assert.equal(replySeries({ buckets: [{ start: 100, up: 0, down: 600 }] }, 60, 101).down[0], (600 * 8) / 10);
 });
 
-test("the whole view goes out as JSON", () => {
-  const reply = { apps: [], hosts: [], kinds: [{ kind: "DNS", up: 1, down: 2 }], scopes: {} as never };
-  const out = JSON.parse(viewJson(reply, { bucket: 60, buckets: [{ start: 1, up: 3, down: 4 }] }));
-  assert.equal(out.bucket_secs, 60);
-  assert.deepEqual(out.buckets, [{ start: 1, up: 3, down: 4 }]);
+test("the whole view goes out as JSON, saying what was asked", () => {
+  const reply = {
+    bucket_secs: 60,
+    buckets: [{ start: 1, up: 3, down: 4 }],
+    apps: [],
+    hosts: [],
+    kinds: [{ kind: "DNS", up: 1, down: 2 }],
+    scopes: {} as never,
+  };
+  const filter = { apps: ["a"], hosts: [], kinds: [], scope: null };
+  const out = JSON.parse(viewJson(reply, filter));
+  assert.deepEqual([out.start, out.end, out.bucket_secs], [1, 61, 60]);
+  assert.deepEqual(out.filter, filter);
+  assert.deepEqual(out.buckets, reply.buckets);
   assert.equal(out.types[0].kind, "DNS");
   assert.equal(exportName("all", "7d", new Date(2026, 0, 2)), "sluice-all-7d-2026-01-02.json");
 });

@@ -206,13 +206,18 @@ export function kindsCsv(reply: Pick<TrafficReply, "kinds">): string {
   return ["traffic_type,down_bytes,up_bytes", ...rows].join("\r\n") + "\r\n";
 }
 
-/** Everything the view shows, with times in unix seconds and sizes in bytes. */
-export function viewJson(
-  reply: Pick<TrafficReply, "apps" | "hosts" | "kinds" | "scopes">,
-  usage: { bucket: number; buckets: HistoryBucket[] },
-): string {
-  const { apps, hosts, kinds, scopes } = reply;
-  return `${JSON.stringify({ bucket_secs: usage.bucket, buckets: usage.buckets, apps, hosts, types: kinds, scopes }, null, 2)}\n`;
+/**
+ * Everything the view's reply holds, with times in unix seconds and sizes in
+ * bytes. `filter` says what was picked: the list of one kind ignores its own
+ * pick, as on screen.
+ */
+export function viewJson(reply: TrafficReply, filter: TrafficFilter): string {
+  const { bucket_secs, buckets, apps, hosts, kinds, scopes } = reply;
+  // The window the buckets cover.
+  const start = buckets[0]?.start ?? null;
+  const end = buckets.length > 0 ? buckets[buckets.length - 1].start + bucket_secs : null;
+  const out = { start, end, filter, bucket_secs, buckets, apps, hosts, types: kinds, scopes };
+  return `${JSON.stringify(out, null, 2)}\n`;
 }
 
 export type ExportKind = "usage" | "apps" | "hosts" | "types" | "all";

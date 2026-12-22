@@ -2,11 +2,13 @@
 
 use std::process::ExitCode;
 
+use std::io::{self, Write};
+
 use clap::ValueEnum;
-use sluice_ipc::{client, HistoryQuery, TrafficFilter, TrafficQuery};
+use sluice_ipc::{client, HistoryBucket, TrafficFilter, TrafficQuery};
 use time::{OffsetDateTime, Time, UtcOffset};
 
-use crate::top::format_bytes;
+use crate::top::{format_bytes, printable};
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 86_400;
@@ -26,12 +28,14 @@ pub enum Range {
 }
 
 impl Range {
-    /// How far back it reaches and the length of one row of `--by time`.
+    /// How far back it reaches and the bucket asked for, the same window as
+    /// the app's range of that name.
     fn spans(self) -> (i64, i64) {
         match self {
             Range::Hour => (HOUR, 60),
             Range::Day => (DAY, HOUR),
-            Range::Week => (7 * DAY, DAY),
+            // Seven times 24 hours, not seven calendar days.
+            Range::Week => (7 * DAY, HOUR / 2),
             Range::Month => (30 * DAY, DAY),
             Range::Year => (365 * DAY, DAY),
         }
@@ -71,15 +75,16 @@ fn window(range: Range, now: OffsetDateTime) -> (i64, i64, i64) {
 /// One row: the labels, then bytes down and up.
 type Row = (Vec<String>, i64, i64);
 
-/// `value` as one CSV field. One that starts like a spreadsheet formula gets a
-/// leading apostrophe, as in the app's export.
+/// `value` as one CSV field, without control characters. One that starts like
+/// a spreadsheet formula gets a leading apostrophe, as in the app's export.
 fn csv_field(value: &str) -> String {
-    let safe = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+    let value = printable(value);
+    let safe = if value.starts_with(['=', '+', '-', '@']) {
         format!("'{value}")
     } else {
-        value.to_owned()
+        value
     };
-    if safe.contains([',', '"', '\r', '\n']) {
+    if safe.contains([',', '"']) {
         format!("\"{}\"", safe.replace('"', "\"\""))
     } else {
         safe
@@ -95,14 +100,12 @@ fn csv(headings: &[&str], rows: &[Row]) -> String {
     out
 }
 
-/// A table of the first label of each row, which names it.
-fn table(heading: &str, rows: &[Row]) -> String {
+/// A table of one label of each row, the one at `named`.
+fn table(heading: &str, named: usize, rows: &[Row]) -> String {
     let bytes = |n: i64| format_bytes(u64::try_from(n).unwrap_or(0));
     // Names come from programs and DNS: no control characters on a terminal.
     let name = |labels: &[String]| -> String {
-        labels.first().map_or_else(String::new, |l| {
-            l.chars().filter(|c| !c.is_control()).collect()
-        })
+        labels.get(named).map_or_else(String::new, |l| printable(l))
     };
     let width = rows
         .iter()
@@ -142,85 +145,120 @@ fn when(unix: i64, bucket: i64, offset: UtcOffset) -> String {
     }
 }
 
-pub async fn run(range: Range, by: By, output: Output) -> anyhow::Result<ExitCode> {
-    let offset = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
-    let (start, end, bucket_secs) = window(range, OffsetDateTime::now_utc().to_offset(offset));
-    let utc_offset_secs = i64::from(offset.whole_seconds());
+/// Buckets added up into local days, for `--by time` on a range of days. The
+/// first day of a week is a part of one.
+fn by_day(buckets: &[HistoryBucket], offset: impl Fn(i64) -> UtcOffset) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    for b in buckets {
+        let day = when(b.start, DAY, offset(b.start));
+        match rows.last_mut() {
+            Some((labels, down, up)) if labels[0] == day => {
+                *down += b.down;
+                *up += b.up;
+            }
+            _ => rows.push((vec![day], b.down, b.up)),
+        }
+    }
+    rows
+}
 
-    let (headings, rows, json): (&[&str], Vec<Row>, String) = match by {
-        By::Apps | By::Time => {
-            let reply = client::query_history(&HistoryQuery {
-                start,
-                end,
-                bucket_secs,
-                utc_offset_secs,
-                app: None,
-            })
-            .await?;
-            if by == By::Apps {
-                let rows = reply
-                    .apps
-                    .iter()
-                    .map(|a| (vec![a.name.clone(), a.app.clone()], a.down, a.up))
-                    .collect();
-                (&["name", "app"], rows, serde_json::to_string(&reply.apps)?)
+/// Write `text` out. A reader that went away, as `head` does, is not an error.
+fn emit(text: &str) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        other => other,
+    }
+}
+
+pub async fn run(range: Range, by: By, output: Output) -> anyhow::Result<ExitCode> {
+    let offset = UtcOffset::current_local_offset().unwrap_or_else(|e| {
+        eprintln!("sluice: warning: {e}. Times and days are in UTC.");
+        UtcOffset::UTC
+    });
+    let (start, end, bucket_secs) = window(range, OffsetDateTime::now_utc().to_offset(offset));
+    // The same request as the Traffic screen, so the figures match it and
+    // include the minute still being counted.
+    let reply = client::query_traffic(&TrafficQuery {
+        start,
+        end,
+        bucket_secs,
+        utc_offset_secs: i64::from(offset.whole_seconds()),
+        filter: TrafficFilter::default(),
+    })
+    .await?;
+    // Each hour gets the offset it had: a clock change can fall in the range.
+    let offset_at = |unix: i64| {
+        OffsetDateTime::from_unix_timestamp(unix)
+            .ok()
+            .and_then(|at| UtcOffset::local_offset_at(at).ok())
+            .unwrap_or(offset)
+    };
+
+    let (heading, headings, rows, json): (&str, &[&str], Vec<Row>, String) = match by {
+        By::Apps => {
+            let rows = reply
+                .apps
+                .iter()
+                .map(|a| (vec![a.app.clone(), a.name.clone()], a.down, a.up))
+                .collect();
+            let json = serde_json::to_string(&reply.apps)?;
+            ("APP", &["app", "name"], rows, json)
+        }
+        By::Hosts => {
+            let rows = reply
+                .hosts
+                .iter()
+                .map(|h| (vec![h.host.clone(), h.top_app_name.clone()], h.down, h.up))
+                .collect();
+            let json = serde_json::to_string(&reply.hosts)?;
+            ("HOST", &["host", "top_app"], rows, json)
+        }
+        By::Types => {
+            let rows = reply
+                .kinds
+                .iter()
+                .map(|k| (vec![k.kind.clone()], k.down, k.up))
+                .collect();
+            let json = serde_json::to_string(&reply.kinds)?;
+            ("TYPE", &["traffic_type"], rows, json)
+        }
+        By::Time => {
+            let day_rows = matches!(range, Range::Week | Range::Month | Range::Year);
+            let rows: Vec<Row> = if day_rows && reply.bucket_secs < DAY {
+                by_day(&reply.buckets, offset_at)
             } else {
-                let rows = reply
+                reply
                     .buckets
                     .iter()
-                    .map(|b| (vec![when(b.start, bucket_secs, offset)], b.down, b.up))
-                    .collect();
-                (&["start"], rows, serde_json::to_string(&reply.buckets)?)
-            }
-        }
-        By::Hosts | By::Types => {
-            let reply = client::query_traffic(&TrafficQuery {
-                start,
-                end,
-                bucket_secs,
-                utc_offset_secs,
-                filter: TrafficFilter::default(),
-            })
-            .await?;
-            if by == By::Hosts {
-                let rows = reply
-                    .hosts
-                    .iter()
-                    .map(|h| (vec![h.host.clone(), h.top_app_name.clone()], h.down, h.up))
-                    .collect();
-                (
-                    &["host", "top_app"],
-                    rows,
-                    serde_json::to_string(&reply.hosts)?,
-                )
-            } else {
-                let rows = reply
-                    .kinds
-                    .iter()
-                    .map(|k| (vec![k.kind.clone()], k.down, k.up))
-                    .collect();
-                (
-                    &["traffic_type"],
-                    rows,
-                    serde_json::to_string(&reply.kinds)?,
-                )
-            }
+                    .map(|b| {
+                        let at = if reply.bucket_secs < DAY {
+                            offset_at(b.start)
+                        } else {
+                            // Day buckets start as the query's offset has it.
+                            offset
+                        };
+                        (vec![when(b.start, reply.bucket_secs, at)], b.down, b.up)
+                    })
+                    .collect()
+            };
+            let buckets: Vec<_> = rows
+                .iter()
+                .map(|(labels, down, up)| {
+                    serde_json::json!({ "start": labels[0], "down": down, "up": up })
+                })
+                .collect();
+            ("FROM", &["start"], rows, serde_json::to_string(&buckets)?)
         }
     };
 
-    match output {
-        Output::Json => println!("{json}"),
-        Output::Csv => print!("{}", csv(headings, &rows)),
-        Output::Table => {
-            let heading = match by {
-                By::Apps => "APP",
-                By::Hosts => "HOST",
-                By::Types => "TYPE",
-                By::Time => "FROM",
-            };
-            print!("{}", table(heading, &rows));
-        }
-    }
+    let text = match output {
+        Output::Json => format!("{json}\n"),
+        Output::Csv => csv(headings, &rows),
+        // An app is named by its name, not its path.
+        Output::Table => table(heading, usize::from(by == By::Apps), &rows),
+    };
+    emit(&text)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -245,29 +283,53 @@ mod tests {
 
     #[test]
     fn whole_days_start_at_the_noon_of_the_first() {
-        let (start, _, _) = window(Range::Week, noon());
+        let (start, _, _) = window(Range::Month, noon());
         assert_eq!(
             when(start, HOUR, noon().offset()),
-            "2023-11-09 12:00",
-            "today and the six days before it"
+            "2023-10-17 12:00",
+            "today and the 29 days before it"
         );
-        assert_eq!(when(start, DAY, noon().offset()), "2023-11-09");
+        // A week is seven times 24 hours back, as in the app.
+        let (start, end, bucket) = window(Range::Week, noon());
+        assert_eq!((end - start, bucket), (7 * DAY, HOUR / 2));
+    }
+
+    #[test]
+    fn buckets_of_one_local_day_are_added_up() {
+        let at = |start| HistoryBucket {
+            start,
+            down: 2,
+            up: 1,
+        };
+        // 23:00 and 00:00 local, then 01:00.
+        let midnight = 1_700_073_000;
+        let rows = by_day(
+            &[at(midnight - HOUR), at(midnight), at(midnight + HOUR)],
+            |_| noon().offset(),
+        );
+        assert_eq!(
+            rows,
+            vec![
+                (vec!["2023-11-15".to_owned()], 2, 1),
+                (vec!["2023-11-16".to_owned()], 4, 2),
+            ]
+        );
     }
 
     #[test]
     fn a_name_cannot_become_a_formula_or_break_a_row() {
-        let rows = vec![(vec!["=cmd".to_owned(), "a,\"b\"".to_owned()], 2, 1)];
+        let rows = vec![(vec!["=cmd\x1b\n".to_owned(), "a,\"b\"".to_owned()], 2, 1)];
         assert_eq!(
-            csv(&["name", "app"], &rows),
-            "name,app,down_bytes,up_bytes\r\n'=cmd,\"a,\"\"b\"\"\",2,1\r\n"
+            csv(&["app", "name"], &rows),
+            "app,name,down_bytes,up_bytes\r\n'=cmd??,\"a,\"\"b\"\"\",2,1\r\n"
         );
     }
 
     #[test]
     fn the_table_names_each_row_without_control_characters() {
         let rows = vec![(vec!["a\x1b[2J".to_owned()], 1_500_000, 0)];
-        let text = table("APP", &rows);
+        let text = table("APP", 0, &rows);
         assert!(text.starts_with("APP "));
-        assert!(text.contains("a[2J") && text.contains("1.5 MB") && !text.contains('\x1b'));
+        assert!(text.contains("a?[2J") && text.contains("1.5 MB") && !text.contains('\x1b'));
     }
 }
