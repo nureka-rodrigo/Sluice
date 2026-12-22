@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.11.0...v0.12.0) (2026-12-22)
+
+
+### Features
+
+* alert when DNS, proxy or hosts settings gain something new ([#69](https://github.com/nureka-rodrigo/Sluice/issues/69)) ([1c8091c](https://github.com/nureka-rodrigo/Sluice/commit/1c8091c8dcf51c93f5fd3bd7c8aa19d53acbcae9))
+* mark new programs that are unsigned or changed since signing ([#70](https://github.com/nureka-rodrigo/Sluice/issues/70)) ([5dd1937](https://github.com/nureka-rodrigo/Sluice/commit/5dd19375ee6913c53f2f6477020823a56f12054b))
+
 ## [0.11.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.10.0...v0.11.0) (2026-12-22)
 
 
