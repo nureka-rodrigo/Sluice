@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.2.0...v0.3.0) (2026-12-22)
+
+
+### Features
+
+* block apps from the network ([#45](https://github.com/nureka-rodrigo/Sluice/issues/45)) ([069fd75](https://github.com/nureka-rodrigo/Sluice/commit/069fd7574f1927e2c633ff1372f43fc5e809d8d3))
+
+
+### Bug Fixes
+
+* make every Settings card full width ([#46](https://github.com/nureka-rodrigo/Sluice/issues/46)) ([1dc4394](https://github.com/nureka-rodrigo/Sluice/commit/1dc439479a27f5a3c937e15d889dec089a3481a2))
+
+
+### Documentation
+
+* roadmap advanced features, awareness design and tray plan ([#44](https://github.com/nureka-rodrigo/Sluice/issues/44)) ([ea523ea](https://github.com/nureka-rodrigo/Sluice/commit/ea523ea31d6f817913853db3c8324ad51b74b042))
+
 ## [0.2.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.1.2...v0.2.0) (2026-12-22)
 
 
