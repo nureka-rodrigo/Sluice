@@ -111,6 +111,12 @@ export const BlockIcon = icon(() => (
     <path d="M6.4 6.4l11.2 11.2" />
   </>
 ));
+export const GlobeIcon = icon(() => (
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+  </>
+));
 export const PulseIcon = icon(() => <path d="M3 12h4l2-6 4 12 2-6h6" />);
 export const ProfileIcon = icon(() => (
   <>

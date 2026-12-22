@@ -8,6 +8,7 @@ mod elevate;
 mod export;
 mod icons;
 mod limits;
+mod lists;
 mod notify;
 mod ping;
 mod plan;
@@ -83,6 +84,7 @@ fn main() {
             ping::ping_set,
             ping::ping_host,
             services::service_names,
+            lists::list_fetch,
             alerts::program_keys,
             prefs::prefs_set_notify,
             plan::plan_status,

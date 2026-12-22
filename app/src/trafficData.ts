@@ -9,6 +9,8 @@ export interface UsageItem {
   name: string;
   /** A second line: the app behind a host. Empty when there is none. */
   sub: string;
+  /** The second line is a warning. */
+  warn?: boolean;
   /** The app whose icon to show, or null for none. */
   iconApp: string | null;
   up: number;
@@ -142,4 +144,11 @@ export function selectedKeys(chips: Chip[], dim: ChipDim): Set<string> {
 export function chipText(chip: Chip): string {
   const what = { app: "App", host: "Host", kind: "Type", scope: "Network" }[chip.dim];
   return `${what}: ${chip.label}`;
+}
+
+/** `items`, with those `listed` names saying so on their second line. */
+export function markListed(items: UsageItem[], listed: (key: string) => boolean): UsageItem[] {
+  return items.map((i) =>
+    listed(i.key) ? { ...i, sub: i.sub ? `On your list · ${i.sub}` : "On your list", warn: true } : i,
+  );
 }

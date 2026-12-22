@@ -24,6 +24,7 @@ import {
 } from "../settings";
 import type { RateUnit } from "../format";
 import { blockNewHelper, promptHelper, STOPPED_NOTE } from "../limits";
+import ListsCard from "./ListsCard";
 import ProfilesCard from "./ProfilesCard";
 import { changeLimit, hasRules, limits, pending } from "../limitsStore";
 import { chooseRateUnit, rateUnit } from "../rateUnitStore";
@@ -391,6 +392,7 @@ export default function Settings(props: Props) {
       <DataPlanCard inTauri={props.inTauri} />
 
       <AlertsCard inTauri={props.inTauri} />
+      <ListsCard inTauri={props.inTauri} />
 
       <SettingsCard
         id="settings-data"

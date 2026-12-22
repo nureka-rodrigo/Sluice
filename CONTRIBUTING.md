@@ -4,7 +4,7 @@ Thanks for helping. Sluice is licensed under GPL-3.0; by contributing you agree 
 
 ## Ground rules
 
-- **No telemetry, no network calls home.** Sluice is local-only. It goes online only when the user asks: for an update check, for the connection watch's pings, or for the pings of one address.
+- **No telemetry, no network calls home.** Sluice is local-only. It goes online only when the user asks: for an update check, for the connection watch's pings, for the pings of one address, or to download a list.
 - **The daemon is privileged.** Validate every IPC message, never trust a client, keep least privilege.
 - **Never add latency to uncapped traffic.** Uncapped apps, games and calls included, must not pass through Sluice.
 - **Stay light.** The daemon budget is under 30 MB RAM and under 1% CPU when idle.
