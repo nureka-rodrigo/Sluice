@@ -206,10 +206,19 @@ export function kindsCsv(reply: Pick<TrafficReply, "kinds">): string {
   return ["traffic_type,down_bytes,up_bytes", ...rows].join("\r\n") + "\r\n";
 }
 
-export type ExportKind = "usage" | "apps" | "hosts" | "types";
+/** Everything the view shows, with times in unix seconds and sizes in bytes. */
+export function viewJson(
+  reply: Pick<TrafficReply, "apps" | "hosts" | "kinds" | "scopes">,
+  usage: { bucket: number; buckets: HistoryBucket[] },
+): string {
+  const { apps, hosts, kinds, scopes } = reply;
+  return `${JSON.stringify({ bucket_secs: usage.bucket, buckets: usage.buckets, apps, hosts, types: kinds, scopes }, null, 2)}\n`;
+}
 
-/** A file name for an export: `sluice-<what>-<range>-<date>.csv`, with `selection` for a window picked on the scrubber. */
+export type ExportKind = "usage" | "apps" | "hosts" | "types" | "all";
+
+/** A file name for an export: `sluice-<what>-<range>-<date>.csv` (`.json` for all), with `selection` for a window picked on the scrubber. */
 export function exportName(what: ExportKind, range: RangeId | "selection", now: Date): string {
   const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  return `sluice-${what}-${range}-${date}.csv`;
+  return `sluice-${what}-${range}-${date}.${what === "all" ? "json" : "csv"}`;
 }

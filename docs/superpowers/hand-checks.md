@@ -76,3 +76,8 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] Saving times asks for admin approval once, and a decline changes nothing.
 - [ ] A change of the PC's time zone or clock is followed.
 
+## Export and command line history
+
+- [ ] `sluice history` shows figures that match the Traffic screen for the same range, by app, host, type and time, and `--csv` and `--json` open cleanly.
+- [ ] All as JSON saves a `.json` file to Downloads.
+

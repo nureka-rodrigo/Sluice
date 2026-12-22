@@ -7,6 +7,7 @@ import {
   exportName,
   hostsCsv,
   kindsCsv,
+  viewJson,
   rangeLabel,
   rangeSecs,
   recentWindow,
@@ -197,6 +198,7 @@ export default function Traffic(props: Props) {
       apps: () => appsCsv(reply),
       hosts: () => hostsCsv(reply),
       types: () => kindsCsv(reply),
+      all: () => viewJson(reply, { bucket: graph()?.bucket ?? traffic().bucket(), buckets: graph()?.buckets ?? reply.buckets }),
     }[what]();
     try {
       const where = await saveExport(exportName(what, sel() !== null ? "selection" : range(), new Date()), text, props.inTauri);
@@ -237,6 +239,9 @@ export default function Traffic(props: Props) {
                 {e.label}
               </button>
             ))}
+            <button type="button" class="text-btn" disabled={!fresh()} onClick={() => save("all")}>
+              All as JSON
+            </button>
           </span>
         </div>
         <Show
