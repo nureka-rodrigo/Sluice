@@ -254,7 +254,7 @@ export default function Settings(props: Props) {
         id="settings-limits"
         title="Limits"
         icon={<BlockIcon size={24} />}
-        description="Who may block an app or lift a block."
+        description="Who may block or cap an app, or lift a limit."
       >
         <SettingRow
           label="Ask for admin approval to change limits"

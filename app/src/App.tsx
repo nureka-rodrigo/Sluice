@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { demoSnapshot } from "./demo";
+import CapDialog from "./CapDialog";
 import { filterApps } from "./filter";
 import { withLimited } from "./limits";
 import { limits, refreshLimits, setLimits } from "./limitsStore";
@@ -258,6 +259,7 @@ export default function App() {
           />
         </Match>
       </Switch>
+      <CapDialog />
     </Shell>
   );
 }

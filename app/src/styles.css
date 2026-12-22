@@ -555,7 +555,108 @@ col.col-num {
 
 .apps col.col-spark-width { width: 112px; }
 .apps col.col-block { width: 112px; }
+.apps col.col-cap { width: 128px; }
+.top-apps col.col-cap { width: 100px; }
 .top-apps col.col-switch { width: 64px; }
+/* The upload cap chip: an assist chip that is a button. Filled when a cap is
+   in effect, in the error colour when a stored one is not. */
+.cap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  white-space: normal;
+}
+.top-apps .cap { align-items: flex-end; }
+.cap__chip {
+  padding: 0 8px;
+  background: transparent;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cap__chip--on,
+.cap__chip[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.cap__chip--off {
+  border-color: var(--md-sys-color-error);
+  color: var(--md-sys-color-error);
+}
+.cap__chip:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.cap__chip:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.cap-dialog {
+  width: min(440px, 92vw);
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-extra-large);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+}
+.cap-dialog::backdrop {
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
+}
+.cap-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+.cap-dialog__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--md-sys-typescale-title-large-font);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.cap-dialog__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cap-dialog__slider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--md-sys-color-primary);
+}
+.cap-dialog__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cap-dialog__field input {
+  width: 8em;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.cap-dialog__field input[aria-invalid="true"] { border-color: var(--md-sys-color-error); }
+.cap-dialog__hint {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+}
+.cap-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cap-dialog__remove { margin-right: auto; }
 .block {
   display: flex;
   flex-direction: column;
@@ -579,6 +680,19 @@ col.col-num {
   margin: 0;
   padding: 12px 16px;
   color: var(--md-sys-color-error);
+}
+/* Two columns of controls: cells get tighter before the app names run out of
+   room, at the default window size too. */
+@container (max-width: 959px) {
+  .apps th,
+  .apps td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .apps col.col-num { width: calc(9ch + 4px + 16px); }
+  .apps col.col-spark-width { width: 96px; }
+  .apps col.col-cap { width: 108px; }
+  .apps col.col-block { width: 76px; }
 }
 /* No room for the graph beside the switches. Its column shrinks to nothing
    but stays, so the columns after it keep their widths. */
@@ -843,7 +957,7 @@ col.col-num {
 
 .live-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(512px, 100%), 1fr));
   gap: 16px;
 }
 
