@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.9.0...v0.10.0) (2026-12-22)
+
+
+### Features
+
+* add a lockdown button that cuts off the network ([#65](https://github.com/nureka-rodrigo/Sluice/issues/65)) ([21ed370](https://github.com/nureka-rodrigo/Sluice/commit/21ed37059e670c94b00efd6e5c4438b6779f9ceb))
+* export as JSON and read history from the command line ([#62](https://github.com/nureka-rodrigo/Sluice/issues/62)) ([8832edf](https://github.com/nureka-rodrigo/Sluice/commit/8832edff91eee866788d19b8b758d9e76a52ec98))
+
 ## [0.9.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.8.0...v0.9.0) (2026-12-22)
 
 
