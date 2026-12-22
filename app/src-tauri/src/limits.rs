@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sluice_core::{limitable, AppId, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
+use sluice_core::{limitable, AppId, Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
 use sluice_ipc::{client, LimitsReply, Request};
 
 use crate::elevate::{self, Elevated};
@@ -32,6 +32,11 @@ pub enum Change {
     Schedule {
         app: String,
         schedule: Option<Schedule>,
+    },
+    /// `None` applies the limit from the start.
+    Quota {
+        app: String,
+        quota: Option<Quota>,
     },
     Prompt {
         on: bool,
@@ -67,6 +72,23 @@ fn arguments(change: &Change) -> Option<String> {
             .then(|| path("schedule", app))
             .flatten()
             .map(|command| format!("{command} {} {} {}", s.from, s.to, s.days)),
+        Change::Quota { app, quota: None } => {
+            path("quota", app).map(|command| format!("{command} off"))
+        }
+        Change::Quota {
+            app,
+            quota: Some(q),
+        } => q
+            .valid()
+            .then(|| path("quota", app))
+            .flatten()
+            .map(|command| {
+                let period = match q.period {
+                    Period::Day => "day",
+                    Period::Month => "month",
+                };
+                format!("{command} {} {period}", q.bytes)
+            }),
         Change::Prompt { on } => Some(format!("limit prompt {}", if *on { "on" } else { "off" })),
     }
 }
@@ -94,6 +116,10 @@ fn unelevated_request(change: &Change) -> Option<Request> {
         Change::Schedule { app, schedule } => Some(Request::SetSchedule {
             app: AppId(app.clone()),
             schedule: *schedule,
+        }),
+        Change::Quota { app, quota } => Some(Request::SetQuota {
+            app: AppId(app.clone()),
+            quota: *quota,
         }),
         Change::Prompt { .. } => None,
     }
@@ -245,6 +271,26 @@ mod tests {
         assert_eq!(of("c:\\a.exe\" prompt off \"", None), None);
         let never = Schedule { days: 0, ..night };
         assert_eq!(of(r"c:\a.exe", Some(never)), None);
+    }
+
+    #[test]
+    fn a_quota_reaches_the_command_line_only_when_valid() {
+        let of = |quota| {
+            arguments(&Change::Quota {
+                app: r"c:\a b.exe".into(),
+                quota,
+            })
+        };
+        let quota = Quota {
+            bytes: 5_000_000,
+            period: Period::Day,
+        };
+        assert_eq!(
+            of(Some(quota)).unwrap(),
+            r#"limit quota "c:\a b.exe" 5000000 day"#
+        );
+        assert_eq!(of(None).unwrap(), r#"limit quota "c:\a b.exe" off"#);
+        assert_eq!(of(Some(Quota { bytes: 1, ..quota })), None);
     }
 
     #[test]

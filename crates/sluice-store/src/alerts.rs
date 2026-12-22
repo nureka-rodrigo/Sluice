@@ -176,10 +176,8 @@ impl Store {
         Ok(())
     }
 
-    /// The average upload off the local network of `program` in an hour it did
-    /// so, over the days before `before_hour` (a unix hour). `None` with no
-    /// earlier history.
-    pub fn upload_per_active_hour(&self, program: &str, before_hour: i64) -> Result<Option<u64>> {
+    /// The ids of every version of `program` in the history.
+    fn ids_of(&self, program: &str) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare("SELECT id, path FROM apps")?;
         let ids = stmt
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
@@ -188,6 +186,31 @@ impl Store {
                 Err(e) => Some(Err(e)),
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(ids)
+    }
+
+    /// Internet traffic, up and down, of each path on the local days from
+    /// `from_day` to `to_day`, both included (day numbers as history keys
+    /// them). Bytes with no address count, as against a data plan.
+    pub fn used_on(&self, from_day: i64, to_day: i64) -> Result<Vec<(String, u64)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT a.path, SUM(t.up + t.down) FROM traffic_day t
+             JOIN apps a ON a.id = t.app_id
+             WHERE t.day BETWEEN ?1 AND ?2 AND t.scope != 1
+             GROUP BY t.app_id",
+        )?;
+        let rows = stmt.query_map(params![from_day, to_day], |r| {
+            let used: i64 = r.get(1)?;
+            Ok((r.get(0)?, u64::try_from(used).unwrap_or(0)))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The average upload off the local network of `program` in an hour it did
+    /// so, over the days before `before_hour` (a unix hour). `None` with no
+    /// earlier history.
+    pub fn upload_per_active_hour(&self, program: &str, before_hour: i64) -> Result<Option<u64>> {
+        let ids = self.ids_of(program)?;
         if ids.is_empty() {
             return Ok(None);
         }

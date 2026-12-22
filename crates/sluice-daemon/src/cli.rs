@@ -7,7 +7,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use sluice_core::{Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
+use sluice_core::{Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
 
 /// The command finished.
 pub const EXIT_OK: u8 = 0;
@@ -60,6 +60,8 @@ pub enum LimitCommand {
     Uncap(String),
     /// Set when the app's limit is in force, or `None` for always.
     Schedule(String, Option<Schedule>),
+    /// Set how much the app uses before its limit applies, or `None`.
+    Quota(String, Option<Quota>),
     /// Switch admin approval for limit changes on or off.
     Prompt(bool),
 }
@@ -78,7 +80,8 @@ const USAGE: &str = "usage: sluiced [install [--allow-any-path] | uninstall [--p
                      setup [--allow-any-path [--dir <path>]] | start | stop | status [--json] | \
                      limit block <path> | limit unblock <path> |\n\
                      limit cap <path> <bytes-per-second> | limit uncap <path> |\n\
-                     limit schedule <path> off|<from-minute> <to-minute> <days> |\n\
+                     limit schedule <path> off|<from-minute> <to-minute> <days>, |\n\
+                     limit quota <path> off|<bytes> day|month |\n\
                      limit prompt on|off]\n\
                      With no arguments, runs in this console until Ctrl+C.";
 
@@ -139,6 +142,19 @@ fn schedule(from: &str, to: &str, days: &str) -> Option<Schedule> {
     schedule.valid().then_some(schedule)
 }
 
+/// A quota from its two words, when the service would accept it.
+fn quota(bytes: &str, period: &str) -> Option<Quota> {
+    let quota = Quota {
+        bytes: bytes.parse().ok()?,
+        period: match period {
+            "day" => Period::Day,
+            "month" => Period::Month,
+            _ => return None,
+        },
+    };
+    quota.valid().then_some(quota)
+}
+
 /// `limit block|unblock|uncap <path>`, `limit cap <path> <bytes-per-second>`
 /// or `limit prompt on|off`.
 fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
@@ -154,6 +170,10 @@ fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
         ["schedule", path, from, to, days] if schedule(from, to, days).is_some() => {
             LimitCommand::Schedule((*path).to_owned(), schedule(from, to, days))
         }
+        ["quota", path, "off"] => LimitCommand::Quota((*path).to_owned(), None),
+        ["quota", path, bytes, period] if quota(bytes, period).is_some() => {
+            LimitCommand::Quota((*path).to_owned(), quota(bytes, period))
+        }
         ["prompt", "on"] => LimitCommand::Prompt(true),
         ["prompt", "off"] => LimitCommand::Prompt(false),
         _ => {
@@ -161,7 +181,7 @@ fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
                 "use limit block <path>, limit unblock <path>, \
                  limit cap <path> <bytes-per-second>, limit uncap <path>, \
                  limit schedule <path> off|<from-minute> <to-minute> <days> \
-                 or limit prompt on|off",
+                 limit quota <path> off|<bytes> day|month or limit prompt on|off",
             ))
         }
     };
@@ -349,6 +369,29 @@ mod tests {
             limit(&["limit", "prompt", "off"]),
             Ok(Command::Limit(LimitCommand::Prompt(false)))
         );
+    }
+
+    #[test]
+    fn a_quota_is_read_only_when_it_makes_sense() {
+        let path = r"c:\a.exe";
+        let of = |words: &[&str]| parse(words.iter().map(|w| (*w).to_owned()));
+        assert_eq!(
+            of(&["limit", "quota", path, "5000000000", "month"]),
+            Ok(Command::Limit(LimitCommand::Quota(
+                path.into(),
+                Some(Quota {
+                    bytes: 5_000_000_000,
+                    period: Period::Month
+                })
+            )))
+        );
+        assert_eq!(
+            of(&["limit", "quota", path, "off"]),
+            Ok(Command::Limit(LimitCommand::Quota(path.into(), None)))
+        );
+        for bad in [["1", "day"], ["5000000", "year"], ["x", "day"]] {
+            assert!(of(&["limit", "quota", path, bad[0], bad[1]]).is_err());
+        }
     }
 
     #[test]

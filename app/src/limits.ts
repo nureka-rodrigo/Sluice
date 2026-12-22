@@ -48,7 +48,7 @@ export function limitsNote(reply: LimitsReply | null): string | null {
     blocked ? `${blocked} blocked` : "",
     capped ? `${capped} capped` : "",
     off ? `${off} not in effect` : "",
-    waiting ? `${waiting} waiting for its time` : "",
+    waiting ? `${waiting} waiting` : "",
   ].filter(Boolean);
   return parts.join(" · ") || null;
 }
@@ -128,6 +128,7 @@ const FAILED_WORDS = {
   cap: { done: "Cap", undone: "cap" },
   uncap: { done: "Removing the cap", undone: "remove the cap on" },
   schedule: { done: "Changing the times", undone: "set the times for" },
+  quota: { done: "Changing the amount", undone: "set the amount for" },
 };
 
 /** What to say when a change to `name`'s limits did not happen. */

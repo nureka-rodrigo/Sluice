@@ -241,8 +241,12 @@ export interface LimitStatus {
   cap_active: boolean;
   /** When the limit is in force. None is always. */
   schedule?: Schedule | null;
-  /** The schedule says it is not in force now. */
+  /** Its schedule or its quota says it is not in force now. */
   waiting?: boolean;
+  /** How much the app uses before the limit applies. */
+  quota?: Quota | null;
+  /** What it has used of the quota's day or month, in bytes. */
+  used?: number;
 }
 
 export interface LimitsReply {
@@ -265,12 +269,19 @@ export interface Schedule {
   days: number;
 }
 
+/** `sluice_core::Quota`: a limit waits until its app has used this much. */
+export interface Quota {
+  bytes: number;
+  period: "day" | "month";
+}
+
 export type LimitChange =
   | { kind: "block"; app: string }
   | { kind: "unblock"; app: string }
   | { kind: "cap"; app: string; up_bps: number }
   | { kind: "uncap"; app: string }
   | { kind: "schedule"; app: string; schedule: Schedule | null }
+  | { kind: "quota"; app: string; quota: Quota | null }
   | { kind: "prompt"; on: boolean };
 
 /** What the Rust side keeps in `prefs.json`. */

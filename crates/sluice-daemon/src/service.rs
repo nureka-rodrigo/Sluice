@@ -562,6 +562,10 @@ fn limit_request(limit: LimitCommand) -> Request {
             app: AppId(normalise_path(&path)),
             schedule,
         },
+        LimitCommand::Quota(path, quota) => Request::SetQuota {
+            app: AppId(normalise_path(&path)),
+            quota,
+        },
         LimitCommand::Prompt(on) => Request::SetLimitPrompt { on },
     }
 }
