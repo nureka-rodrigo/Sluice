@@ -1,102 +1,103 @@
-// The downloaded lists: kept in the webview's own cache, read back when the
-// app starts, and gone online for only when the user asks.
+// The downloaded lists: kept in the webview's own cache, read back when a
+// screen needs them, and downloaded only when the user asks.
 import { createSignal } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import { parseCountries, parseHosts, type Countries } from "./lists";
 
 const CACHE = "sluice-lists";
-/** Addresses of the public-domain IPtoASN country ranges. */
-const BASE = "https://cdn.jsdelivr.net/npm/@ip-location-db/iptoasn-country/iptoasn-country";
-export const COUNTRY_URLS = [`${BASE}-ipv4-num.csv`, `${BASE}-ipv6-num.csv`];
-/** Steven Black's merged list of ad and malware hosts, MIT licensed. */
-export const BLOCKLIST_URLS = ["https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"];
-/** More than any of these files is, so that a wrong answer is not kept. */
-const MOST_BYTES = 40_000_000;
 const WHEN = "x-sluice-downloaded";
+/** Between the files of a list, which are kept as one entry. */
+const BREAK = "\n#--sluice--#\n";
 
 export interface ListState<T> {
   data: T | null;
-  /** When it was downloaded, unix milliseconds. */
+  /** When it was downloaded, unix milliseconds, or `null` when it is not there. */
   at: number | null;
   busy: boolean;
   error: string | null;
 }
 
-function list<T>(urls: string[], parse: (texts: string[]) => T, empty: (data: T) => boolean) {
+function list<T>(name: "countries" | "hosts", parse: (texts: string[]) => Promise<T | null>) {
   const [state, setState] = createSignal<ListState<T>>({ data: null, at: null, busy: false, error: null });
-  let loaded = false;
+  // Only a name for the cache to file it under, nothing is asked of it.
+  const key = `https://lists.sluice.invalid/${name}`;
+  let reading: Promise<void> | null = null;
 
-  const read = async (responses: Response[]): Promise<T> => {
-    const texts = await Promise.all(responses.map((r) => r.text()));
-    if (texts.some((t) => t.length > MOST_BYTES)) throw new Error("too large");
-    const data = parse(texts);
-    if (empty(data)) throw new Error("empty");
-    return data;
+  const entry = async () => (typeof caches === "undefined" ? undefined : (await caches.open(CACHE)).match(key));
+
+  /** Note whether it was downloaded, without reading it. */
+  const stamp = async () => {
+    try {
+      const found = await entry();
+      const at = Number(found?.headers.get(WHEN)) || null;
+      if (at !== null) setState((s) => ({ ...s, at }));
+    } catch {
+      // Then it shows as not downloaded.
+    }
   };
 
   /** Read what was downloaded before. */
-  const load = async () => {
-    if (loaded || typeof caches === "undefined") return;
-    loaded = true;
-    try {
-      const cache = await caches.open(CACHE);
-      const found = await Promise.all(urls.map((u) => cache.match(u)));
-      if (!found.every((r) => r !== undefined)) return;
-      const at = Number(found[0]!.headers.get(WHEN)) || null;
-      const data = await read(found as Response[]);
-      setState((s) => ({ ...s, data, at }));
-    } catch {
-      setState((s) => ({ ...s, error: "Could not read the downloaded list. Download it again." }));
-    }
-  };
+  const load = () =>
+    (reading ??= (async () => {
+      try {
+        const found = await entry();
+        if (!found) return;
+        const at = Number(found.headers.get(WHEN)) || null;
+        const data = await parse((await found.text()).split(BREAK));
+        if (data === null) throw new Error("unreadable");
+        // Unless a download or a removal came first.
+        setState((s) => (s.data === null && !s.busy ? { ...s, data, at } : s));
+      } catch {
+        setState((s) => ({ ...s, at: s.at ?? 0, error: "Could not read the downloaded list. Download it again." }));
+      }
+    })());
 
   const download = async () => {
     if (state().busy) return;
     setState((s) => ({ ...s, busy: true, error: null }));
+    let texts: string[];
+    let data: T | null;
     try {
-      const got = await Promise.all(
-        urls.map(async (u) => {
-          const r = await fetch(u, { cache: "no-store" });
-          if (!r.ok) throw new Error(`${r.status}`);
-          return r;
-        }),
-      );
-      const copies = got.map((r) => r.clone());
-      const data = await read(got);
-      const at = Date.now();
-      // Kept only once it has been read whole.
-      const cache = await caches.open(CACHE);
-      for (let i = 0; i < urls.length; i++) {
-        const body = await copies[i].blob();
-        await cache.put(urls[i], new Response(body, { headers: { [WHEN]: String(at) } }));
-      }
-      loaded = true;
-      setState({ data, at, busy: false, error: null });
+      texts = await invoke<string[]>("list_fetch", { name });
+      data = await parse(texts);
+      if (data === null) throw new Error("unreadable");
     } catch {
       setState((s) => ({ ...s, busy: false, error: "The download did not work. Check the connection and try again." }));
+      return;
     }
+    const at = Date.now();
+    let error: string | null = null;
+    try {
+      // One entry, so that it is all the old list or all the new one.
+      await (await caches.open(CACHE)).put(key, new Response(texts.join(BREAK), { headers: { [WHEN]: String(at) } }));
+    } catch {
+      error = "Downloaded, but it could not be kept for next time.";
+    }
+    reading = Promise.resolve();
+    setState({ data, at, busy: false, error });
   };
 
   const remove = async () => {
+    if (state().busy) return;
     try {
-      const cache = await caches.open(CACHE);
-      await Promise.all(urls.map((u) => cache.delete(u)));
+      await (await caches.open(CACHE)).delete(key);
+      reading = null;
       setState({ data: null, at: null, busy: false, error: null });
     } catch {
       setState((s) => ({ ...s, error: "Could not remove the list." }));
     }
   };
 
-  return { state, load, download, remove };
+  return { state, stamp, load, download, remove };
 }
 
-export const countryList = list<Countries>(
-  COUNTRY_URLS,
-  ([v4, v6]) => parseCountries(v4, v6),
-  (c) => c.v4.codes.length === 0,
-);
+export const countryList = list<Countries>("countries", async ([v4, v6]) => {
+  const found = await parseCountries(v4 ?? "", v6 ?? "");
+  // Far fewer than these files hold means they are not the files.
+  return found.v4.codes.length < 50_000 || found.v6.codes.length < 10_000 ? null : found;
+});
 
-export const blockList = list<Set<string>>(
-  BLOCKLIST_URLS,
-  ([hosts]) => parseHosts(hosts),
-  (hosts) => hosts.size === 0,
-);
+export const blockList = list<Set<string>>("hosts", async ([hosts]) => {
+  const found = await parseHosts(hosts ?? "");
+  return found.size < 10_000 ? null : found;
+});

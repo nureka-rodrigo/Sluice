@@ -10,15 +10,15 @@ const day = (at: number) => new Date(at).toLocaleDateString("en-US", { month: "s
 export default function ListsCard(props: { inTauri: boolean }) {
   onMount(() => {
     if (!props.inTauri) return;
-    void countryList.load();
-    void blockList.load();
+    void countryList.stamp();
+    void blockList.stamp();
   });
 
   const rows = [
     {
       id: "settings-list-countries",
       label: "Countries",
-      helper: "Shows the country of each address in Connections. About 4 MB from the jsDelivr CDN, from public-domain IPtoASN data.",
+      helper: "Shows the country of each address in Connections. About 11 MB from GitHub, public-domain IPtoASN data.",
       list: countryList,
     },
     {
@@ -41,7 +41,7 @@ export default function ListsCard(props: { inTauri: boolean }) {
         <SettingRow
           label={row.label}
           helper={
-            row.list.state().at === null ? row.helper : `${row.helper} Downloaded ${day(row.list.state().at!)}.`
+            row.list.state().at ? `${row.helper} Downloaded ${day(row.list.state().at!)}.` : row.helper
           }
           helperId={`${row.id}-note`}
           note={row.list.state().error}
@@ -55,10 +55,15 @@ export default function ListsCard(props: { inTauri: boolean }) {
               aria-describedby={`${row.id}-note`}
               onClick={() => void row.list.download()}
             >
-              {row.list.state().busy ? "Downloading…" : row.list.state().data ? "Update" : "Download"}
+              {row.list.state().busy ? "Downloading…" : row.list.state().at !== null ? "Update" : "Download"}
             </button>
-            <Show when={row.list.state().data}>
-              <button type="button" class="btn btn--outlined" onClick={() => void row.list.remove()}>
+            <Show when={row.list.state().at !== null}>
+              <button
+                type="button"
+                class="btn btn--outlined"
+                disabled={row.list.state().busy}
+                onClick={() => void row.list.remove()}
+              >
                 Remove
               </button>
             </Show>

@@ -174,7 +174,7 @@ Do these on a PC you can reach in person.
 
 ## Countries
 
-- [ ] Download in Settings works in the installed app (the content security policy lets it through), and Connections then shows codes that look right.
+- [ ] Download in Settings works in the installed app, and Connections then shows codes that look right.
 - [ ] The list is still there after closing the window and after a restart, and Remove takes it away.
 - [ ] With the Connections screen open the app's memory stays reasonable, and closing the window frees it.
 

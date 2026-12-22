@@ -31,6 +31,8 @@ time = { version = "0.3", features = ["local-offset"] }
 sluice-limit-win.workspace = true
 # Toast notifications, in notify.rs.
 tauri-winrt-notification = "0.8"
+# In lists.rs: the downloads the user asks for, with Windows' own TLS.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
 # In icons.rs: SHGetFileInfoW and ShellExecuteW (Shell), DestroyIcon and
 # GetIconInfo (WindowsAndMessaging), GetDIBits and friends (Gdi), and
 # CoInitializeEx for the icon worker thread (Com). In service.rs: the Service

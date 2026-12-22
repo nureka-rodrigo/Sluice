@@ -18,8 +18,8 @@ See where an app's connections go.
 
 ## Data and approaches
 
-IPtoASN's country ranges, public domain under PDDL, from the `@ip-location-db/iptoasn-country` package on jsDelivr. DB-IP Lite is finer but CC BY and gzip only, and MaxMind needs an account. Reading in the app's Rust side would need an HTTP client and a gzip or MMDB reader. In the webview, `fetch` and a binary search do it with no new dependency.
+IPtoASN's country ranges, public domain under PDDL, from the daily release of `sapics/ip-location-db` on GitHub. DB-IP Lite is finer but CC BY, and MaxMind needs an account. The project's npm packages, which a web page could fetch, stopped in June 2026, and GitHub's release files allow no cross-origin `fetch`. So the app's Rust side downloads them with `ureq` and Windows' TLS, from addresses fixed there, and the webview parses and searches.
 
 ## Limits
 
-A country is where the address is registered or routed, not always where the server stands. The package is rebuilt from time to time, and Update takes the latest.
+A country is where the address is registered or routed, not always where the server stands. The files are rebuilt daily, and Update takes the latest. A proxy set only in Windows Settings is not used for the download.

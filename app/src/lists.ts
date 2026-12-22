@@ -14,33 +14,44 @@ export interface Countries {
   v6: Ranges<bigint>;
 }
 
-/** Lines of `first,last,CC` with the addresses as numbers. */
-function rows(csv: string): [string, string, string][] {
-  const out: [string, string, string][] = [];
-  for (const line of csv.split("\n")) {
-    const [first, last, code] = line.trim().split(",");
-    if (/^\d+$/.test(first) && /^\d+$/.test(last ?? "") && /^[A-Z]{2}$/.test(code ?? "")) out.push([first, last, code]);
+/** Lines handled before the screen is given a turn. */
+const CHUNK = 20_000;
+
+/** Every line of `text`, without holding the screen up for long. */
+async function eachLine(text: string, take: (line: string) => void): Promise<void> {
+  let count = 0;
+  for (let from = 0; from < text.length; ) {
+    let to = text.indexOf("\n", from);
+    if (to < 0) to = text.length;
+    take(text.slice(from, to));
+    from = to + 1;
+    if (++count % CHUNK === 0) await new Promise((done) => setTimeout(done, 0));
   }
-  return out;
 }
 
-export function parseCountries(v4: string, v6: string): Countries {
-  const four = rows(v4);
-  const six = rows(v6);
-  // One string for each country, not one for each range.
-  const names = new Map<string, string>();
-  const code = (c: string) => names.get(c) ?? (names.set(c, c), c);
+/** Lines of `first,last,CC` with the addresses as numbers. */
+async function rows<T>(csv: string, number: (text: string) => T, codes: Map<string, string>) {
+  const starts: T[] = [];
+  const ends: T[] = [];
+  const of: string[] = [];
+  await eachLine(csv, (line) => {
+    const [first, last, code] = line.trim().split(",");
+    if (!/^\d+$/.test(first) || !/^\d+$/.test(last ?? "") || !/^[A-Z]{2}$/.test(code ?? "")) return;
+    starts.push(number(first));
+    ends.push(number(last));
+    // One string for each country, not one for each range.
+    of.push(codes.get(code) ?? (codes.set(code, code), code));
+  });
+  return { starts, ends, codes: of };
+}
+
+export async function parseCountries(v4: string, v6: string): Promise<Countries> {
+  const codes = new Map<string, string>();
+  const four = await rows(v4, Number, codes);
+  const six = await rows(v6, (text) => BigInt(text) >> 64n, codes);
   return {
-    v4: {
-      starts: Uint32Array.from(four, (r) => Number(r[0])),
-      ends: Uint32Array.from(four, (r) => Number(r[1])),
-      codes: four.map((r) => code(r[2])),
-    },
-    v6: {
-      starts: BigUint64Array.from(six.map((r) => BigInt(r[0]) >> 64n)),
-      ends: BigUint64Array.from(six.map((r) => BigInt(r[1]) >> 64n)),
-      codes: six.map((r) => code(r[2])),
-    },
+    v4: { starts: Uint32Array.from(four.starts), ends: Uint32Array.from(four.ends), codes: four.codes },
+    v6: { starts: BigUint64Array.from(six.starts), ends: BigUint64Array.from(six.ends), codes: six.codes },
   };
 }
 
@@ -110,13 +121,13 @@ export function countryName(code: string): string {
 }
 
 /** The names a hosts file sends nowhere, lower-cased. */
-export function parseHosts(text: string): Set<string> {
+export async function parseHosts(text: string): Promise<Set<string>> {
   const found = new Set<string>();
-  for (const line of text.split("\n")) {
+  await eachLine(text, (line) => {
     const [address, name] = line.split("#")[0].trim().toLowerCase().split(/\s+/);
     // The list's own lines: its other entries are the file's usual ones for this PC.
     if (address === "0.0.0.0" && name && name !== "0.0.0.0") found.add(name);
-  }
+  });
   return found;
 }
 

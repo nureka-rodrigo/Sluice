@@ -114,7 +114,7 @@ export function filterConnections(rows: Connection[], q: Filter): Connection[] {
     if (c.scope === "internet" && !q.internet) return false;
     if (c.scope === "local" && !q.local) return false;
     if (text === "") return true;
-    return [c.name, c.app, c.host, c.remote_ip, c.country && countryName(c.country), ...(c.services ?? [])].some(
+    return [c.name, c.app, c.host, c.remote_ip, c.country, c.country && countryName(c.country), ...(c.services ?? [])].some(
       (s) => !!s && s.toLowerCase().includes(text),
     );
   });
