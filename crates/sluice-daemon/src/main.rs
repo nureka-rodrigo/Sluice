@@ -43,6 +43,10 @@ use crate::selfstats::SelfStats;
 /// How long exit waits for blocking work after Ctrl+C.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// How often the live chart is saved, in one-second ticks. A crash loses at
+/// most this much of it.
+const SAVE_RECENT_EVERY_TICKS: u64 = 30;
+
 fn main() -> ExitCode {
     match cli::parse(std::env::args().skip(1)) {
         Ok(cli::Command::Console) => {}
@@ -169,6 +173,10 @@ where
     let mut stats = SelfStats::new();
     // The last history write, so shutdown can wait for it.
     let mut writing: Option<tokio::task::JoinHandle<()>> = None;
+    // The live chart is saved now and then too, so a crash or a restart does
+    // not empty it. Ticks since the last save, and the save in flight.
+    let mut ticks_since_save: u64 = 0;
+    let mut saving: Option<tokio::task::JoinHandle<()>> = None;
 
     tokio::pin!(shutdown);
 
@@ -245,6 +253,16 @@ where
                     }
                 }
                 drop(recorder);
+                ticks_since_save += 1;
+                if ticks_since_save >= SAVE_RECENT_EVERY_TICKS
+                    && saving.as_ref().is_none_or(|h| h.is_finished())
+                {
+                    if let Some(history) = &history {
+                        ticks_since_save = 0;
+                        let history = history.clone();
+                        saving = Some(tokio::spawn(async move { history.save_recent().await }));
+                    }
+                }
                 let rows = tables.refresh(source.as_mut(), now);
                 let (counts, frame) = tracker.tick(
                     &flow_deltas,
@@ -285,6 +303,12 @@ where
         if let Some(handle) = writing.take() {
             let _ = handle.await;
         }
+        // Wait for a save in flight, then save the live chart once more so
+        // the restart that follows picks up right where this stopped.
+        if let Some(handle) = saving.take() {
+            let _ = handle.await;
+        }
+        history.save_recent().await;
         let (closed, closed_traffic) = {
             let mut rec = history.recorder();
             let closed = rec.usage.take();
