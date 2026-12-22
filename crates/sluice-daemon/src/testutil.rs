@@ -55,6 +55,8 @@ pub struct State {
     pub applied: BTreeSet<AppId>,
     pub problem: Option<String>,
     pub fail: bool,
+    /// Apps with only half a block.
+    pub partial: BTreeSet<AppId>,
 }
 
 /// A firewall in memory. The test keeps the other handle on its state.
@@ -91,11 +93,17 @@ impl Limiter for Fake {
             return Err(Error::Backend("no".into()));
         }
         state.applied.remove(app);
+        state.partial.remove(app);
         Ok(())
     }
 
     fn applied(&mut self) -> Result<Vec<AppId>> {
         Ok(self.state().applied.iter().cloned().collect())
+    }
+
+    fn owned(&mut self) -> Result<Vec<AppId>> {
+        let state = self.state();
+        Ok(state.applied.union(&state.partial).cloned().collect())
     }
 
     fn problem(&mut self) -> Option<String> {

@@ -418,7 +418,9 @@ fn limits_for(history: Option<&History>) -> Option<Limits> {
     history.map(|history| {
         Limits::new(
             history.clone(),
-            Box::new(sluice_limit_win::WindowsLimiter::new()),
+            Box::new(sluice_limit_win::WindowsLimiter::with_group(
+                limits::firewall_group(datadir::is_default()),
+            )),
             datadir::is_default(),
         )
     })

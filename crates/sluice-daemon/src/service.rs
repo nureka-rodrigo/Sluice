@@ -30,6 +30,7 @@ use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 use crate::cli::{Command, LimitCommand, EXIT_FAILED, EXIT_NEEDS_ADMIN, EXIT_OK, EXIT_USAGE};
 use crate::installpath::SetupPlan;
+use crate::limits::group_to_clear;
 use crate::logfile::{RotatingFile, LOG_CAP};
 use crate::{datadir, installpath, server};
 
@@ -756,10 +757,9 @@ fn is_in_use(e: &std::io::Error) -> bool {
 fn uninstall_command(name: &str, purge_data: bool) -> Result<()> {
     uninstall(name)?;
     println!("The {name} service is removed.");
-    // Only the real service owns the firewall rules. The list stays with the
-    // history, so a later install brings them back.
-    if name == SERVICE_NAME && datadir::is_default() {
-        match WindowsLimiter::new().remove_all() {
+    // The list stays with the history, so a later install brings the rules back.
+    if let Some(group) = group_to_clear(name == SERVICE_NAME, datadir::is_default()) {
+        match WindowsLimiter::with_group(group).remove_all() {
             Ok(0) => {}
             Ok(_) => println!("Removed Sluice's firewall rules."),
             Err(e) => eprintln!("sluiced: warning: could not remove the firewall rules: {e}"),

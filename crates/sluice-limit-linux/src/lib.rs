@@ -35,6 +35,10 @@ impl Limiter for TcLimiter {
         Ok(Vec::new())
     }
 
+    fn owned(&mut self) -> Result<Vec<AppId>> {
+        Ok(Vec::new())
+    }
+
     fn problem(&mut self) -> Option<String> {
         None
     }

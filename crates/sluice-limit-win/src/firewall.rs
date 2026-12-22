@@ -4,23 +4,27 @@
 //! one rule group, so ours can be found again. COM is set up inside each call
 //! and no COM pointer is kept, so the limiter can move between threads.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use sluice_core::{AppId, Error, LimitRule, Limiter, LimiterCaps, Result};
+use sluice_core::{lower_path, AppId, Error, LimitRule, Limiter, LimiterCaps, Result};
 use windows::core::{Interface, BSTR};
 use windows::Win32::Foundation::VARIANT_BOOL;
 use windows::Win32::NetworkManagement::WindowsFirewall::{
-    INetFwPolicy2, INetFwRule, INetFwRules, NetFwPolicy2, NetFwRule, NET_FW_ACTION_BLOCK,
-    NET_FW_MODIFY_STATE_GP_OVERRIDE, NET_FW_PROFILE2_ALL, NET_FW_PROFILE2_DOMAIN,
-    NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC, NET_FW_RULE_DIRECTION, NET_FW_RULE_DIR_IN,
-    NET_FW_RULE_DIR_OUT,
+    INetFwPolicy2, INetFwProducts, INetFwRule, INetFwRules, NetFwPolicy2, NetFwProducts, NetFwRule,
+    NET_FW_ACTION_BLOCK, NET_FW_MODIFY_STATE_GP_OVERRIDE, NET_FW_PROFILE2_ALL,
+    NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC,
+    NET_FW_RULE_CATEGORY_FIREWALL, NET_FW_RULE_DIRECTION, NET_FW_RULE_DIR_IN, NET_FW_RULE_DIR_OUT,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, IDispatch, CLSCTX_INPROC_SERVER,
     COINIT_MULTITHREADED,
 };
-use windows::Win32::System::Ole::IEnumVARIANT;
-use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH};
+use windows::Win32::System::Ole::{
+    IEnumVARIANT, SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound,
+};
+use windows::Win32::System::Variant::{
+    VARENUM, VARIANT, VT_ARRAY, VT_DISPATCH, VT_EMPTY, VT_I4, VT_VARIANT,
+};
 
 /// The rule group of the installed service.
 const GROUP: &str = "Sluice";
@@ -109,7 +113,7 @@ fn ours(rules: &INetFwRules, group: &str) -> windows::core::Result<Vec<Ours>> {
             }
             found.push(Ours {
                 name: rule.Name()?,
-                app: rule.ApplicationName()?.to_string().to_lowercase(),
+                app: lower_path(&rule.ApplicationName()?.to_string()),
                 direction: rule.Direction()?,
                 blocks: rule.Enabled()?.as_bool() && rule.Action()? == NET_FW_ACTION_BLOCK,
             });
@@ -130,6 +134,63 @@ fn complete(rules: &[Ours]) -> Vec<AppId> {
         .filter(|(_, (inbound, outbound))| *inbound && *outbound)
         .map(|(app, _)| AppId(app.to_owned()))
         .collect()
+}
+
+/// Whether a product's rule categories, as it registered them, include the
+/// firewall itself. `None` when the value is not one this can read.
+fn holds_firewall(categories: &VARIANT) -> Option<bool> {
+    // SAFETY: the tag says which member of the union is set. Indexes are within
+    // the array's bounds, and each element is read as its own type.
+    unsafe {
+        let value = &categories.Anonymous.Anonymous;
+        if value.vt == VT_EMPTY {
+            return Some(false);
+        }
+        let element = VARENUM(value.vt.0 & !VT_ARRAY.0);
+        if value.vt.0 & VT_ARRAY.0 == 0 || (element != VT_VARIANT && element != VT_I4) {
+            return None;
+        }
+        let array = value.Anonymous.parray;
+        let low = SafeArrayGetLBound(array, 1).ok()?;
+        let high = SafeArrayGetUBound(array, 1).ok()?;
+        for index in low..=high {
+            let category = if element == VT_I4 {
+                let mut number = 0i32;
+                SafeArrayGetElement(array, &index, (&raw mut number).cast()).ok()?;
+                number
+            } else {
+                let mut item = VARIANT::default();
+                SafeArrayGetElement(array, &index, (&raw mut item).cast()).ok()?;
+                let item = &item.Anonymous.Anonymous;
+                if item.vt != VT_I4 {
+                    return None;
+                }
+                item.Anonymous.lVal
+            };
+            if category == NET_FW_RULE_CATEGORY_FIREWALL.0 {
+                return Some(true);
+            }
+        }
+        Some(false)
+    }
+}
+
+/// The problem with the registered firewall products, if one has taken the
+/// rules over from Windows Firewall. Windows then does not enforce ours.
+fn replaced() -> windows::core::Result<Option<&'static str>> {
+    // SAFETY: a registered in-process class and reads on its interfaces.
+    unsafe {
+        let products: INetFwProducts =
+            CoCreateInstance(&NetFwProducts, None, CLSCTX_INPROC_SERVER)?;
+        for index in 0..products.Count()? {
+            match holds_firewall(&products.Item(index)?.RuleCategories()?) {
+                Some(true) => return Ok(Some(MANAGED)),
+                Some(false) => {}
+                None => return Ok(Some(UNREADABLE)),
+            }
+        }
+    }
+    Ok(None)
 }
 
 impl WindowsLimiter {
@@ -238,6 +299,15 @@ impl Limiter for WindowsLimiter {
         rules().map(|found| complete(&found)).map_err(backend)
     }
 
+    fn owned(&mut self) -> Result<Vec<AppId>> {
+        let _com = Com::new();
+        // SAFETY: COM calls on live interfaces.
+        let rules = || ours(&unsafe { policy()?.Rules()? }, &self.group);
+        let found = rules().map_err(backend)?;
+        let apps: BTreeSet<String> = found.into_iter().map(|r| r.app).collect();
+        Ok(apps.into_iter().map(AppId).collect())
+    }
+
     fn problem(&mut self) -> Option<String> {
         let _com = Com::new();
         let read = || -> windows::core::Result<Option<&'static str>> {
@@ -259,7 +329,7 @@ impl Limiter for WindowsLimiter {
                 if policy.LocalPolicyModifyState()? == NET_FW_MODIFY_STATE_GP_OVERRIDE {
                     return Ok(Some(MANAGED));
                 }
-                Ok(None)
+                replaced()
             }
         };
         read().unwrap_or(Some(UNREADABLE)).map(str::to_owned)
@@ -269,6 +339,7 @@ impl Limiter for WindowsLimiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
 
     fn block(app: &AppId) -> LimitRule {
         LimitRule {
@@ -298,6 +369,77 @@ mod tests {
             eprintln!("skipped: needs an elevated terminal");
         }
         yes
+    }
+
+    /// What a product registers: an array of `values`, as `element` variants.
+    fn categories(element: VARENUM, values: &[i32]) -> VARIANT {
+        // SAFETY: a new vector of `values.len()` elements of `element`, filled
+        // within bounds with values of that type, then owned by the VARIANT.
+        unsafe {
+            let array = SafeArrayCreateVector(element, 0, values.len() as u32);
+            assert!(!array.is_null());
+            for (i, &value) in values.iter().enumerate() {
+                let index = i as i32;
+                if element == VT_VARIANT {
+                    let item = VARIANT::from(value);
+                    SafeArrayPutElement(array, &index, std::ptr::from_ref(&item).cast()).unwrap();
+                } else {
+                    SafeArrayPutElement(array, &index, std::ptr::from_ref(&value).cast()).unwrap();
+                }
+            }
+            let mut held = VARIANT::default();
+            let inner = &mut *held.Anonymous.Anonymous;
+            inner.vt = VARENUM(VT_ARRAY.0 | element.0);
+            inner.Anonymous.parray = array;
+            held
+        }
+    }
+
+    #[test]
+    fn a_product_that_owns_the_firewall_category_is_seen() {
+        let firewall = NET_FW_RULE_CATEGORY_FIREWALL.0;
+        for element in [VT_VARIANT, VT_I4] {
+            assert_eq!(
+                holds_firewall(&categories(element, &[0, firewall])),
+                Some(true)
+            );
+            assert_eq!(holds_firewall(&categories(element, &[0, 1])), Some(false));
+            assert_eq!(holds_firewall(&categories(element, &[])), Some(false));
+        }
+        assert_eq!(holds_firewall(&VARIANT::default()), Some(false));
+        assert_eq!(holds_firewall(&VARIANT::from(firewall)), None);
+    }
+
+    #[test]
+    fn half_a_block_is_owned_but_not_applied() {
+        if !elevated_or_skip() {
+            return;
+        }
+        let mut limiter = limiter("half");
+        let app = app();
+        limiter.apply(&block(&app)).unwrap();
+        limiter
+            .delete(|r| r.direction == NET_FW_RULE_DIR_IN)
+            .unwrap();
+        assert!(limiter.applied().unwrap().is_empty());
+        assert_eq!(limiter.owned().unwrap(), vec![app.clone()]);
+        limiter.remove(&app).unwrap();
+        assert!(limiter.owned().unwrap().is_empty());
+    }
+
+    #[test]
+    fn one_group_never_removes_the_rules_of_another() {
+        if !elevated_or_skip() {
+            return;
+        }
+        let mut real = limiter("real");
+        let mut other = limiter("other");
+        let app = app();
+        real.apply(&block(&app)).unwrap();
+        other.apply(&block(&app)).unwrap();
+        other.remove(&app).unwrap();
+        assert_eq!(real.applied().unwrap(), vec![app]);
+        assert_eq!(real.remove_all().unwrap(), 2);
     }
 
     #[test]

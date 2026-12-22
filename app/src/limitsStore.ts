@@ -1,7 +1,7 @@
 // The limits as Solid signals, and the Tauri calls around them.
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
-import { changeFailed, promptFailed } from "./limits.ts";
+import { blockDidNothing, changeFailed, promptFailed } from "./limits.ts";
 import { showToast } from "./toastStore.ts";
 import type { Elevated, LimitChange, LimitsReply } from "./types";
 
@@ -36,6 +36,11 @@ export async function changeLimit(change: LimitChange, name: string): Promise<vo
       change.kind === "prompt" ? promptFailed(result) : changeFailed(name, change.kind === "block", result);
     if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
     await refreshLimits();
+    // The switch just flipped back: say why, wherever it was pressed.
+    if (change.kind === "block" && result.result === "done") {
+      const why = blockDidNothing(limits(), change.app);
+      if (why) showToast(why, "error");
+    }
   } finally {
     setPending(null);
   }

@@ -37,6 +37,21 @@ pub fn limitable(app: &AppId) -> bool {
     !file.is_empty() && !NEVER.iter().any(|n| file.eq_ignore_ascii_case(n))
 }
 
+/// `path` in lower case, one character for one. A character whose lower case
+/// would not turn back into it is kept, because Windows takes the result for
+/// another file (İ, the Kelvin sign).
+pub fn lower_path(path: &str) -> String {
+    path.chars()
+        .map(|c| {
+            let mut lower = c.to_lowercase();
+            match (lower.next(), lower.next()) {
+                (Some(l), None) if l.to_uppercase().eq([c]) || l == c => l,
+                _ => c,
+            }
+        })
+        .collect()
+}
+
 /// The path with version numbers in folder names replaced by `*`, so an app
 /// that updates into a new folder is still recognised. The file name is kept.
 pub fn version_key(app: &AppId) -> String {
@@ -83,6 +98,21 @@ mod tests {
 
     fn id(s: &str) -> AppId {
         AppId(s.to_owned())
+    }
+
+    #[test]
+    fn lower_casing_a_path_never_names_another_file() {
+        assert_eq!(
+            lower_path(r"C:\Program Files\A.EXE"),
+            r"c:\program files\a.exe"
+        );
+        // The lower case of İ and of the Kelvin sign are other file names.
+        assert_eq!(
+            lower_path("C:\\\u{130}brahim\\\u{212a}.exe"),
+            "c:\\\u{130}brahim\\\u{212a}.exe"
+        );
+        // Σ is σ wherever it stands, not the word-final ς.
+        assert_eq!(lower_path("ΟΔΟΣ"), "οδοσ");
     }
 
     #[test]

@@ -73,6 +73,13 @@ export function promptFailed(result: Elevated): string | null {
   }
 }
 
+/** What to say when a block was accepted and is still not in effect. */
+export function blockDidNothing(reply: LimitsReply | null, app: string): string | null {
+  const rule = limitOf(reply, app);
+  if (!rule || rule.active) return null;
+  return reply?.problem ?? "Block is not in effect.";
+}
+
 export const BLOCK_HINT = "Cuts this program off. Windows still does name lookups and background downloads for it.";
 export const STOPPED_NOTE = "Blocked apps stay blocked while the service is stopped.";
 

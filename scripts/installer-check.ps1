@@ -151,11 +151,19 @@ function Wait-CurlRules([int]$Count) {
     } 30
 }
 
-Check 'a block adds two firewall rules' {
+# Whether curl.exe gets an answer from a public site.
+function Test-CurlOnline {
+    & $Curl --silent --output NUL --max-time 20 https://example.com | Out-Host
+    return $LASTEXITCODE -eq 0
+}
+
+Check 'a block adds two firewall rules and cuts curl.exe off' {
     if (-not $installed) { return 'skipped, the install failed' }
+    if (-not (Test-CurlOnline)) { return 'curl.exe is offline before any block' }
     $code = Invoke-Limit 'block'
     if ($code -ne 0) { return "sluiced limit block exited $code" }
     if (-not (Wait-CurlRules 2)) { return 'curl.exe does not have 2 rules' }
+    if (Test-CurlOnline) { return 'curl.exe still gets through' }
     return $null
 }
 
@@ -223,6 +231,7 @@ Check 'a reinstall restores the block and uninstall leaves no rules' {
     $code = Invoke-Limit 'unblock'
     if ($code -ne 0) { return "sluiced limit unblock exited $code" }
     if (-not (Wait-CurlRules 0)) { return 'curl.exe still has rules after unblocking' }
+    if (-not (Test-CurlOnline)) { return 'curl.exe is still offline after unblocking' }
     Start-Process -FilePath (Join-Path $InstallDir 'uninstall.exe') -ArgumentList '/S' -Wait | Out-Null
     if (-not (Wait-Until { -not (Get-Sluice) } 60)) { return 'the service is still registered' }
     if (-not (Wait-Until { -not (Test-Path -LiteralPath (Join-Path $InstallDir 'sluiced.exe')) } 30)) { return 'sluiced.exe is still there' }

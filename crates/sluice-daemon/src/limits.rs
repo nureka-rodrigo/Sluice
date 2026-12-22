@@ -32,6 +32,22 @@ const UNSAVED: &str = "Could not save the limit.";
 const TOO_MANY: &str = "Too many apps are limited.";
 pub const UNAVAILABLE: &str = "limits unavailable";
 
+/// The firewall rule group of a service. One with its own data folder (a
+/// developer's or a test's) has its own, so it never touches the real rules.
+pub fn firewall_group(default_data: bool) -> &'static str {
+    if default_data {
+        "Sluice"
+    } else {
+        "Sluice (dev)"
+    }
+}
+
+/// The group whose rules `uninstall` removes. A second service name on the
+/// real data folder shares the real rules, so it removes none.
+pub fn group_to_clear(real_name: bool, default_data: bool) -> Option<&'static str> {
+    (real_name || !default_data).then(|| firewall_group(default_data))
+}
+
 /// Whether a caller may change limits.
 pub fn may_change(prompt: bool, is_admin: bool) -> bool {
     is_admin || !prompt
@@ -125,8 +141,13 @@ impl Limits {
         let Ok(rules) = stored(&self.history) else {
             return;
         };
-        let applied = match inner.limiter.applied() {
-            Ok(applied) => applied,
+        // Whole blocks, and everything of ours, half blocks included.
+        let read = inner
+            .limiter
+            .applied()
+            .and_then(|applied| Ok((applied, inner.limiter.owned()?)));
+        let (applied, owned) = match read {
+            Ok(read) => read,
             Err(e) => {
                 tracing::warn!(error = %e, "could not read the firewall rules");
                 return;
@@ -140,7 +161,7 @@ impl Limits {
             }
         }
         if self.owns_rules {
-            for app in applied {
+            for app in owned {
                 if !rules.iter().any(|r| r.app == app.0) {
                     if let Err(e) = inner.limiter.remove(&app) {
                         tracing::warn!(error = %e, "could not remove a leftover rule");
@@ -496,6 +517,29 @@ mod tests {
         fake.state().applied.insert(id(OTHER));
         limits.reconcile();
         assert_eq!(fake.applied_paths(), [APP]);
+    }
+
+    #[test]
+    fn a_leftover_half_block_is_removed() {
+        let (limits, fake, _) = setup(true);
+        fake.state().partial.insert(id(OTHER));
+        limits.reconcile();
+        assert!(fake.state().partial.is_empty());
+    }
+
+    #[test]
+    fn a_developer_service_has_firewall_rules_of_its_own() {
+        assert_eq!(firewall_group(true), "Sluice");
+        assert_ne!(firewall_group(false), firewall_group(true));
+        // Uninstalling clears the rules that service made, and no others.
+        assert_eq!(group_to_clear(true, true), Some("Sluice"));
+        assert_eq!(group_to_clear(false, true), None);
+        for real_name in [true, false] {
+            assert_eq!(
+                group_to_clear(real_name, false),
+                Some(firewall_group(false))
+            );
+        }
     }
 
     #[test]

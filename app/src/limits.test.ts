@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   BLOCK_HINT,
+  blockDidNothing,
   blockedNote,
   changeFailed,
   limitable,
@@ -97,6 +98,16 @@ test("what a failed change says", () => {
   assert.equal(promptFailed({ result: "cancelled" }), "The change was cancelled.");
   assert.equal(promptFailed({ result: "failed", code: 1 }), "Could not change the setting (code 1).");
   assert.equal(promptFailed({ result: "no_daemon_exe" }), "Sluice cannot find sluiced.exe.");
+});
+
+test("a block that did not take says why", () => {
+  const app = "c:\\a.exe";
+  assert.equal(blockDidNothing(reply(rule(app)), app), null);
+  assert.equal(blockDidNothing(reply(rule(app, { active: false })), app), "Block is not in effect.");
+  const off = { ...reply(rule(app, { active: false })), problem: "Windows Firewall is off, so blocks do not work." };
+  assert.equal(blockDidNothing(off, app), off.problem);
+  // The service stopped answering: nothing is known.
+  assert.equal(blockDidNothing(null, app), null);
 });
 
 test("the fixed texts", () => {
