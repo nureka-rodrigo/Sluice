@@ -7,6 +7,7 @@
 #![cfg(windows)]
 
 mod com;
+mod deadline;
 mod firewall;
 mod limiter;
 mod qos;

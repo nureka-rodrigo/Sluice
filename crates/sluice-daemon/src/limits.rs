@@ -432,20 +432,14 @@ impl Limits {
         };
         inner.seen = None;
         // Each kind on its own: a cap that cannot be set must not cost the
-        // block. What fails shows as not in effect and is retried at start.
+        // block. The row is saved whatever happens, so what failed shows as
+        // not in effect and is put back at the next start.
         let block = limit.blocked.then(|| inner.limiter.set_block(app, true));
         let cap = limit
             .up_bps
             .map(|rate| inner.limiter.set_cap(app, Some(rate)));
-        let mut any = false;
-        for result in [block, cap].into_iter().flatten() {
-            match result {
-                Ok(()) => any = true,
-                Err(e) => tracing::warn!(error = %e, "could not limit a new version"),
-            }
-        }
-        if !any {
-            return;
+        for e in [block, cap].into_iter().flatten().filter_map(Result::err) {
+            tracing::warn!(error = %e, "could not limit a new version");
         }
         if let Err(e) = self.history.with_store(|s| s.put_limit(&limit)) {
             tracing::warn!(error = %e, "could not save a new version's limit");
@@ -702,6 +696,21 @@ mod tests {
         let reply = limits.reply().unwrap();
         let new = reply.rules.iter().find(|r| r.app == NEW).unwrap();
         assert!(new.active && !new.cap_active);
+    }
+
+    #[test]
+    fn a_new_version_that_cannot_be_capped_is_listed_and_capped_at_start() {
+        let (limits, fake, _) = setup(true);
+        cap(&limits, OLD, 125_000).unwrap();
+        fake.state().fail_caps = true;
+        limits.follow(&id(NEW), "A", |_| true);
+        let reply = limits.reply().unwrap();
+        let new = reply.rules.iter().find(|r| r.app == NEW).expect("listed");
+        assert_eq!(new.up_bps, Some(125_000));
+        assert!(!new.cap_active);
+        fake.state().fail_caps = false;
+        limits.reconcile();
+        assert_eq!(held_cap(&fake, NEW), Some(125_000));
     }
 
     #[test]

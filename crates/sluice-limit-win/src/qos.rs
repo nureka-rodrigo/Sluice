@@ -4,6 +4,8 @@
 //! named after our group, so ours can be found again. Like the firewall rules,
 //! nothing COM is kept between calls.
 
+use std::time::Duration;
+
 use sluice_core::{lower_path, AppId, Error, Result};
 use windows::core::{w, IUnknown, Param, BSTR, PCWSTR};
 use windows::Win32::Foundation::{ERROR_TIMEOUT, E_UNEXPECTED};
@@ -15,11 +17,12 @@ use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemContext, IWbemLocator, IWbemServices, WbemContext, WbemLocator,
-    WBEM_FLAG_CREATE_ONLY, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY,
-    WBEM_GENERIC_FLAG_TYPE, WBEM_S_TIMEDOUT,
+    WBEM_FLAG_CONNECT_USE_MAX_WAIT, WBEM_FLAG_CREATE_ONLY, WBEM_FLAG_FORWARD_ONLY,
+    WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE, WBEM_S_TIMEDOUT,
 };
 
 use crate::com::Com;
+use crate::deadline::Deadline;
 
 const NAMESPACE: &str = r"ROOT\StandardCimv2";
 const CLASS: &str = "MSFT_NetQosPolicySettingData";
@@ -30,10 +33,19 @@ const STORE: &str = "localhost";
 const PRECEDENCE: i32 = 255;
 /// How long WMI may take to hand over the next object.
 const WAIT_MS: i32 = 30_000;
+/// How long a whole read may take. The app waits for it, and so does a change.
+const READ_WAIT: Duration = Duration::from_secs(5);
+/// How long a whole change may take.
+const CHANGE_WAIT: Duration = Duration::from_secs(20);
 
 const SCHEDULER_OFF: &str =
     "QoS Packet Scheduler is off on your network adapter, so upload caps do not work.";
 const UNREADABLE: &str = "Sluice cannot read upload caps, so they may not work.";
+
+/// The packet scheduler, which enforces caps.
+const PACER: &str = "ms_pacer";
+/// The Hyper-V virtual switch.
+const SWITCH: &str = "vms_pp";
 
 /// One policy of our group.
 struct Policy {
@@ -58,11 +70,22 @@ fn policy_name(group: &str, app: &AppId) -> String {
     format!("{group} cap {hash:016x}")
 }
 
-/// Whether a connected adapter has the packet scheduler switched off.
-fn scheduler_off<S: AsRef<str>>(bindings: &[(S, bool)], up: &[S]) -> bool {
-    bindings
-        .iter()
-        .any(|(name, on)| !on && up.iter().any(|u| u.as_ref() == name.as_ref()))
+/// Whether a connected adapter has the packet scheduler switched off. One
+/// given to a Hyper-V switch does not count: its traffic goes through the
+/// switch's own adapter.
+fn scheduler_off<S: AsRef<str>>(bindings: &[(S, S, bool)], up: &[S]) -> bool {
+    let switched = |adapter: &str| {
+        bindings
+            .iter()
+            .any(|(n, c, on)| *on && c.as_ref() == SWITCH && n.as_ref() == adapter)
+    };
+    bindings.iter().any(|(name, component, on)| {
+        let name = name.as_ref();
+        component.as_ref() == PACER
+            && !on
+            && up.iter().any(|u| u.as_ref() == name)
+            && !switched(name)
+    })
 }
 
 /// Let calls on a WMI proxy act as the caller. The setting belongs to the
@@ -115,7 +138,8 @@ impl Wmi {
                 &none,
                 &none,
                 &none,
-                0,
+                // Without it, connecting to a broken WMI need never return.
+                WBEM_FLAG_CONNECT_USE_MAX_WAIT.0,
                 &none,
                 None,
             )?;
@@ -246,64 +270,81 @@ impl Wmi {
 #[derive(Debug)]
 pub(crate) struct Qos {
     group: String,
+    deadline: Deadline,
 }
 
 impl Qos {
     pub fn new(group: &str) -> Self {
         Self {
             group: group.to_owned(),
+            deadline: Deadline::default(),
         }
     }
 
-    fn with_wmi<T>(&self, work: impl FnOnce(&Wmi) -> windows::core::Result<T>) -> Result<T> {
-        let _com = Com::new();
-        Wmi::connect().and_then(|wmi| work(&wmi)).map_err(backend)
+    /// Run `work` against WMI, and stop waiting after `wait`. A change that
+    /// runs out of time may still happen, and the next read shows it.
+    fn with_wmi<T: Send + 'static>(
+        &self,
+        wait: Duration,
+        work: impl FnOnce(&Wmi) -> windows::core::Result<T> + Send + 'static,
+    ) -> Result<T> {
+        self.deadline
+            .run(wait, move || {
+                let _com = Com::new();
+                Wmi::connect().and_then(|wmi| work(&wmi)).map_err(backend)
+            })
+            .unwrap_or_else(|| Err(Error::Backend("Windows did not answer in time".into())))
     }
 
     /// Cap `app` at `up_bps` bytes per second, in place of any cap it has.
     pub fn set(&self, app: &AppId, up_bps: u64) -> Result<()> {
         let name = policy_name(&self.group, app);
-        self.with_wmi(|wmi| {
-            wmi.delete(&self.group, |p| p.app == app.0 || p.name == name)?;
-            wmi.create(&name, app, up_bps.saturating_mul(8))
+        let (group, app) = (self.group.clone(), app.clone());
+        self.with_wmi(CHANGE_WAIT, move |wmi| {
+            wmi.delete(&group, |p| p.app == app.0 || p.name == name)?;
+            wmi.create(&name, &app, up_bps.saturating_mul(8))
         })
     }
 
     /// Lift the cap on `app`. A missing one is not an error.
     pub fn remove(&self, app: &AppId) -> Result<()> {
         let name = policy_name(&self.group, app);
-        self.with_wmi(|wmi| wmi.delete(&self.group, |p| p.app == app.0 || p.name == name))
-            .map(|_| ())
+        let (group, app) = (self.group.clone(), app.clone());
+        self.with_wmi(CHANGE_WAIT, move |wmi| {
+            wmi.delete(&group, |p| p.app == app.0 || p.name == name)
+        })
+        .map(|_| ())
     }
 
     /// Every cap, in bytes per second.
     pub fn caps(&self) -> Result<Vec<(AppId, u64)>> {
-        self.with_wmi(|wmi| wmi.ours(&self.group)).map(|found| {
-            found
+        let group = self.group.clone();
+        self.with_wmi(READ_WAIT, move |wmi| {
+            Ok(wmi
+                .ours(&group)?
                 .into_iter()
                 .map(|p| (AppId(p.app), p.bits / 8))
-                .collect()
+                .collect())
         })
     }
 
     /// Delete every cap of the group, and say how many there were.
     pub fn remove_all(&self) -> Result<usize> {
-        self.with_wmi(|wmi| wmi.delete(&self.group, |_| true))
+        let group = self.group.clone();
+        self.with_wmi(CHANGE_WAIT, move |wmi| wmi.delete(&group, |_| true))
     }
 
     /// Why a cap would have no effect on this PC now.
     pub fn problem(&self) -> Option<String> {
-        let _com = Com::new();
-        let read = || -> windows::core::Result<Option<&'static str>> {
-            let wmi = Wmi::connect()?;
-            wmi.ours(&self.group)?;
-            let bindings: Vec<(String, bool)> = wmi
+        let group = self.group.clone();
+        let read = move |wmi: &Wmi| -> windows::core::Result<Option<&'static str>> {
+            wmi.ours(&group)?;
+            let bindings: Vec<(String, String, bool)> = wmi
                 .instances("MSFT_NetAdapterBindingSettingData", None)?
                 .iter()
-                .filter(|b| text(b, w!("ComponentID")).as_deref() == Some("ms_pacer"))
                 .filter_map(|b| {
                     let on = bool::try_from(&get(b, w!("Enabled"))?).ok()?;
-                    Some((text(b, w!("Name"))?, on))
+                    Some((text(b, w!("Name"))?, text(b, w!("ComponentID"))?, on))
                 })
                 .collect();
             let up: Vec<String> = wmi
@@ -317,7 +358,9 @@ impl Qos {
                 .collect();
             Ok(scheduler_off(&bindings, &up).then_some(SCHEDULER_OFF))
         };
-        read().unwrap_or(Some(UNREADABLE)).map(str::to_owned)
+        self.with_wmi(READ_WAIT, read)
+            .unwrap_or(Some(UNREADABLE))
+            .map(str::to_owned)
     }
 }
 
@@ -340,10 +383,25 @@ mod tests {
 
     #[test]
     fn a_connected_adapter_without_the_scheduler_is_a_problem() {
-        let off = [("Wi-Fi", false), ("Ethernet", true)];
+        let off = [("Wi-Fi", PACER, false), ("Ethernet", PACER, true)];
         assert!(scheduler_off(&off, &["Wi-Fi"]));
         assert!(!scheduler_off(&off, &["Ethernet"]));
         assert!(!scheduler_off(&off, &[]));
+    }
+
+    #[test]
+    fn an_adapter_given_to_a_virtual_switch_is_not_a_problem() {
+        // Its traffic goes through the vEthernet adapter, which has a
+        // scheduler of its own.
+        let switch = [
+            ("Ethernet", PACER, false),
+            ("Ethernet", "vms_pp", true),
+            ("vEthernet", PACER, true),
+        ];
+        assert!(!scheduler_off(&switch, &["Ethernet", "vEthernet"]));
+        // A switch that is installed and not bound here excuses nothing.
+        let unbound = [("Wi-Fi", PACER, false), ("Wi-Fi", "vms_pp", false)];
+        assert!(scheduler_off(&unbound, &["Wi-Fi"]));
     }
 
     #[test]
