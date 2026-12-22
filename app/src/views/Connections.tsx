@@ -6,6 +6,7 @@ import {
   filterConnections,
   formatAge,
   groupByApp,
+  holdOrder,
   keyConnections,
   shownPort,
   sortConnections,
@@ -16,7 +17,7 @@ import {
   type SortKey,
 } from "../connections";
 import { connectionStream } from "../connectionsStream";
-import { hostPingText } from "../ping";
+import { hostPingText, type HostPing } from "../ping";
 import { demoConnections } from "../demo";
 import { formatRate } from "../format";
 import { rateUnit } from "../rateUnitStore";
@@ -116,15 +117,18 @@ export default function Connections(props: Props) {
   });
 
   // By address, so a result stays with its rows from frame to frame.
-  const [pings, setPings] = createSignal<ReadonlyMap<string, number | null | "wait">>(new Map());
-  const keepPing = (ip: string, result: number | null | "wait") => setPings((m) => new Map(m).set(ip, result));
-  const pingHost = (ip: string) => {
+  const [pings, setPings] = createSignal<ReadonlyMap<string, HostPing>>(new Map());
+  const keepPing = (ip: string, result: HostPing) => setPings((m) => new Map(m).set(ip, result));
+  // The last result, read out once rather than by every row that shares the address.
+  const [said, setSaid] = createSignal("");
+  const pingHost = (ip: string, host: string) => {
     if (pings().get(ip) === "wait") return;
     keepPing(ip, "wait");
-    invoke<number | null>("ping_host", { ip }).then(
-      (ms) => keepPing(ip, ms),
-      () => keepPing(ip, null),
-    );
+    const done = (result: HostPing) => {
+      keepPing(ip, result);
+      setSaid(`${host}: ${hostPingText(result)}`);
+    };
+    invoke<number | null>("ping_host", { ip }).then(done, () => done("failed"));
   };
 
   // Rows from before the service went away would look like a live list.
@@ -154,7 +158,17 @@ export default function Connections(props: Props) {
   const toggleAll = () =>
     setCollapsed(everyAppCollapsed() ? new Set<string>() : new Set<string>(groupByApp(sorted()).map((g) => g.app)));
   const byId = createMemo(() => new Map(entries().map((e) => [e.id, e])));
-  const ids = createMemo(() => entries().map((e) => e.id));
+  // The order holds while a ping button is aimed at, so that it does not move away.
+  const [pointed, setPointed] = createSignal(false);
+  const [focused, setFocused] = createSignal(false);
+  const order = createMemo<{ shape: string; ids: string[] }>((prev) => {
+    const next = entries().map((e) => e.id);
+    // A change the user asked for is shown at once, held or not.
+    const shape = JSON.stringify([props.connected, props.query, tcp(), udp(), internet(), local(), sortKey(), sortDir(), grouped(), [...collapsed()]]);
+    const hold = (pointed() || focused()) && prev?.shape === shape;
+    return { shape, ids: hold ? holdOrder(prev.ids, next) : next };
+  });
+  const ids = () => order().ids;
 
   const now = () => frame()?.unix_ms ?? 0;
   const omitted = () => shown()?.omitted ?? 0;
@@ -240,6 +254,26 @@ export default function Connections(props: Props) {
     );
   };
 
+  // Pings the address of its row. Only on the internet, and only on a click.
+  const PingButton = (p: { c: Connection }) => {
+    const host = () => p.c.host ?? p.c.remote_ip ?? "";
+    const result = () => pings().get(p.c.remote_ip ?? "");
+    return (
+      <Show when={props.inTauri && p.c.scope === "internet"}>
+        <button
+          type="button"
+          class="conn__ping"
+          classList={{ "conn__ping--done": result() !== undefined }}
+          title="Send 3 pings to this address. Many servers do not answer them."
+          aria-label={result() === undefined ? `Ping ${host()}` : `Ping ${host()}, ${hostPingText(result())}`}
+          onClick={() => pingHost(p.c.remote_ip!, host())}
+        >
+          {hostPingText(result())}
+        </button>
+      </Show>
+    );
+  };
+
   const RowCells = (p: { c: Connection }) => {
     const c = () => p.c;
     const hostTip = () => {
@@ -250,27 +284,16 @@ export default function Connections(props: Props) {
     return (
       <tr classList={{ "conn--closed": c().state === "closed" }}>
         <td class="conn__app">
-          <div class="conn__where">
-            <Show when={!grouped()}>
-              <div class="conn__who">
-                <Avatar app={c().app} name={c().name} />
+          <Show when={!grouped()} fallback={<PingButton c={c()} />}>
+            <div class="conn__who">
+              <Avatar app={c().app} name={c().name} />
+              {/* The button hangs under the name, so that it takes no width from it. */}
+              <span class="conn__label">
                 <span class="conn__name" title={c().app}>{c().name}</span>
-              </div>
-            </Show>
-            {/* About the address beside it, kept here because this column has the room. */}
-            <Show when={props.inTauri && c().scope === "internet"}>
-              <button
-                type="button"
-                class="conn__ping"
-                classList={{ "conn__ping--done": pings().has(c().remote_ip!) }}
-                title="Send 3 pings to this address. Many servers do not answer them."
-                aria-label={`Ping ${c().host ?? c().remote_ip}: ${hostPingText(pings().get(c().remote_ip!))}`}
-                onClick={() => pingHost(c().remote_ip!)}
-              >
-                {hostPingText(pings().get(c().remote_ip!))}
-              </button>
-            </Show>
-          </div>
+                <PingButton c={c()} />
+              </span>
+            </div>
+          </Show>
         </td>
         <td class="conn__cell" title={hostTip()}>
           <Show
@@ -366,7 +389,16 @@ export default function Connections(props: Props) {
                 </For>
               </tr>
             </thead>
-            <tbody>
+            <tbody
+              onPointerOver={(e) => setPointed(!!(e.target as Element).closest("tr:not(.conn__group) > td.conn__app"))}
+              onPointerLeave={() => setPointed(false)}
+              // Keyboard focus only: a click leaves focus behind, and the list would stay still.
+              onFocusIn={(e) => setFocused((e.target as Element).matches(".conn__ping:focus-visible"))}
+              onFocusOut={(e) => {
+                // Moving between buttons must not re-sort under the one about to be focused.
+                if (!(e.relatedTarget as Element | null)?.matches(".conn__ping")) setFocused(false);
+              }}
+            >
               <For
                 each={ids()}
                 fallback={
@@ -383,6 +415,7 @@ export default function Connections(props: Props) {
             </tbody>
           </table>
         </div>
+        <p class="visually-hidden" role="status">{said()}</p>
         <Show when={omitted() > 0}>
           <p class="conn__foot" role="status">{omitted().toLocaleString("en-US")} more not shown</p>
         </Show>

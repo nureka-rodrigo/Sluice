@@ -1,6 +1,6 @@
-//! The ping and dropout log. Only while the user has it on: the router and one
-//! address on the internet are pinged every few seconds, for as long as
-//! Sluice runs.
+//! Pings. The ping and dropout log, only while the user has it on: the router
+//! and one address on the internet are pinged every few seconds, for as long
+//! as Sluice runs. And the pings of one address, when the user clicks for them.
 
 use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -336,10 +336,35 @@ fn route() -> Route {
     }
 }
 
-/// The round trip to `to` in milliseconds, or `None` without an answer in a
-/// second.
-#[cfg(windows)]
+/// Nothing could be sent, which says nothing about the far end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Unsent;
+
+/// The round trip to `to` in milliseconds, or `None` without an answer.
 fn ping(to: Ipv4Addr) -> Option<u32> {
+    try_ping(to).ok().flatten()
+}
+
+/// What a call that returned `count` replies means.
+#[cfg(windows)]
+fn outcome(count: u32, status: u32, ms: u32) -> Result<Option<u32>, Unsent> {
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::NetworkManagement::IpHelper::IP_REQ_TIMED_OUT;
+
+    if count > 0 {
+        Ok((status == 0).then_some(ms))
+    // SAFETY: reads the calling thread's last error, set by the call just made.
+    } else if unsafe { GetLastError() } == IP_REQ_TIMED_OUT {
+        Ok(None)
+    } else {
+        Err(Unsent)
+    }
+}
+
+/// The same, waiting a second, and telling a silent far end from a ping that
+/// never left.
+#[cfg(windows)]
+fn try_ping(to: Ipv4Addr) -> Result<Option<u32>, Unsent> {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY,
@@ -353,7 +378,7 @@ fn ping(to: Ipv4Addr) -> Option<u32> {
     unsafe {
         let handle = IcmpCreateFile();
         if handle == INVALID_HANDLE_VALUE {
-            return None;
+            return Err(Unsent);
         }
         let count = IcmpSendEcho(
             handle,
@@ -365,15 +390,16 @@ fn ping(to: Ipv4Addr) -> Option<u32> {
             size_of_val(&reply) as u32,
             1_000,
         );
-        IcmpCloseHandle(handle);
         let first = &*reply.as_ptr().cast::<ICMP_ECHO_REPLY>();
-        (count > 0 && first.Status == 0).then_some(first.RoundTripTime)
+        let result = outcome(count, first.Status, first.RoundTripTime);
+        IcmpCloseHandle(handle);
+        result
     }
 }
 
 /// The same, over IPv6.
 #[cfg(windows)]
-fn ping6(to: Ipv6Addr) -> Option<u32> {
+fn try_ping6(to: Ipv6Addr) -> Result<Option<u32>, Unsent> {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         Icmp6CreateFile, Icmp6SendEcho2, IcmpCloseHandle, ICMPV6_ECHO_REPLY_LH,
@@ -395,7 +421,7 @@ fn ping6(to: Ipv6Addr) -> Option<u32> {
     unsafe {
         let handle = Icmp6CreateFile();
         if handle == INVALID_HANDLE_VALUE {
-            return None;
+            return Err(Unsent);
         }
         let count = Icmp6SendEcho2(
             handle,
@@ -411,25 +437,33 @@ fn ping6(to: Ipv6Addr) -> Option<u32> {
             size_of_val(&reply) as u32,
             1_000,
         );
-        IcmpCloseHandle(handle);
         let first = &*reply.as_ptr().cast::<ICMPV6_ECHO_REPLY_LH>();
-        (count > 0 && first.Status == 0).then_some(first.RoundTripTime)
+        let result = outcome(count, first.Status, first.RoundTripTime);
+        IcmpCloseHandle(handle);
+        result
     }
 }
 
 #[cfg(not(windows))]
-fn ping6(_to: Ipv6Addr) -> Option<u32> {
-    None
+fn try_ping6(_to: Ipv6Addr) -> Result<Option<u32>, Unsent> {
+    Err(Unsent)
 }
 
 /// The pings sent for one click.
 const TRIES: u32 = 3;
 
-/// The average round trip of those answered.
-fn average(one: impl Fn() -> Option<u32>) -> Option<u32> {
-    let answers: Vec<u32> = (0..TRIES).filter_map(|_| one()).collect();
-    let count = u32::try_from(answers.len()).ok().filter(|&n| n > 0)?;
-    Some(answers.iter().sum::<u32>() / count)
+/// The average round trip of those answered. `Err` when none could be sent.
+fn average(one: impl Fn() -> Result<Option<u32>, Unsent>) -> Result<Option<u32>, Unsent> {
+    let rounds: Vec<_> = (0..TRIES).map(|_| one()).collect();
+    if rounds.iter().all(Result::is_err) {
+        return Err(Unsent);
+    }
+    let answers: Vec<u32> = rounds
+        .into_iter()
+        .filter_map(|r| r.ok().flatten())
+        .collect();
+    let count = answers.len() as u32;
+    Ok((count > 0).then(|| answers.iter().sum::<u32>() / count))
 }
 
 /// An address that stands for one machine.
@@ -445,11 +479,12 @@ fn pingable(text: &str) -> Option<IpAddr> {
 pub async fn ping_host(ip: String) -> Result<Option<u32>, String> {
     let ip = pingable(&ip).ok_or("not an address that can be pinged")?;
     tauri::async_runtime::spawn_blocking(move || match ip {
-        IpAddr::V4(to) => average(|| ping(to)),
-        IpAddr::V6(to) => average(|| ping6(to)),
+        IpAddr::V4(to) => average(|| try_ping(to)),
+        IpAddr::V6(to) => average(|| try_ping6(to)),
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
+    .map_err(|Unsent| "could not send the pings".to_owned())
 }
 
 #[cfg(not(windows))]
@@ -458,8 +493,8 @@ fn route() -> Route {
 }
 
 #[cfg(not(windows))]
-fn ping(_to: Ipv4Addr) -> Option<u32> {
-    None
+fn try_ping(_to: Ipv4Addr) -> Result<Option<u32>, Unsent> {
+    Err(Unsent)
 }
 
 /// What the card shows.
@@ -626,7 +661,7 @@ mod tests {
     #[test]
     fn this_pc_answers_its_own_ping() {
         assert!(ping(Ipv4Addr::LOCALHOST).is_some());
-        assert!(ping6(Ipv6Addr::LOCALHOST).is_some());
+        assert!(matches!(try_ping6(Ipv6Addr::LOCALHOST), Ok(Some(_))));
     }
 
     #[test]
@@ -652,9 +687,10 @@ mod tests {
         let rounds = std::cell::Cell::new(0);
         let one = || {
             rounds.set(rounds.get() + 1);
-            [None, Some(20), Some(31)][rounds.get() as usize - 1]
+            [Ok(None), Ok(Some(20)), Ok(Some(31))][rounds.get() as usize - 1]
         };
-        assert_eq!(average(one), Some(25));
-        assert_eq!(average(|| None), None);
+        assert_eq!(average(one), Ok(Some(25)));
+        assert_eq!(average(|| Ok(None)), Ok(None));
+        assert_eq!(average(|| Err(Unsent)), Err(Unsent));
     }
 }

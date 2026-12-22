@@ -6,6 +6,7 @@ import {
   filterConnections,
   formatAge,
   groupByApp,
+  holdOrder,
   keyConnections,
   sortConnections,
   stateLabel,
@@ -254,4 +255,9 @@ test("emptyMessage when the service is running", () => {
   assert.equal(emptyMessage(true, " chrome ", false), "No connections match \u201cchrome\u201d");
   assert.equal(emptyMessage(true, "", true), "No connections match these filters.");
   assert.equal(emptyMessage(true, "", false), "No open connections.");
+});
+
+test("a held order keeps every row where it is", () => {
+  assert.deepEqual(holdOrder(["a", "b", "c"], ["c", "d", "a"]), ["a", "b", "c", "d"]);
+  assert.deepEqual(holdOrder([], ["a"]), ["a"]);
 });

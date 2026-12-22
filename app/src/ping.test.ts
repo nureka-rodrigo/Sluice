@@ -29,5 +29,6 @@ test("a connection's ping button", () => {
   assert.equal(hostPingText(undefined), "Ping");
   assert.equal(hostPingText("wait"), "Pinging…");
   assert.equal(hostPingText(null), "No answer");
+  assert.equal(hostPingText("failed"), "Could not ping");
   assert.equal(hostPingText(24), "24 ms");
 });

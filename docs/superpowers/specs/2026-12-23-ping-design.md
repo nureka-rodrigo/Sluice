@@ -26,9 +26,9 @@ In the service (always running, any user, a new protocol and table) or in the ap
 
 ## Limits
 
-IPv4 only. Nothing is noted while Sluice is closed altogether.
+The dropout log is IPv4 only. Nothing is noted while Sluice is closed altogether.
 
 ## Per-app ping
 
-A **Ping** button on each internet connection sends three pings to its address, over IPv4 or IPv6, and shows the average. Nothing is sent without the click. Passive round-trip times from Windows' TCP statistics were the other way: they cover TCP only, not the UDP that games use, and need the service to switch collection on for every connection.
+A **Ping** button on each internet connection sends three pings to its address, over IPv4 or IPv6, and shows the average, under the app's name. Nothing is sent without the click. The rows hold their order while the pointer is over the App column or a ping button has keyboard focus. Passive round-trip times from Windows' TCP statistics were the other way: they cover TCP only, not the UDP that games use, and need the service to switch collection on for every connection.
 
