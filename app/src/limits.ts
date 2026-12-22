@@ -34,7 +34,7 @@ export function withLimited(apps: AppStat[], reply: LimitsReply | null): AppStat
   return idle.length ? [...apps, ...idle] : apps;
 }
 
-/** The line on the Limited apps card, or `null` when nothing is blocked. A block that is off is not counted as one. */
+/** The count in the Top apps header, or `null` when nothing is blocked. A block that is off is not counted as one. */
 export function blockedNote(reply: LimitsReply | null): string | null {
   const rules = reply?.rules.filter((r) => r.blocked) ?? [];
   const off = rules.filter((r) => !r.active).length;

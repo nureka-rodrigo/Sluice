@@ -841,9 +841,6 @@ col.col-num {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* A card alone on the last line spans it. */
-.stats > :last-child:nth-child(4n + 1) { grid-column: 1 / -1; }
-
 .live-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
@@ -945,6 +942,7 @@ col.col-num {
   line-height: 24px;
   font-weight: 500;
 }
+.panel__note { color: var(--md-sys-color-on-surface-variant); }
 .panel__empty {
   margin: 0;
   padding: 24px 0;

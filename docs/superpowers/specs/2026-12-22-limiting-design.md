@@ -33,7 +33,7 @@ The user can block an app from the network, or cap how fast it uploads, so one a
 
 **Where the controls are** (v1 design, sections 8.0 and 8.1)
 - Top apps rows and the Apps screen.
-- A "Limited apps" card: "N upload-capped · N blocked". Clicking it opens Apps.
+- The Top apps header counts them: "N blocked", with upload caps added when they ship. No stat card of its own, so the top row stays at four *(user decision, 2026-12-22)*.
 - Apps always lists limited apps, even with no traffic, so a blocked app can be unblocked.
 - Controls are hidden until their PR ships, and disabled when the service is not reachable.
 
@@ -89,7 +89,7 @@ Not tested: a stored policy after a Windows restart, a path written in lower cas
 - Version-folder matching goes in `sluice-core`, so phase A alerts can reuse it.
 - Store apps: check that a path rule blocks them. If not, hide the switch for them.
 
-**PR 1, block:** storage, service check, protocol, setting, block switch, Limited apps card, uninstall cleanup.
+**PR 1, block:** storage, service check, protocol, setting, block switch, blocked count, uninstall cleanup.
 **PR 2, caps:** QoS rules and the cap control.
 
 ## 7. Verification

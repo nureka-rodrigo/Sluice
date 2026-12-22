@@ -6,7 +6,7 @@ import { filterApps } from "../filter";
 import { formatBytes, formatRate } from "../format";
 import { rateUnit } from "../rateUnitStore";
 import { monthQuery, monthStartLabel, rangeLabel, rangeQuery, replySeries, totals, type RangeId } from "../historyData";
-import { BlockIcon, CloseIcon, ConnectionsIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
+import { CloseIcon, ConnectionsIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
 import { blockedNote } from "../limits";
 import { limits } from "../limitsStore";
 import { avatarLetter, connectionsCard, peakLine, topApps } from "../live";
@@ -224,24 +224,6 @@ export default function Live(props: Props) {
             />
           )}
         </Show>
-        <Show when={blockedNote(limits())}>
-          {(note) => (
-            <button
-              type="button"
-              class="stat card stat--action"
-              aria-label={`Limited apps: ${note()}. Opens the Apps screen.`}
-              onClick={props.onSeeAll}
-            >
-              <StatBody
-                icon={<BlockIcon size={24} />}
-                tone="primary"
-                label="Limited apps"
-                value={String(limits()?.rules.length ?? 0)}
-                note={note()}
-              />
-            </button>
-          )}
-        </Show>
       </section>
 
       <section class="live-row">
@@ -267,6 +249,7 @@ export default function Live(props: Props) {
         <div class="card panel">
           <div class="panel__head">
             <h2 class="panel__title">Top apps</h2>
+            <Show when={blockedNote(limits())}>{(note) => <span class="panel__note">{note()}</span>}</Show>
             <button type="button" class="text-btn" onClick={props.onSeeAll}>See all apps</button>
           </div>
           <div class="top-apps-wrap">

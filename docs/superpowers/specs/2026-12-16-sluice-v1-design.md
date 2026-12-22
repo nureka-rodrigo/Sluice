@@ -210,7 +210,7 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
    - **Download** rate, with "Peak today".
    - **Upload** rate, with "Peak today".
    - **Active connections** (live), with "across N apps": open TCP connections plus UDP flows with traffic in the last 30 s, listeners not counted. Clicking it, or Enter or Space on it, opens Connections. "N countries" still needs the opt-in, offline GeoIP database (rule 3); without it the card shows apps only.
-   - **Limited apps**, with "N upload-capped · N blocked". Shown once Limiting exists (after v1).
+   - **Used this month**, or "Since sluiced started" without history. Limited apps have no card: the Top apps header counts them *(user decision, 2026-12-22)*.
 2. **Network activity chart:**
    - Download as a filled area and upload as a line, on a shared axis. Both lines are solid and the same weight; colour tells them apart.
    - A legend, and the last 10 minutes in Live mode. Other ranges come from history.
@@ -244,7 +244,7 @@ The finished v1 app should look and feel like this mockup: a rich Material Desig
 | Shell, drawer, top bar, Live dashboard stat cards (rates), activity chart (Live), top apps (rates) | Phase 2 (GUI v1) on today's data, plus peak-today and daemon self-stats in the snapshot |
 | Active connections card, Connections screen | Connections view (phase 2, done) |
 | Ranges 1 h / 24 h / 7 d, Used this month, History screen | History (phase 3) |
-| Upload cap chip, Block switch, Limited apps card | Limiting and block (phase 4, after v1; hidden until then) |
+| Upload cap chip, Block switch, blocked count | Limiting and block (phase 4, after v1; hidden until then) |
 | Recent alerts, bell | Alerts (phase A) |
 | Countries | Opt-in GeoIP |
 
