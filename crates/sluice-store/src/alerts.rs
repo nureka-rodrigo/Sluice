@@ -1,0 +1,416 @@
+//! Alerts the service raises, and the programs it has seen online.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use sluice_core::{version_key, AppId};
+
+use crate::traffic::HOUR;
+use crate::{Result, Store, DAY, DAY_RETENTION_DAYS};
+
+/// How long an alert is kept.
+pub const ALERT_KEEP_DAYS: i64 = 31;
+/// The most alerts of each kind kept, the oldest dropped first, so that many
+/// of one kind cannot push out the other.
+pub const MAX_ALERTS: i64 = 500;
+/// The most one query returns.
+pub const MAX_ALERT_ROWS: i64 = 100;
+/// How far back an app's usual upload is measured.
+pub const UPLOAD_HISTORY_DAYS: i64 = 14;
+
+/// Longest path and name an alert carries, in characters, as in the live view.
+const MAX_PATH_CHARS: usize = 1024;
+const MAX_NAME_CHARS: usize = 256;
+/// The most programs remembered, those unseen the longest dropped first.
+const MAX_PROGRAMS: i64 = 20_000;
+
+/// The `settings` key for when new-app alerts begin after a fresh install.
+const QUIET_UNTIL: &str = "alerts_quiet_until";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlertKind {
+    /// A program's first internet traffic.
+    NewApp,
+    /// Far more upload than the app usually does.
+    UnusualUpload,
+}
+
+impl AlertKind {
+    fn code(self) -> i64 {
+        match self {
+            Self::NewApp => 0,
+            Self::UnusualUpload => 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alert {
+    /// Rises with each alert and is never used again.
+    pub id: i64,
+    /// Unix seconds.
+    pub at: i64,
+    pub kind: AlertKind,
+    /// The executable's path when the alert was raised.
+    pub app: String,
+    pub name: String,
+    /// Bytes uploaded, for an unusual upload.
+    pub bytes: u64,
+}
+
+fn cut(s: &str, max: usize) -> &str {
+    s.char_indices().nth(max).map_or(s, |(end, _)| &s[..end])
+}
+
+/// What makes two paths the same program: an update into a new version folder
+/// is not a new one.
+pub fn program_key(path: &str) -> String {
+    cut(&version_key(&AppId(path.to_owned())), MAX_PATH_CHARS).to_owned()
+}
+
+fn insert_alert(
+    conn: &Connection,
+    now_secs: i64,
+    kind: AlertKind,
+    app: &str,
+    name: &str,
+    bytes: u64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO alerts (at, kind, app, name, program, bytes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            now_secs,
+            kind.code(),
+            cut(app, MAX_PATH_CHARS),
+            cut(name, MAX_NAME_CHARS),
+            program_key(app),
+            i64::try_from(bytes).unwrap_or(i64::MAX)
+        ],
+    )?;
+    conn.execute(
+        "DELETE FROM alerts WHERE kind = ?1 AND id <= (
+             SELECT id FROM alerts WHERE kind = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)",
+        params![kind.code(), MAX_ALERTS],
+    )?;
+    Ok(())
+}
+
+impl Store {
+    /// Set up alerts in a database that has had none: `found` is the schema
+    /// it was opened with. Programs already in the history are not new. With
+    /// no traffic history to learn them from (a fresh install, or one from
+    /// before it was kept), the first day is quiet while everything appears.
+    pub(crate) fn start_alerts(&self, found: i64) -> Result<()> {
+        if found < 3 {
+            return self.quiet_for_a_day();
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "SELECT path FROM apps WHERE id IN (
+                     SELECT app_id FROM traffic_minute WHERE scope = 0
+                     UNION SELECT app_id FROM traffic_hour WHERE scope = 0
+                     UNION SELECT app_id FROM traffic_day WHERE scope = 0)",
+            )?;
+            let mut add = tx.prepare(
+                "INSERT OR IGNORE INTO known_programs (program, seen)
+                 VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))",
+            )?;
+            let mut paths = stmt.query([])?;
+            while let Some(row) = paths.next()? {
+                add.execute(params![program_key(&row.get::<_, String>(0)?)])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn quiet_for_a_day(&self) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value)
+             VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER) + ?2)",
+            params![QUIET_UNTIL, DAY],
+        )?;
+        Ok(())
+    }
+
+    /// End the quiet day after a fresh install at once. For tests, which
+    /// make their database just now.
+    #[doc(hidden)]
+    pub fn end_quiet(&self) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM settings WHERE key = ?1", params![QUIET_UNTIL])?;
+        Ok(())
+    }
+
+    /// Note that the program at `app` was online, and raise an alert if this
+    /// is the first time, outside the quiet day.
+    pub fn saw_online(&self, app: &str, name: &str, now_secs: i64) -> Result<()> {
+        let program = program_key(app);
+        // Together, so a program is never taken as known without its alert.
+        let tx = self.conn.unchecked_transaction()?;
+        let new = tx.execute(
+            "INSERT OR IGNORE INTO known_programs (program, seen) VALUES (?1, ?2)",
+            params![program, now_secs],
+        )? == 1;
+        if new {
+            let quiet_until: Option<i64> = tx
+                .query_row(
+                    "SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1",
+                    params![QUIET_UNTIL],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            // More than a day ahead means the clock was wrong when it was set.
+            let quiet =
+                quiet_until.is_some_and(|until| now_secs < until && until <= now_secs + DAY);
+            if !quiet {
+                insert_alert(&tx, now_secs, AlertKind::NewApp, app, name, 0)?;
+            }
+        } else {
+            tx.execute(
+                "UPDATE known_programs SET seen = ?2 WHERE program = ?1 AND seen < ?2 - ?3",
+                params![program, now_secs, DAY],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The average upload off the local network of `program` in an hour it did
+    /// so, over the days before `before_hour` (a unix hour). `None` with no
+    /// earlier history.
+    pub fn upload_per_active_hour(&self, program: &str, before_hour: i64) -> Result<Option<u64>> {
+        let mut stmt = self.conn.prepare("SELECT id, path FROM apps")?;
+        let ids = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .filter_map(|row| match row {
+                Ok((id, path)) => (program_key(&path) == program).then(|| Ok(id.to_string())),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        if ids.is_empty() {
+            return Ok(None);
+        }
+        // The ids are numbers read from the table just above. Bytes with no
+        // address (scope 2) count, as they do against a data plan.
+        let sql = format!(
+            "SELECT COALESCE(SUM(up), 0), COUNT(DISTINCT hour) FROM traffic_hour
+             WHERE hour >= ?1 AND hour < ?2 AND scope != 1 AND up > 0 AND app_id IN ({})",
+            ids.join(",")
+        );
+        let from = before_hour - UPLOAD_HISTORY_DAYS * DAY / HOUR;
+        let (up, hours): (i64, i64) =
+            self.conn.query_row(&sql, params![from, before_hour], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?;
+        Ok((hours > 0).then(|| u64::try_from(up / hours).unwrap_or(0)))
+    }
+
+    /// Whether `program` has had an alert of `kind` in the day up to `now_secs`.
+    pub fn alerted_today(&self, kind: AlertKind, program: &str, now_secs: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM alerts
+                 WHERE kind = ?1 AND program = ?2 AND at > ?3 - ?4 AND at <= ?3)",
+            params![kind.code(), program, now_secs, DAY],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Raise an alert. `bytes` is 0 where it says nothing.
+    pub fn add_alert(
+        &self,
+        now_secs: i64,
+        kind: AlertKind,
+        app: &str,
+        name: &str,
+        bytes: u64,
+    ) -> Result<()> {
+        insert_alert(&self.conn, now_secs, kind, app, name, bytes)
+    }
+
+    /// The oldest alerts numbered above `after`, oldest first, and the number
+    /// of the newest one there is (0 with none). Ask again after the last one
+    /// until its number is that newest one.
+    pub fn alerts_after(&self, after: i64) -> Result<(Vec<Alert>, i64)> {
+        let latest = self
+            .conn
+            .query_row("SELECT COALESCE(MAX(id), 0) FROM alerts", [], |r| r.get(0))?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, at, kind, app, name, bytes FROM alerts
+             WHERE id > ?1 ORDER BY id LIMIT ?2",
+        )?;
+        let alerts = stmt
+            .query_map(params![after, MAX_ALERT_ROWS], |r| {
+                Ok(Alert {
+                    id: r.get(0)?,
+                    at: r.get(1)?,
+                    kind: if r.get::<_, i64>(2)? == AlertKind::NewApp.code() {
+                        AlertKind::NewApp
+                    } else {
+                        AlertKind::UnusualUpload
+                    },
+                    app: r.get(3)?,
+                    name: r.get(4)?,
+                    bytes: u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok((alerts, latest))
+    }
+
+    pub(crate) fn prune_alerts(&self, now_secs: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM alerts WHERE at < ?1",
+            params![now_secs - ALERT_KEEP_DAYS * DAY],
+        )?;
+        // As long as the history of the apps themselves.
+        self.conn.execute(
+            "DELETE FROM known_programs WHERE seen < ?1",
+            params![now_secs - DAY_RETENTION_DAYS * DAY],
+        )?;
+        self.conn.execute(
+            "DELETE FROM known_programs WHERE program IN (
+                 SELECT program FROM known_programs ORDER BY seen DESC LIMIT -1 OFFSET ?1)",
+            params![MAX_PROGRAMS],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Scope, TrafficRow};
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn moved<'a>(app: &'a str, scope: Scope, up: u64) -> TrafficRow<'a> {
+        TrafficRow {
+            app,
+            app_name: "A",
+            host: "example.com",
+            kind: "HTTPS",
+            scope,
+            up,
+            down: 1,
+        }
+    }
+
+    fn apps_alerted(s: &Store) -> Vec<String> {
+        let (alerts, _) = s.alerts_after(0).unwrap();
+        alerts.into_iter().map(|a| a.app).collect()
+    }
+
+    #[test]
+    fn a_program_is_new_once_and_quietly_on_a_fresh_install() {
+        let s = Store::open_in_memory().unwrap();
+        // The database was made just now.
+        let now: i64 = s
+            .conn
+            .query_row("SELECT CAST(strftime('%s', 'now') AS INTEGER)", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        s.saw_online(r"c:\early.exe", "E", now).unwrap();
+        s.saw_online(r"c:\early.exe", "E", now + 2 * DAY).unwrap();
+        s.saw_online(r"c:\late\app-1.0\a.exe", "A", now + 2 * DAY)
+            .unwrap();
+        s.saw_online(r"c:\late\app-1.1\a.exe", "A", now + 2 * DAY)
+            .unwrap();
+        assert_eq!(apps_alerted(&s), [r"c:\late\app-1.0\a.exe"]);
+        // A clock that was far ahead at install does not silence it for good.
+        s.saw_online(r"c:\back.exe", "B", now - 40 * DAY).unwrap();
+        assert_eq!(apps_alerted(&s).len(), 2);
+    }
+
+    #[test]
+    fn upgrading_knows_the_programs_already_online() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.add_traffic_batch(
+            NOW,
+            0,
+            &[
+                moved(r"c:\app-1.0.1\a.exe", Scope::Internet, 1),
+                moved(r"c:\lan.exe", Scope::Local, 1),
+            ],
+        )
+        .unwrap();
+        s.conn
+            .execute_batch(
+                "DROP TABLE alerts; DROP TABLE known_programs; DELETE FROM settings;
+                 PRAGMA user_version=5",
+            )
+            .unwrap();
+        let s = Store::init(s.conn).unwrap();
+        // No quiet day, and only what was on the internet counts as known.
+        s.saw_online(r"c:\app-1.0.2\a.exe", "A", NOW).unwrap();
+        s.saw_online(r"c:\lan.exe", "L", NOW).unwrap();
+        assert_eq!(apps_alerted(&s), [r"c:\lan.exe"]);
+    }
+
+    #[test]
+    fn the_usual_upload_is_per_hour_online_across_versions() {
+        let mut s = Store::open_in_memory().unwrap();
+        let hour = NOW / HOUR;
+        let mut add = |hours_ago: i64, app: &str, up| {
+            s.add_traffic_batch(
+                (hour - hours_ago) * HOUR,
+                0,
+                &[moved(app, Scope::Internet, up)],
+            )
+            .unwrap();
+        };
+        add(30, r"c:\app-1.0.0\a.exe", 100);
+        add(2, r"c:\app-1.0.1\a.exe", 300);
+        // Too old, and the window being judged.
+        add(15 * 24, r"c:\app-1.0.0\a.exe", 1_000_000);
+        add(0, r"c:\app-1.0.1\a.exe", 1_000_000);
+        let key = r"c:\app-*\a.exe";
+        assert_eq!(s.upload_per_active_hour(key, hour).unwrap(), Some(200));
+        assert_eq!(s.upload_per_active_hour(r"c:\b.exe", hour).unwrap(), None);
+    }
+
+    #[test]
+    fn alerts_are_paged_from_the_oldest_and_bounded_by_kind() {
+        let s = Store::open_in_memory().unwrap();
+        assert_eq!(s.alerts_after(0).unwrap(), (Vec::new(), 0));
+        s.add_alert(NOW - 32 * DAY, AlertKind::NewApp, r"c:\old.exe", "Old", 0)
+            .unwrap();
+        let long = format!(r"c:\up-1.0\{}.exe", "a".repeat(2000));
+        s.add_alert(NOW, AlertKind::UnusualUpload, &long, &"n".repeat(999), 7)
+            .unwrap();
+        let (alerts, latest) = s.alerts_after(1).unwrap();
+        assert_eq!(latest, 2);
+        assert_eq!((alerts[0].id, alerts[0].bytes), (2, 7));
+        assert_eq!(alerts[0].app.len(), MAX_PATH_CHARS);
+        assert_eq!(alerts[0].name.len(), MAX_NAME_CHARS);
+        let program = program_key(&long);
+        let today = |kind, at| s.alerted_today(kind, &program, at).unwrap();
+        assert!(today(AlertKind::UnusualUpload, NOW + 60));
+        assert!(!today(AlertKind::NewApp, NOW + 60));
+        assert!(!today(AlertKind::UnusualUpload, NOW + 2 * DAY));
+        // Raised while the clock was ahead.
+        assert!(!today(AlertKind::UnusualUpload, NOW - 2 * DAY));
+
+        s.prune_alerts(NOW).unwrap();
+        assert_eq!(s.alerts_after(0).unwrap().0.len(), 1);
+        for _ in 0..MAX_ALERTS + 5 {
+            s.add_alert(NOW, AlertKind::NewApp, r"c:\a.exe", "A", 0)
+                .unwrap();
+        }
+        // The flood of new apps left the upload alert alone.
+        let (mut after, mut seen) = (0, Vec::new());
+        loop {
+            let (page, latest) = s.alerts_after(after).unwrap();
+            assert!(page.len() as i64 <= MAX_ALERT_ROWS);
+            after = page.last().unwrap().id;
+            seen.extend(page);
+            if after == latest {
+                break;
+            }
+        }
+        assert_eq!(seen.len() as i64, MAX_ALERTS + 1);
+        assert_eq!(seen[0].kind, AlertKind::UnusualUpload);
+        assert!(seen.windows(2).all(|w| w[0].id < w[1].id));
+    }
+}

@@ -9,7 +9,12 @@
 //! gives at write time, so "since the 1st" and daily bars follow the user's
 //! calendar. Schema v1 keyed days by UTC; nothing ever wrote it.
 
+mod alerts;
 mod traffic;
+
+pub use alerts::{
+    program_key, Alert, AlertKind, ALERT_KEEP_DAYS, MAX_ALERTS, MAX_ALERT_ROWS, UPLOAD_HISTORY_DAYS,
+};
 
 pub use traffic::{
     HostUsage, KindUsage, OpenMinute, Scope, ScopeTotals, Totals, TrafficFilter, TrafficQuery,
@@ -21,7 +26,7 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -126,6 +131,20 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- Schema v6: alerts, and the programs seen online (see alerts.rs).
+CREATE TABLE IF NOT EXISTS alerts (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT, -- never used again
+    at      INTEGER NOT NULL, -- unix seconds
+    kind    INTEGER NOT NULL, -- 0 new app, 1 unusual upload
+    app     TEXT NOT NULL,
+    name    TEXT NOT NULL,
+    program TEXT NOT NULL,
+    bytes   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS known_programs (
+    program TEXT PRIMARY KEY,
+    seen    INTEGER NOT NULL -- unix seconds, to within a day
+) WITHOUT ROWID;
 ";
 
 /// The `settings` key for asking for admin approval to change limits.
@@ -242,8 +261,16 @@ impl Store {
             });
         }
         conn.execute_batch(SCHEMA)?;
-        conn.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}"))?;
-        Ok(Self { conn })
+        let store = Self { conn };
+        if found < 6 && store.start_alerts(found).is_err() {
+            // Alerts are not worth losing history and limits over: forget
+            // what could not be learned, quietly.
+            let _ = store.quiet_for_a_day();
+        }
+        store
+            .conn
+            .execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}"))?;
+        Ok(store)
     }
 
     /// Every stored limit, ordered by path.
@@ -517,6 +544,7 @@ impl Store {
         self.conn
             .execute("DELETE FROM usage_day WHERE day < ?1", params![day_cutoff])?;
         self.prune_traffic(now_secs, day_cutoff)?;
+        self.prune_alerts(now_secs)?;
         self.conn.execute(
             "DELETE FROM apps WHERE id NOT IN (SELECT app_id FROM usage_minute)
                                 AND id NOT IN (SELECT app_id FROM usage_day)
