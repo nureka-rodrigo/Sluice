@@ -2978,7 +2978,8 @@ name = "sluice-limit-win"
 version = "0.2.0"
 dependencies = [
  "sluice-core",
- "tracing",
+ "sluice-ipc",
+ "windows 0.62.2",
 ]
 
 [[package]]
