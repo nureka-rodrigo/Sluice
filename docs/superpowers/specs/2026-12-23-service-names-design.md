@@ -8,8 +8,9 @@ Date: 2026-12-23. All choices here are proposals made while the user was away, a
 
 ## Behaviour
 
-- In Connections, a `svchost` row is named by the services its process runs: one or two in full, then a count. Grouping by app splits `svchost` into one group for each name.
-- The app asks Windows every 10 seconds while the screen is open. It needs no admin rights, and the service and its protocol are unchanged.
+- In Connections, a `svchost` row is named by the services its process runs: one or two in full, then a count. All of them are in the tooltip and found by the search.
+- Grouping by app makes one group for each `svchost` process, so that a group does not move or unfold when its name arrives.
+- The app asks Windows every 10 seconds while the screen is shown, and at once, at most every second, for a process it does not know. It needs no admin rights, and the service and its protocol are unchanged.
 
 ## Not covered
 

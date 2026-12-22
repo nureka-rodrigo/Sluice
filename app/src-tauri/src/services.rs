@@ -1,16 +1,7 @@
 //! Which Windows services each process runs, so that the many `svchost`
 //! processes can be told apart. Asking needs no admin rights.
 
-use std::collections::{BTreeMap, HashMap};
-
-/// The names shown for a process: two in full, then a count.
-fn label(mut names: Vec<String>) -> String {
-    names.sort_unstable();
-    match names.len() {
-        0..=2 => names.join(", "),
-        n => format!("{} and {} more", names[0], n - 1),
-    }
-}
+use std::collections::BTreeMap;
 
 /// A per-user service carries its session's suffix, as in `Clipboard_4f2a1`.
 fn without_suffix(name: &str) -> &str {
@@ -20,9 +11,10 @@ fn without_suffix(name: &str) -> &str {
     }
 }
 
-/// The running services, by the process that hosts them.
+/// The running services, by the process that hosts them. `None` when Windows
+/// would not list them all.
 #[cfg(windows)]
-fn running() -> BTreeMap<u32, Vec<String>> {
+fn running() -> Option<BTreeMap<u32, Vec<String>>> {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_MORE_DATA};
     use windows_sys::Win32::System::Services::{
         CloseServiceHandle, EnumServicesStatusExW, OpenSCManagerW, ENUM_SERVICE_STATUS_PROCESSW,
@@ -43,8 +35,9 @@ fn running() -> BTreeMap<u32, Vec<String>> {
             SC_MANAGER_ENUMERATE_SERVICE,
         );
         if manager.is_null() {
-            return found;
+            return None;
         }
+        let mut whole = true;
         let mut resume = 0;
         loop {
             let (mut needed, mut count) = (0, 0);
@@ -61,6 +54,7 @@ fn running() -> BTreeMap<u32, Vec<String>> {
                 std::ptr::null(),
             ) != 0;
             if !done && GetLastError() != ERROR_MORE_DATA {
+                whole = false;
                 break;
             }
             let entries = std::slice::from_raw_parts(
@@ -84,35 +78,31 @@ fn running() -> BTreeMap<u32, Vec<String>> {
             }
         }
         CloseServiceHandle(manager);
+        whole.then_some(found)
     }
-    found
 }
 
 #[cfg(not(windows))]
-fn running() -> BTreeMap<u32, Vec<String>> {
-    BTreeMap::new()
+fn running() -> Option<BTreeMap<u32, Vec<String>>> {
+    None
 }
 
-/// The services of each process that runs any, as text.
+/// The services of each process that runs any, by name.
 #[tauri::command]
-pub async fn service_names() -> HashMap<u32, String> {
-    running()
-        .into_iter()
-        .map(|(pid, names)| (pid, label(names)))
-        .collect()
+pub async fn service_names() -> Result<BTreeMap<u32, Vec<String>>, String> {
+    let listed = tauri::async_runtime::spawn_blocking(running)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut listed = listed.ok_or("could not list the services")?;
+    for names in listed.values_mut() {
+        names.sort_unstable();
+    }
+    Ok(listed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_process_is_named_by_its_services() {
-        let names = |list: &[&str]| label(list.iter().map(|&s| s.to_owned()).collect());
-        assert_eq!(names(&["Windows Update"]), "Windows Update");
-        assert_eq!(names(&["b", "a"]), "a, b");
-        assert_eq!(names(&["c", "b", "a"]), "a and 2 more");
-    }
 
     #[test]
     fn a_session_suffix_is_not_part_of_the_name() {
@@ -127,6 +117,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn this_pc_runs_services() {
-        assert!(running().values().any(|names| !names.is_empty()));
+        assert!(running().unwrap().values().any(|names| !names.is_empty()));
     }
 }

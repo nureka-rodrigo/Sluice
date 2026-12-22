@@ -8,6 +8,7 @@ import {
   groupByApp,
   holdOrder,
   nameServices,
+  nameTip,
   keyConnections,
   sortConnections,
   stateLabel,
@@ -263,7 +264,7 @@ test("a held order keeps every row where it is", () => {
   assert.deepEqual(holdOrder([], ["a"]), ["a"]);
 });
 
-test("svchost rows are named and grouped by their services", () => {
+test("svchost rows are named by their services and grouped by process", () => {
   const svchost = "c:\\windows\\system32\\svchost.exe";
   const rows = [
     conn({ app: svchost, name: "svchost", pid: 4 }),
@@ -271,10 +272,11 @@ test("svchost rows are named and grouped by their services", () => {
     conn({ app: svchost, name: "svchost", pid: 6 }),
     conn({ app: "a", name: "A", pid: 4 }),
   ];
-  const named = nameServices(rows, new Map([[4, "Windows Update"], [5, "DNS Client"]]));
-  assert.deepEqual(named.map((c) => c.name), ["Windows Update", "DNS Client", "svchost", "A"]);
-  const groups = groupByApp(named);
-  assert.deepEqual(groups.map((g) => g.name), ["Windows Update", "DNS Client", "svchost", "A"]);
-  assert.equal(new Set(groups.map((g) => g.key)).size, 4);
-  assert.deepEqual(visibleRows(groups[0], new Set([groups[1].key])), groups[0].rows);
+  const named = nameServices(rows, new Map([[4, ["Windows Update"]], [5, ["DCOM", "Plug and Play", "Power"]]]));
+  assert.deepEqual(named.map((c) => c.name), ["Windows Update", "DCOM and 2 more", "svchost", "A"]);
+  assert.equal(nameTip(named[1]), `DCOM\nPlug and Play\nPower\n${svchost}`);
+  assert.equal(filterConnections(named, { text: "plug and", tcp: true, udp: true, internet: true, local: true }).length, 1);
+  // The same groups before the names arrive as after, so none moves or unfolds.
+  assert.deepEqual(groupByApp(named).map((g) => g.key), groupByApp(rows).map((g) => g.key));
+  assert.equal(new Set(groupByApp(named).map((g) => g.key)).size, 4);
 });

@@ -85,7 +85,7 @@ export interface Connection {
   /** Already open when sluiced started, so `first_seen_ms` is a lower bound. */
   before_start: boolean;
   /** Added by the app to a `svchost` row, never sent by the service. */
-  service?: string;
+  services?: string[];
 }
 
 export interface ConnectionsFrame {

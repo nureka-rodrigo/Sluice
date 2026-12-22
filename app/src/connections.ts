@@ -17,6 +17,7 @@ export interface AppGroup {
   key: string;
   app: string;
   name: string;
+  services?: string[];
   count: number;
   /** Summed rates, bytes per second. */
   down: number;
@@ -112,26 +113,44 @@ export function filterConnections(rows: Connection[], q: Filter): Connection[] {
     if (c.scope === "internet" && !q.internet) return false;
     if (c.scope === "local" && !q.local) return false;
     if (text === "") return true;
-    return [c.name, c.app, c.host, c.remote_ip].some((s) => s !== null && s.toLowerCase().includes(text));
+    return [c.name, c.app, c.host, c.remote_ip, ...(c.services ?? [])].some(
+      (s) => s !== null && s.toLowerCase().includes(text),
+    );
   });
 }
 
+/** Whether a row is one of the many processes that run Windows services. */
+export function isServiceHost(c: Connection): boolean {
+  return c.app.toLowerCase().endsWith("\\svchost.exe");
+}
+
+/** What a process is called by its services: two in full, then a count. */
+function serviceLabel(names: string[]): string {
+  return names.length > 2 ? `${names[0]} and ${names.length - 1} more` : names.join(", ");
+}
+
 /** A `svchost` row under the name of the services its process runs, where they are known. */
-export function nameServices(rows: Connection[], services: ReadonlyMap<number, string>): Connection[] {
+export function nameServices(rows: Connection[], services: ReadonlyMap<number, string[]>): Connection[] {
   return rows.map((c) => {
-    const service = c.app.toLowerCase().endsWith("\\svchost.exe") ? services.get(c.pid) : undefined;
-    return service === undefined ? c : { ...c, name: service, service };
+    const names = isServiceHost(c) ? services.get(c.pid) : undefined;
+    return names?.length ? { ...c, name: serviceLabel(names), services: names } : c;
   });
+}
+
+/** What a name stands for, in full. */
+export function nameTip(c: { app: string; services?: string[] }): string {
+  return [...(c.services ?? []), c.app].join("\n");
 }
 
 /** Rows grouped under their app, in the order each app first appears. */
 export function groupByApp(rows: Connection[]): AppGroup[] {
   const groups = new Map<string, AppGroup>();
   for (const c of rows) {
-    const key = c.service === undefined ? c.app : `${c.app}|${c.service}`;
+    // By process, not by name: a name arrives late and can change.
+    const key = isServiceHost(c) ? `${c.app}|${c.pid}` : c.app;
     let g = groups.get(key);
     if (!g) {
-      g = { key, app: c.app, name: c.name, count: 0, down: 0, up: 0, rows: [] };
+      g = { key, app: c.app, name: c.name, services: c.services, count: 0, down: 0, up: 0, rows: [] };
       groups.set(key, g);
     }
     g.count += 1;

@@ -15,7 +15,9 @@ import {
   visibleRows,
   type AppGroup,
   type SortKey,
+  isServiceHost,
   nameServices,
+  nameTip,
 } from "../connections";
 import { connectionStream } from "../connectionsStream";
 import { hostPingText, type HostPing } from "../ping";
@@ -135,21 +137,32 @@ export default function Connections(props: Props) {
   // Rows from before the service went away would look like a live list.
   createEffect(on(() => props.connected, (c) => !c && setFrame(null), { defer: true }));
 
-  // Which services each svchost process runs. They change seldom.
-  const [services, setServices] = createSignal<ReadonlyMap<number, string>>(new Map());
-  onMount(() => {
-    if (!props.inTauri) return;
-    const load = () =>
-      invoke<Record<string, string>>("service_names").then(
-        (names) => setServices(new Map(Object.entries(names).map(([pid, name]) => [Number(pid), name]))),
+  const shown = () => (props.connected ? frame() : null);
+  // Which services each svchost process runs. Those of a process that has gone
+  // are kept, for its rows that are still fading out.
+  const [services, setServices] = createSignal<ReadonlyMap<number, string[]>>(new Map());
+  let asking = false;
+  let asked = 0;
+  const loadServices = () => {
+    if (!props.inTauri || !props.connected || document.hidden || asking) return;
+    asking = true;
+    asked = Date.now();
+    invoke<Record<string, string[]>>("service_names")
+      .then(
+        (names) => setServices((old) => new Map([...old, ...Object.entries(names).map(([pid, list]) => [Number(pid), list] as const)])),
         () => {},
-      );
-    void load();
-    const timer = setInterval(() => void load(), 10_000);
+      )
+      .finally(() => (asking = false));
+  };
+  onMount(() => {
+    const timer = setInterval(loadServices, 10_000);
     onCleanup(() => clearInterval(timer));
   });
-
-  const shown = () => (props.connected ? frame() : null);
+  // A process not listed yet is asked about at once, at most once a second.
+  createEffect(() => {
+    const unknown = shown()?.rows.some((c) => isServiceHost(c) && !services().has(c.pid));
+    if (unknown && Date.now() - asked > 1_000) loadServices();
+  });
   const named = createMemo(() => nameServices(shown()?.rows ?? [], services()));
   const filtered = createMemo(() =>
     filterConnections(named(), { text: props.query, tcp: tcp(), udp: udp(), internet: internet(), local: local() }),
@@ -182,7 +195,8 @@ export default function Connections(props: Props) {
     // A change the user asked for is shown at once, held or not.
     const shape = JSON.stringify([props.connected, props.query, tcp(), udp(), internet(), local(), sortKey(), sortDir(), grouped(), [...collapsed()]]);
     const hold = (pointed() || focused()) && prev?.shape === shape;
-    return { shape, ids: hold ? holdOrder(prev.ids, next) : next };
+    // New rows wait while grouped: at the end they would sit under another app.
+    return { shape, ids: hold ? (grouped() ? prev.ids : holdOrder(prev.ids, next)) : next };
   });
   const ids = () => order().ids;
 
@@ -246,7 +260,7 @@ export default function Connections(props: Props) {
           <ChevronIcon size={18} class="conn__chev" />
           <span class="conn__who">
             <Avatar app={p.group.app} name={p.group.name} />
-            <span class="conn__name" title={p.group.app}>{p.group.name}</span>
+            <span class="conn__name" title={nameTip(p.group)}>{p.group.name}</span>
           </span>
         </button>
       </td>
@@ -305,7 +319,7 @@ export default function Connections(props: Props) {
               <Avatar app={c().app} name={c().name} />
               {/* The button hangs under the name, so that it takes no width from it. */}
               <span class="conn__label">
-                <span class="conn__name" title={c().app}>{c().name}</span>
+                <span class="conn__name" title={nameTip(c())}>{c().name}</span>
                 <PingButton c={c()} />
               </span>
             </div>
