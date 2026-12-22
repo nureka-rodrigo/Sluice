@@ -163,6 +163,17 @@ where
         // Rules removed while the service was stopped come back now.
         tokio::task::spawn_blocking(move || limits.reconcile());
     }
+    if let Some(limits) = limits.clone() {
+        // Schedules start and end without anyone asking.
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(10));
+            loop {
+                every.tick().await;
+                let limits = limits.clone();
+                let _ = tokio::task::spawn_blocking(move || limits.tick()).await;
+            }
+        });
+    }
     let server = tokio::spawn(server::run(
         listener,
         rx,

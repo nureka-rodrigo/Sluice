@@ -657,6 +657,56 @@ col.col-num {
   gap: 8px;
 }
 .cap-dialog__remove { margin-right: auto; }
+.cap-dialog__section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.cap__chip--waiting { border-style: dashed; }
+.block__waiting .switch-ctl { opacity: 0.55; }
+.block__times {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+}
+.schedule {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.schedule__title {
+  float: left;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-size: var(--md-sys-typescale-label-large-size);
+  font-weight: 500;
+}
+.schedule__choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  accent-color: var(--md-sys-color-primary);
+}
+.schedule__times,
+.schedule__days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.schedule__days { gap: 8px; }
+.schedule__times input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
 .block {
   display: flex;
   flex-direction: column;

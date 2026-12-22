@@ -169,6 +169,7 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin + Caller>(
             Request::SetBlocked { .. }
             | Request::SetCap { .. }
             | Request::RemoveLimit { .. }
+            | Request::SetSchedule { .. }
             | Request::Limits
             | Request::SetLimitPrompt { .. } => {
                 // Asked here, after reading from the client, as the check
@@ -211,6 +212,8 @@ async fn limit_response(limits: Option<Limits>, request: Request, admin: bool) -
             Request::RemoveLimit { app } => {
                 allowed(may_change(limits.prompt(), admin)).and_then(|()| limits.remove(&app))
             }
+            Request::SetSchedule { app, schedule } => allowed(may_change(limits.prompt(), admin))
+                .and_then(|()| limits.set_schedule(&app, schedule)),
             // The setting itself always needs an administrator.
             Request::SetLimitPrompt { on } => allowed(admin).and_then(|()| limits.set_prompt(on)),
             _ => Err(UNAVAILABLE.to_owned()),
@@ -317,6 +320,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::Alerts { .. } => "Alerts",
         Request::SetBlocked { .. } => "SetBlocked",
         Request::SetCap { .. } => "SetCap",
+        Request::SetSchedule { .. } => "SetSchedule",
         Request::RemoveLimit { .. } => "RemoveLimit",
         Request::Limits => "Limits",
         Request::SetLimitPrompt { .. } => "SetLimitPrompt",

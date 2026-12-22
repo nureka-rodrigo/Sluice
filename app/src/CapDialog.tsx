@@ -1,9 +1,11 @@
-// Set, change or remove one app's upload cap. Nothing is sent until a button.
+// One app's upload cap, and the times its limits apply. Nothing is sent until a
+// button.
 import { createEffect, createSignal, For, Show, untrack } from "solid-js";
 import { backdropClose } from "./backdrop";
 import { capTarget, closeCap } from "./capTarget";
 import { CAP_PRESETS, capFromField, capFromSlider, capLabel, capRefusal, capToField, limitOf, sliderFromCap } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
+import ScheduleFields from "./ScheduleFields";
 import { rateUnit } from "./rateUnitStore";
 
 /** What the field starts at for an app with no cap. */
@@ -23,6 +25,14 @@ export default function CapDialog() {
   const text = (bps: number) => capLabel(bps, rateUnit()).replace("↑ ", "");
   // A change now would be dropped or could not be sent.
   const blocked = () => limits() === null || pending() !== null;
+
+  const rule = () => {
+    const target = capTarget();
+    return target ? limitOf(limits(), target.app) : undefined;
+  };
+  // Which app the times are being chosen for. Unset once closed, so the fields
+  // are made anew at the next opening.
+  const timesFor = () => (capTarget() && rule() ? capTarget()!.app : false);
 
   createEffect(() => {
     if (capTarget()) {
@@ -51,15 +61,17 @@ export default function CapDialog() {
       onClose={closeCap}
       {...backdrop}
     >
+      <div class="cap-dialog__body">
+      <h2 class="cap-dialog__title" id="cap-dialog-title">Limits for {capTarget()?.name}</h2>
       <form
-        class="cap-dialog__body"
+        class="cap-dialog__section"
         onSubmit={(e) => {
           e.preventDefault();
           const bps = value();
           if (bps !== null && !blocked()) send(bps);
         }}
       >
-        <h2 class="cap-dialog__title" id="cap-dialog-title">Upload cap for {capTarget()?.name}</h2>
+        <h3 class="schedule__title">Upload cap</h3>
         <div class="cap-dialog__presets">
           <For each={CAP_PRESETS}>
             {(preset) => (
@@ -104,6 +116,20 @@ export default function CapDialog() {
           <button type="submit" class="btn btn--tonal" disabled={value() === null || blocked()}>Set cap</button>
         </div>
       </form>
+        <Show when={timesFor()} keyed fallback={<p class="cap-dialog__hint">Block or cap the app to choose its times.</p>}>
+          {(app) => (
+            <ScheduleFields
+              stored={untrack(() => limitOf(limits(), app)?.schedule ?? null)}
+              disabled={blocked()}
+              onSave={(schedule) => {
+                const name = capTarget()?.name ?? "";
+                closeCap();
+                void changeLimit({ kind: "schedule", app, schedule }, name);
+              }}
+            />
+          )}
+        </Show>
+      </div>
     </dialog>
   );
 }

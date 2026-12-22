@@ -40,11 +40,15 @@ export function limitsNote(reply: LimitsReply | null): string | null {
   const rules = reply?.rules ?? [];
   const blocked = rules.filter((r) => r.blocked && r.active).length;
   const capped = rules.filter((r) => r.up_bps !== null && r.cap_active).length;
-  const off = rules.filter((r) => (r.blocked && !r.active) || (r.up_bps !== null && !r.cap_active)).length;
+  const off = rules.filter(
+    (r) => !r.waiting && ((r.blocked && !r.active) || (r.up_bps !== null && !r.cap_active)),
+  ).length;
+  const waiting = rules.filter((r) => r.waiting).length;
   const parts = [
     blocked ? `${blocked} blocked` : "",
     capped ? `${capped} capped` : "",
     off ? `${off} not in effect` : "",
+    waiting ? `${waiting} waiting for its time` : "",
   ].filter(Boolean);
   return parts.join(" · ") || null;
 }
@@ -123,6 +127,7 @@ const FAILED_WORDS = {
   unblock: { done: "Unblock", undone: "unblock" },
   cap: { done: "Cap", undone: "cap" },
   uncap: { done: "Removing the cap", undone: "remove the cap on" },
+  schedule: { done: "Changing the times", undone: "set the times for" },
 };
 
 /** What to say when a change to `name`'s limits did not happen. */
@@ -156,14 +161,14 @@ export function promptFailed(result: Elevated): string | null {
 /** What to say when a block was accepted and is still not in effect. */
 export function blockDidNothing(reply: LimitsReply | null, app: string): string | null {
   const rule = limitOf(reply, app);
-  if (!rule || rule.active) return null;
+  if (!rule || rule.active || rule.waiting) return null;
   return reply?.problem ?? "Block is not in effect.";
 }
 
 /** The same for a cap. */
 export function capDidNothing(reply: LimitsReply | null, app: string): string | null {
   const rule = limitOf(reply, app);
-  if (!rule || rule.up_bps === null || rule.cap_active) return null;
+  if (!rule || rule.up_bps === null || rule.cap_active || rule.waiting) return null;
   return reply?.cap_problem ?? "Cap is not in effect.";
 }
 

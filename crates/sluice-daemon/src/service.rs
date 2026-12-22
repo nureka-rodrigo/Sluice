@@ -558,6 +558,10 @@ fn limit_request(limit: LimitCommand) -> Request {
             app: AppId(normalise_path(&path)),
             up_bps: None,
         },
+        LimitCommand::Schedule(path, schedule) => Request::SetSchedule {
+            app: AppId(normalise_path(&path)),
+            schedule,
+        },
         LimitCommand::Prompt(on) => Request::SetLimitPrompt { on },
     }
 }

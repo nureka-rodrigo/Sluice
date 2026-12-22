@@ -1,5 +1,7 @@
 //! Which apps may be limited, and which paths are the same app.
 
+use serde::{Deserialize, Serialize};
+
 use crate::types::AppId;
 
 /// The lowest upload cap, in bytes per second (64 Kbps).
@@ -9,6 +11,39 @@ pub const MAX_CAP_BPS: u64 = 1_250_000_000;
 
 /// Longest path a rule may name, in characters.
 const MAX_PATH_CHARS: usize = 1024;
+
+/// Minutes in a day.
+const DAY_MINUTES: u16 = 1440;
+
+/// When a limit is in force, in the PC's local time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Schedule {
+    /// Minutes after midnight it starts and ends. An end before the start is
+    /// on the next day.
+    pub from: u16,
+    pub to: u16,
+    /// The days it starts on: bit 0 is Monday, bit 6 Sunday.
+    pub days: u8,
+}
+
+impl Schedule {
+    pub fn valid(&self) -> bool {
+        self.from < DAY_MINUTES
+            && self.to < DAY_MINUTES
+            && self.from != self.to
+            && (1..=0x7f).contains(&self.days)
+    }
+
+    /// Whether it is in force at `minute` of `weekday` (0 is Monday).
+    pub fn covers(&self, weekday: u8, minute: u16) -> bool {
+        let on = |day: u8| self.days & (1 << (day % 7)) != 0;
+        if self.from < self.to {
+            on(weekday) && (self.from..self.to).contains(&minute)
+        } else {
+            (on(weekday) && minute >= self.from) || (on(weekday + 6) && minute < self.to)
+        }
+    }
+}
 
 /// Programs that are never limited: Windows' shared service host, and Sluice's
 /// own programs.
@@ -126,6 +161,36 @@ mod tests {
 
     fn id(s: &str) -> AppId {
         AppId(s.to_owned())
+    }
+
+    #[test]
+    fn a_schedule_covers_its_times_and_runs_over_midnight() {
+        // 09:00 to 17:00 on Mondays.
+        let office = Schedule {
+            from: 540,
+            to: 1020,
+            days: 1,
+        };
+        assert!(office.covers(0, 540) && office.covers(0, 1019));
+        assert!(!office.covers(0, 539) && !office.covers(0, 1020) && !office.covers(1, 600));
+        // 22:00 on Sunday to 06:00 on Monday.
+        let night = Schedule {
+            from: 1320,
+            to: 360,
+            days: 0x40,
+        };
+        assert!(night.covers(6, 1320) && night.covers(0, 359));
+        assert!(!night.covers(0, 360) && !night.covers(0, 1320) && !night.covers(6, 100));
+        assert!(office.valid() && night.valid());
+        for (from, to, days) in [
+            (60, 60, 1),
+            (1440, 0, 1),
+            (0, 1440, 1),
+            (0, 60, 0),
+            (0, 60, 128),
+        ] {
+            assert!(!Schedule { from, to, days }.valid(), "{from} {to} {days}");
+        }
     }
 
     #[test]
