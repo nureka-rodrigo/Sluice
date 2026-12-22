@@ -149,6 +149,7 @@ impl History {
         tracing::info!(path = %path.display(), "history database ready");
         let history = Self::from_store(store);
         history.prune_now();
+        history.restore_recent();
         Ok(history)
     }
 
@@ -249,8 +250,44 @@ impl History {
         }
     }
 
-    /// The last few minutes of total traffic in five-second buckets. Memory
-    /// only, so it never waits for the database.
+    /// Load the live chart's saved buckets, so a restart does not empty it.
+    /// Run once at start, before the first tick. A bad read is only logged.
+    fn restore_recent(&self) {
+        let saved = match self.lock().load_recent() {
+            Ok(saved) => saved,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read the saved live chart");
+                return;
+            }
+        };
+        if let Some(saved) = saved {
+            self.recorder().recent.restore(&saved, now_ms());
+        }
+    }
+
+    /// Save the live chart's buckets. Errors are logged, like
+    /// [`History::write`].
+    pub async fn save_recent(&self) {
+        let history = self.clone();
+        let result = tokio::task::spawn_blocking(move || history.save_recent_blocking()).await;
+        if let Err(e) = result {
+            tracing::warn!(error = %e, "live chart save did not finish");
+        }
+    }
+
+    fn save_recent_blocking(&self) {
+        // Copy under the recorder lock, write after it is released: the tick
+        // loop takes that lock every second.
+        let Some(saved) = self.recorder().recent.save(now_ms()) else {
+            return;
+        };
+        if let Err(e) = self.lock().save_recent(&saved) {
+            tracing::warn!(error = %e, "could not save the live chart");
+        }
+    }
+
+    /// The last few minutes of total traffic in five-second buckets. Served
+    /// from memory, so it never waits for the database.
     pub fn recent_reply(&self) -> RecentReply {
         let now_ms = unix_secs().saturating_mul(1000);
         self.recorder()
@@ -436,6 +473,10 @@ fn reply(usage: sluice_store::Usage) -> HistoryReply {
     }
 }
 
+fn now_ms() -> u64 {
+    u64::try_from(unix_secs()).unwrap_or(0).saturating_mul(1000)
+}
+
 pub fn unix_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -483,6 +524,28 @@ mod tests {
     fn sorted(mut closed: Closed) -> Closed {
         closed.apps.sort_by(|a, b| a.app.cmp(&b.app));
         closed
+    }
+
+    #[tokio::test]
+    async fn the_live_chart_survives_a_restart() {
+        let before = History::in_memory();
+        let now = now_ms();
+        {
+            let mut rec = before.recorder();
+            rec.recent.advance(now);
+            rec.recent.record(now, Direction::Down, 42);
+        }
+        before.save_recent().await;
+
+        // A restarted service: the same database, nothing in memory.
+        let after = History {
+            store: before.store.clone(),
+            recorder: Arc::default(),
+        };
+        after.restore_recent();
+
+        let reply = after.recent_reply();
+        assert_eq!(reply.buckets.iter().map(|b| b.down).sum::<i64>(), 42);
     }
 
     #[test]

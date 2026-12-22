@@ -21,7 +21,7 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -102,6 +102,18 @@ CREATE TABLE IF NOT EXISTS traffic_day (
     down    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, app_id, host_id, kind_id, scope)
 ) WITHOUT ROWID;
+-- Schema v4: the live chart's last few minutes, saved so a service restart
+-- does not empty it. One copy, replaced whole each time.
+CREATE TABLE IF NOT EXISTS recent_bucket (
+    start INTEGER PRIMARY KEY, -- unix seconds
+    up    INTEGER NOT NULL,
+    down  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recent_meta (
+    id    INTEGER PRIMARY KEY CHECK (id = 1),
+    began INTEGER NOT NULL, -- unix seconds: when the ring began to count
+    saved INTEGER NOT NULL  -- unix seconds: when this copy was written
+);
 ";
 
 #[derive(Debug, thiserror::Error)]
@@ -166,6 +178,17 @@ pub struct Usage {
     /// Per-app totals over the whole range, busiest first. Without an app
     /// filter they add up to the buckets.
     pub apps: Vec<AppUsage>,
+}
+
+/// The live chart's recent buckets as saved, so a restart can pick them up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedRecent {
+    /// Unix seconds: when the ring began to count. Earlier time is unknown.
+    pub began: i64,
+    /// Unix seconds: when this copy was written.
+    pub saved: i64,
+    /// (bucket start in unix seconds, up bytes, down bytes), oldest first.
+    pub buckets: Vec<(i64, i64, i64)>,
 }
 
 pub struct Store {
@@ -238,6 +261,54 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Replace the saved live-chart buckets with `buckets` (start, up, down).
+    /// One transaction: a crash mid-save leaves the previous copy.
+    pub fn save_recent(&mut self, saved: &SavedRecent) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM recent_bucket", [])?;
+        {
+            let mut insert = tx.prepare_cached(
+                "INSERT INTO recent_bucket (start, up, down) VALUES (?1, ?2, ?3)",
+            )?;
+            for &(start, up, down) in &saved.buckets {
+                insert.execute(params![start, up, down])?;
+            }
+        }
+        tx.execute(
+            "INSERT INTO recent_meta (id, began, saved) VALUES (1, ?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET began = excluded.began, saved = excluded.saved",
+            params![saved.began, saved.saved],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The saved live-chart buckets, oldest first. `None` when nothing was saved.
+    pub fn load_recent(&self) -> Result<Option<SavedRecent>> {
+        let meta: Option<(i64, i64)> = self
+            .conn
+            .query_row(
+                "SELECT began, saved FROM recent_meta WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((began, saved)) = meta else {
+            return Ok(None);
+        };
+        let mut stmt = self
+            .conn
+            .prepare("SELECT start, up, down FROM recent_bucket ORDER BY start")?;
+        let buckets = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(Some(SavedRecent {
+            began,
+            saved,
+            buckets,
+        }))
     }
 
     /// (up, down) bytes for one app on one local day.
@@ -576,6 +647,29 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn recent_buckets_round_trip_and_are_replaced_whole() {
+        let mut store = Store::open_in_memory().unwrap();
+        assert_eq!(store.load_recent().unwrap(), None);
+
+        let first = SavedRecent {
+            began: 100,
+            saved: 120,
+            buckets: vec![(105, 1, 2), (110, 3, 4)],
+        };
+        store.save_recent(&first).unwrap();
+        assert_eq!(store.load_recent().unwrap(), Some(first));
+
+        // A second save replaces the first, including the times.
+        let second = SavedRecent {
+            began: 200,
+            saved: 230,
+            buckets: vec![(210, 5, 6)],
+        };
+        store.save_recent(&second).unwrap();
+        assert_eq!(store.load_recent().unwrap(), Some(second));
     }
 
     #[test]

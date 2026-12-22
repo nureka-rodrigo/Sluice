@@ -44,20 +44,20 @@ test("onSnapshot does not change its input", () => {
   assert.equal(before.spark.size, 0);
 });
 
-test("disconnect_clears_series", () => {
+test("a disconnect clears the current figures and keeps the chart", () => {
   let s = onSnapshot(fresh(), snap(1000, app("a", 1, 1)));
   s = onStatus(s, { state: "not_running" });
   assert.equal(s.snap, EMPTY);
-  assert.deepEqual(s.series, { t: [], down: [], up: [] });
+  assert.deepEqual(s.series, { t: [1], down: [8], up: [8] });
   assert.equal(s.spark.size, 0);
   assert.deepEqual(s.status, { state: "not_running" });
 });
 
-test("a version mismatch clears the data too", () => {
+test("a version mismatch does the same", () => {
   let s = onSnapshot(fresh(), snap(1000, app("a", 1, 1)));
   s = onStatus(s, { state: "version_mismatch", daemon_version: "1", client_version: "2" });
   assert.equal(s.snap, EMPTY);
-  assert.equal(s.series.t.length, 0);
+  assert.equal(s.series.t.length, 1);
 });
 
 test("connecting keeps the data", () => {
@@ -109,4 +109,32 @@ test("seedSeries ignores an empty or malformed reply and respects SERIES_LEN", (
   const big = seedSeries(s, { bucket_secs: 5, buckets: many }, 1e9);
   assert.equal(big.series.t.length, SERIES_LEN);
   assert.equal(big.series.t[big.series.t.length - 1], (SERIES_LEN + 9) * 5 + 2.5);
+});
+
+test("after a restart the service's history replaces the samples from before it", () => {
+  let s = onSnapshot(fresh(), snap(103_000, app("a", 1, 1)));
+  s = onStatus(s, { state: "not_running" });
+  s = onStatus(s, { state: "connected" });
+  s = onSnapshot(s, snap(116_000, app("a", 0, 2)));
+  const reply = {
+    bucket_secs: 5,
+    buckets: [
+      { start: 100, up: 0, down: 5 },
+      // The service was down.
+      { start: 105, up: 0, down: 0 },
+      { start: 110, up: 0, down: 0 },
+    ],
+  };
+  s = seedSeries(s, reply, 117);
+  assert.deepEqual(s.series.t, [102.5, 107.5, 112.5, 116]);
+  assert.deepEqual(s.series.down, [8, 0, 0, 16]);
+  // Only once: a later seed keeps what is there.
+  assert.deepEqual(seedSeries(s, reply, 118).series, s.series);
+});
+
+test("a reconnect with no history to offer keeps the samples from before it", () => {
+  let s = onSnapshot(fresh(), snap(103_000, app("a", 1, 1)));
+  s = onStatus(s, { state: "not_running" });
+  s = onStatus(s, { state: "connected" });
+  assert.equal(seedSeries(s, { bucket_secs: 5, buckets: [] }, 117), s);
 });

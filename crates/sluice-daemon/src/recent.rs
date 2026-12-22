@@ -1,15 +1,19 @@
-//! The last few minutes of total traffic in fine buckets, kept in memory only.
+//! The last few minutes of total traffic in fine buckets, kept in memory.
 //!
 //! The history stores whole minutes, which makes a five-minute graph five
 //! steps. This ring keeps the daemon's total download and upload in
 //! [`BUCKET_SECS`]-second buckets for [`RECENT_SECS`] seconds so a short graph
-//! can be smooth. It holds totals only (no app, host or type), costs a few
-//! kilobytes, and is not written anywhere: after a restart it starts empty.
+//! can be smooth. It holds totals only (no app, host or type) and costs a few
+//! kilobytes. The history saves a copy now and then (see [`RecentRing::save`])
+//! and a restarted service loads it back ([`RecentRing::restore`]), so a
+//! restart does not empty the live chart. The seconds the service was down
+//! read as quiet buckets.
 
 use std::collections::BTreeMap;
 
 use sluice_core::Direction;
 use sluice_ipc::{HistoryBucket, RecentReply};
+use sluice_store::SavedRecent;
 
 /// Length of one bucket, in seconds.
 pub const BUCKET_SECS: i64 = 5;
@@ -56,6 +60,54 @@ impl RecentRing {
             Direction::Down => &mut slot.1,
         };
         *part = part.saturating_add(bytes);
+    }
+
+    /// A copy to keep across a restart, or `None` before the ring has begun.
+    pub fn save(&self, now_ms: u64) -> Option<SavedRecent> {
+        let saved = i64::try_from(now_ms / 1000).unwrap_or(0);
+        Some(SavedRecent {
+            began: self.began?,
+            saved,
+            buckets: self
+                .slots
+                .iter()
+                .map(|(&start, &(up, down))| {
+                    (
+                        start,
+                        i64::try_from(up).unwrap_or(i64::MAX),
+                        i64::try_from(down).unwrap_or(i64::MAX),
+                    )
+                })
+                .collect(),
+        })
+    }
+
+    /// Take back a saved copy. Does nothing once it is [`RECENT_SECS`] or
+    /// more old (the chart would be quiet buckets only), or if the ring has
+    /// already begun. Buckets that aged out meanwhile are dropped.
+    pub fn restore(&mut self, saved: &SavedRecent, now_ms: u64) {
+        let now = i64::try_from(now_ms / 1000).unwrap_or(0);
+        if self.began.is_some() || now.saturating_sub(saved.saved) >= RECENT_SECS {
+            return;
+        }
+        let oldest = bucket_start(now) - RECENT_SECS;
+        self.slots = saved
+            .buckets
+            .iter()
+            .filter(|(start, _, _)| *start >= oldest)
+            .take(MAX_SLOTS)
+            .map(|&(start, up, down)| {
+                (
+                    start,
+                    (
+                        u64::try_from(up).unwrap_or(0),
+                        u64::try_from(down).unwrap_or(0),
+                    ),
+                )
+            })
+            .collect();
+        // Never later than now: a clock set back must not hide the present.
+        self.began = Some(saved.began.min(now));
     }
 
     /// Every bucket of the last [`RECENT_SECS`] seconds up to the one holding
@@ -146,6 +198,72 @@ mod tests {
             (T0 / 1000) as i64 + 10
         );
         assert_eq!(reply.buckets.iter().map(|b| b.down).sum::<i64>(), 9);
+    }
+
+    fn saved_at(r: &RecentRing, ms: u64) -> SavedRecent {
+        r.save(ms).expect("the ring has begun")
+    }
+
+    #[test]
+    fn a_restart_keeps_the_history_and_the_gap_reads_as_quiet() {
+        let mut before = RecentRing::default();
+        before.advance(T0 - 100_000);
+        before.record(T0, Direction::Down, 40);
+        before.record(T0 + 5_000, Direction::Up, 8);
+        let saved = saved_at(&before, T0 + 6_000);
+
+        // The service is back 20 s later.
+        let back = T0 + 26_000;
+        let mut after = RecentRing::default();
+        after.restore(&saved, back);
+        after.advance(back);
+        after.record(back, Direction::Down, 2);
+        let reply = after.reply(back);
+
+        assert_eq!(reply.from, (T0 / 1000) as i64 - 100);
+        let at = |s: i64| reply.buckets.iter().find(|b| b.start == s).unwrap();
+        let t0 = (T0 / 1000) as i64;
+        assert_eq!((at(t0).down, at(t0 + 5).up), (40, 8));
+        // Nothing moved while it was down.
+        assert_eq!((at(t0 + 10).down, at(t0 + 10).up), (0, 0));
+        assert_eq!(at(t0 + 25).down, 2);
+    }
+
+    #[test]
+    fn a_stale_copy_is_not_restored() {
+        let mut before = ring();
+        before.record(T0, Direction::Down, 40);
+        let saved = saved_at(&before, T0 + 1_000);
+
+        let mut after = RecentRing::default();
+        after.restore(&saved, T0 + 1_000 + RECENT_SECS as u64 * 1000);
+
+        assert!(after.slots.is_empty());
+        assert!(after.began.is_none(), "the ring starts fresh");
+    }
+
+    #[test]
+    fn restore_drops_buckets_that_aged_out_and_never_runs_twice() {
+        let mut before = RecentRing::default();
+        before.advance(T0 - 1_000_000);
+        before.record(T0, Direction::Down, 1);
+        before.record(T0 + 300_000, Direction::Down, 2);
+        let saved = saved_at(&before, T0 + 301_000);
+
+        let now = T0 + 380_000; // the first bucket is now past the window
+        let mut after = RecentRing::default();
+        after.restore(&saved, now);
+        assert_eq!(after.slots.len(), 1);
+
+        // A ring already counting keeps what it has.
+        after.record(now, Direction::Down, 9);
+        after.restore(&saved, now);
+        assert_eq!(after.slots.len(), 2);
+    }
+
+    #[test]
+    fn nothing_to_save_before_the_ring_begins() {
+        assert!(RecentRing::default().save(T0).is_none());
     }
 
     #[test]
