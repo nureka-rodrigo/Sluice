@@ -869,25 +869,26 @@ col.col-num {
   white-space: nowrap;
 }
 .conn__host--listen { color: var(--md-sys-color-on-surface-variant); }
-/* Over the end of the host cell, shown when the row is pointed at or once used. */
-.conn__cell { position: relative; }
+/* Takes no room until the row is pointed at, the button is focused or it has been used. */
+.conn__where { display: flex; align-items: center; gap: 8px; }
+.conn__names { flex: 1; min-width: 0; }
 .conn__ping {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  padding: 2px 8px;
-  border: 1px solid var(--md-sys-color-outline-variant);
+  flex: none;
+  max-width: 0;
+  overflow: hidden;
+  padding: 2px 0;
+  border: 0;
   border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface-container);
+  background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-primary);
   font: inherit;
   font-size: var(--md-sys-typescale-label-medium-size);
+  white-space: nowrap;
   cursor: pointer;
-  opacity: 0;
 }
 tr:hover .conn__ping,
 .conn__ping:focus-visible,
-.conn__ping--done { opacity: 1; }
+.conn__ping--done { max-width: 90px; padding: 2px 8px; }
 .conn__ip {
   overflow: hidden;
   text-overflow: ellipsis;

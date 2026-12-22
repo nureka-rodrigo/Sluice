@@ -262,22 +262,26 @@ export default function Connections(props: Props) {
             when={c().remote_ip !== null}
             fallback={<div class="conn__host conn__host--listen">— (listening)</div>}
           >
-            <div class="conn__host">{c().host ?? c().remote_ip}</div>
-            <Show when={c().host !== null}>
-              <div class="conn__ip">{c().remote_ip}</div>
-            </Show>
-            <Show when={props.inTauri && c().scope === "internet"}>
-              <button
-                type="button"
-                class="conn__ping"
-                classList={{ "conn__ping--done": pings().has(c().remote_ip!) }}
-                title="Send 3 pings to this address. Many servers do not answer them."
-                aria-label={`Ping ${c().host ?? c().remote_ip}: ${hostPingText(pings().get(c().remote_ip!))}`}
-                onClick={() => pingHost(c().remote_ip!)}
-              >
-                {hostPingText(pings().get(c().remote_ip!))}
-              </button>
-            </Show>
+            <div class="conn__where">
+              <div class="conn__names">
+                <div class="conn__host">{c().host ?? c().remote_ip}</div>
+                <Show when={c().host !== null}>
+                  <div class="conn__ip">{c().remote_ip}</div>
+                </Show>
+              </div>
+              <Show when={props.inTauri && c().scope === "internet"}>
+                <button
+                  type="button"
+                  class="conn__ping"
+                  classList={{ "conn__ping--done": pings().has(c().remote_ip!) }}
+                  title="Send 3 pings to this address. Many servers do not answer them."
+                  aria-label={`Ping ${c().host ?? c().remote_ip}: ${hostPingText(pings().get(c().remote_ip!))}`}
+                  onClick={() => pingHost(c().remote_ip!)}
+                >
+                  {hostPingText(pings().get(c().remote_ip!))}
+                </button>
+              </Show>
+            </div>
           </Show>
         </td>
         <td class="conn__port" title={stateLabel(c().state)}>
