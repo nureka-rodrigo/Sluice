@@ -1,12 +1,14 @@
 // The downloaded lists: kept in the webview's own cache, read back when the
 // app starts, and gone online for only when the user asks.
 import { createSignal } from "solid-js";
-import { parseCountries, type Countries } from "./lists";
+import { parseCountries, parseHosts, type Countries } from "./lists";
 
 const CACHE = "sluice-lists";
 /** Addresses of the public-domain IPtoASN country ranges. */
 const BASE = "https://cdn.jsdelivr.net/npm/@ip-location-db/iptoasn-country/iptoasn-country";
 export const COUNTRY_URLS = [`${BASE}-ipv4-num.csv`, `${BASE}-ipv6-num.csv`];
+/** Steven Black's merged list of ad and malware hosts, MIT licensed. */
+export const BLOCKLIST_URLS = ["https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"];
 /** More than any of these files is, so that a wrong answer is not kept. */
 const MOST_BYTES = 40_000_000;
 const WHEN = "x-sluice-downloaded";
@@ -91,4 +93,10 @@ export const countryList = list<Countries>(
   COUNTRY_URLS,
   ([v4, v6]) => parseCountries(v4, v6),
   (c) => c.v4.codes.length === 0,
+);
+
+export const blockList = list<Set<string>>(
+  BLOCKLIST_URLS,
+  ([hosts]) => parseHosts(hosts),
+  (hosts) => hosts.size === 0,
 );

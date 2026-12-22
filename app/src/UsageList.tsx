@@ -80,7 +80,7 @@ export default function UsageList(props: Props) {
               <span class="usage__name">
                 <span class="usage__label">{item.name}</span>
                 <Show when={item.sub !== ""}>
-                  <span class="usage__sub">{item.sub}</span>
+                  <span class="usage__sub" classList={{ "usage__sub--warn": item.warn }}>{item.sub}</span>
                 </Show>
               </span>
               <span class="usage__bytes">{formatBytes(item.up + item.down)}</span>

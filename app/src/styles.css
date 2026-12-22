@@ -2359,6 +2359,15 @@ select.settings-input { cursor: pointer; }
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 2px;
 }
+.conn__listed {
+  margin-right: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--md-sys-color-error);
+  border-radius: var(--md-sys-shape-corner-small);
+  color: var(--md-sys-color-error);
+  font-size: var(--md-sys-typescale-label-medium-size);
+}
+.usage__sub.usage__sub--warn { color: var(--md-sys-color-error); }
 .list-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .btn--tonal {
   background: var(--md-sys-color-secondary-container);

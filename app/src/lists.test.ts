@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countryName, countryOf, parseCountries, parseIp } from "./lists.ts";
+import { countryName, countryOf, isListed, parseCountries, parseHosts, parseIp } from "./lists.ts";
 
 test("addresses as numbers", () => {
   assert.deepEqual(parseIp("1.0.0.255"), { v4: 16777471 });
@@ -26,4 +26,14 @@ test("the country of an address", () => {
   assert.equal(countryOf(countries, "2001:db8:5::9"), "JP");
   assert.equal(countryOf(countries, "2001:db9::"), null);
   assert.equal(countryName("AU"), "Australia");
+});
+
+test("the hosts on the list", () => {
+  const hosts = parseHosts(
+    "# 0.0.0.0 comment.example\n127.0.0.1 localhost\n0.0.0.0 0.0.0.0\n::1 localhost\n0.0.0.0 Ads.Example.com # why\r\n",
+  );
+  assert.deepEqual([...hosts], ["ads.example.com"]);
+  assert.equal(isListed(hosts, "ADS.example.com."), true);
+  assert.equal(isListed(hosts, "example.com"), false);
+  assert.equal(isListed(hosts, "more.ads.example.com"), false);
 });

@@ -108,3 +108,19 @@ export function countryName(code: string): string {
     return code;
   }
 }
+
+/** The names a hosts file sends nowhere, lower-cased. */
+export function parseHosts(text: string): Set<string> {
+  const found = new Set<string>();
+  for (const line of text.split("\n")) {
+    const [address, name] = line.split("#")[0].trim().toLowerCase().split(/\s+/);
+    // The list's own lines: its other entries are the file's usual ones for this PC.
+    if (address === "0.0.0.0" && name && name !== "0.0.0.0") found.add(name);
+  }
+  return found;
+}
+
+/** Whether `host` is on the list, by exactly that name, as a hosts file works. */
+export function isListed(hosts: ReadonlySet<string>, host: string): boolean {
+  return hosts.has(host.toLowerCase().replace(/\.$/, ""));
+}

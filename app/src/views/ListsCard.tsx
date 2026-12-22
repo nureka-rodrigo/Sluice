@@ -1,7 +1,7 @@
 // The lists the user may download, in Settings. Nothing is fetched until a
 // button is clicked.
 import { For, onMount, Show } from "solid-js";
-import { countryList } from "../listsStore";
+import { blockList, countryList } from "../listsStore";
 import { GlobeIcon } from "../icons";
 import { SettingRow, SettingsCard } from "../SettingsParts";
 
@@ -9,7 +9,9 @@ const day = (at: number) => new Date(at).toLocaleDateString("en-US", { month: "s
 
 export default function ListsCard(props: { inTauri: boolean }) {
   onMount(() => {
-    if (props.inTauri) void countryList.load();
+    if (!props.inTauri) return;
+    void countryList.load();
+    void blockList.load();
   });
 
   const rows = [
@@ -18,6 +20,12 @@ export default function ListsCard(props: { inTauri: boolean }) {
       label: "Countries",
       helper: "Shows the country of each address in Connections. About 4 MB from the jsDelivr CDN, from public-domain IPtoASN data.",
       list: countryList,
+    },
+    {
+      id: "settings-list-hosts",
+      label: "Ad and malware hosts",
+      helper: "Marks connections and traffic to names on Steven Black's list. It marks them only, nothing is blocked. About 1 MB from GitHub.",
+      list: blockList,
     },
   ];
 

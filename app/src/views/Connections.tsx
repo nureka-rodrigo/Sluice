@@ -26,8 +26,8 @@ import { formatRate } from "../format";
 import { rateUnit } from "../rateUnitStore";
 import Loading from "../Loading";
 import PingCard from "./PingCard";
-import { countryName, countryOf } from "../lists";
-import { countryList } from "../listsStore";
+import { countryName, countryOf, isListed } from "../lists";
+import { blockList, countryList } from "../listsStore";
 import { CheckIcon, ChevronIcon } from "../icons";
 import { avatarLetter } from "../live";
 import type { Connection, ConnectionsFrame } from "../types";
@@ -96,7 +96,10 @@ export default function Connections(props: Props) {
 
   // The stream runs only while this view is mounted and the window is shown.
   onMount(() => {
-    if (props.inTauri) void countryList.load();
+    if (props.inTauri) {
+      void countryList.load();
+      void blockList.load();
+    }
     if (!props.inTauri) {
       accept(demoConnections());
       const id = setInterval(() => accept(demoConnections()), 1000);
@@ -167,13 +170,15 @@ export default function Connections(props: Props) {
     if (unknown && Date.now() - asked > 1_000) loadServices();
   });
   const named = createMemo(() => nameServices(shown()?.rows ?? [], services()));
-  // The country of each address on the internet, once the list is downloaded.
+  // What the downloaded lists say of each row, once there are any.
   const located = createMemo(() => {
     const countries = countryList.state().data;
-    if (!countries) return named();
+    const hosts = blockList.state().data;
+    if (!countries && !hosts) return named();
     return named().map((c) => {
-      const country = c.scope === "internet" && c.remote_ip !== null ? countryOf(countries, c.remote_ip) : null;
-      return country === null ? c : { ...c, country };
+      const country = countries && c.scope === "internet" && c.remote_ip !== null ? countryOf(countries, c.remote_ip) : null;
+      const listed = !!hosts && c.host !== null && isListed(hosts, c.host);
+      return country === null && !listed ? c : { ...c, country: country ?? undefined, listed };
     });
   });
   const filtered = createMemo(() =>
@@ -343,7 +348,12 @@ export default function Connections(props: Props) {
             when={c().remote_ip !== null}
             fallback={<div class="conn__host conn__host--listen">— (listening)</div>}
           >
-            <div class="conn__host">{c().host ?? c().remote_ip}</div>
+            <div class="conn__host">
+              <Show when={c().listed}>
+                <span class="conn__listed" title="On the ad and malware list you downloaded">Listed</span>
+              </Show>
+              {c().host ?? c().remote_ip}
+            </div>
             <Show when={c().host !== null || c().country}>
               <div class="conn__ip">
                 {[c().host !== null ? c().remote_ip : null, c().country].filter(Boolean).join(" · ")}

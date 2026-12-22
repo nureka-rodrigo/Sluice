@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, onMount, Show } from "solid-js";
 import ActivityChart from "../ActivityChart";
 import { formatBytes } from "../format";
 import {
@@ -32,6 +32,7 @@ import {
   chipsKey,
   filterOf,
   hostItems,
+  markListed,
   kindItems,
   matching,
   selectedKeys,
@@ -41,6 +42,8 @@ import {
   type UsageItem,
 } from "../trafficData";
 import type { ScopeTotals } from "../types";
+import { isListed } from "../lists";
+import { blockList } from "../listsStore";
 import UsageList from "../UsageList";
 import { createRecent, createTraffic } from "../useHistory";
 
@@ -172,7 +175,12 @@ export default function Traffic(props: Props) {
   const grand = () => sum().up + sum().down;
 
   const apps = createMemo(() => matching(appItems(traffic().data() ?? { apps: [] }), props.query));
-  const hosts = createMemo(() => matching(hostItems(traffic().data() ?? { hosts: [] }), props.query));
+  onMount(() => void blockList.load());
+  const hosts = createMemo(() => {
+    const items = hostItems(traffic().data() ?? { hosts: [] });
+    const bad = blockList.state().data;
+    return matching(bad ? markListed(items, (host) => isListed(bad, host)) : items, props.query);
+  });
   const kinds = createMemo(() => matching(kindItems(traffic().data() ?? { kinds: [] }), props.query));
 
   const toggle = (chip: Chip) => setChips((c) => toggleChip(c, chip));
