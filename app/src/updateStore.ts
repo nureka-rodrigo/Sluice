@@ -45,12 +45,25 @@ export async function checkNow(): Promise<void> {
   setUpdateCheck(await ask());
 }
 
-/** The check made as Sluice opens. Only a newer version is worth telling: anything else stays silent. */
+/**
+ * The check made as Sluice opens, once per run of the program. Returns the newer version to offer.
+ * Only that is worth telling: anything else stays silent. A window opened again gets the same offer.
+ */
 export async function checkOnOpen(): Promise<string | null> {
-  const result = await ask();
-  if (result.state !== "available") return null;
-  setUpdateCheck(result);
-  return result.version;
+  const claim = await invoke<{ first: boolean; offer: string | null }>("claim_open_check");
+  let offer = claim.offer;
+  if (claim.first) {
+    const result = await ask();
+    offer = result.state === "available" ? result.version : null;
+    await invoke("open_check_done", { offer, failed: result.state === "failed" });
+  }
+  if (offer) setUpdateCheck({ state: "available", version: offer });
+  return offer;
+}
+
+/** "Not now": a window opened again does not offer it either. */
+export function putOfferAway(): void {
+  invoke("open_check_done", { offer: null, failed: false }).catch(() => {});
 }
 
 export function openReleasePage(version: string): void {

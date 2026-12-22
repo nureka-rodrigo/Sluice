@@ -13,7 +13,7 @@ import { fetchRecent } from "./historyApi";
 import { bannerFor, type Action, type Banner } from "./serviceBanner";
 import { clearsResult, elevatedAction, type ServiceAction } from "./settings";
 import type { DaemonStatus, Elevated, ElevatedAction, ServiceState, Snapshot } from "./types";
-import { autoCheck, checkOnOpen, openReleasePage } from "./updateStore";
+import { autoCheck, checkOnOpen, putOfferAway, openReleasePage } from "./updateStore";
 import Apps from "./views/Apps";
 import Connections from "./views/Connections";
 import Traffic from "./views/Traffic";
@@ -112,12 +112,7 @@ export default function App() {
     }
 
     // Once per launch, and only if the user switched it on.
-    // The window may be opened again in the same run.
-    if (autoCheck()) {
-      void invoke<boolean>("claim_open_check")
-        .then((first) => (first ? checkOnOpen() : null))
-        .then((version) => alive && setOffer(version));
-    }
+    if (autoCheck()) void checkOnOpen().then((version) => alive && setOffer(version));
 
     let disposed = false;
     const pending: Promise<UnlistenFn>[] = [
@@ -209,7 +204,10 @@ export default function App() {
       <Show when={banner()}>{(b) => <ServiceBanner banner={b()} onAction={(kind) => void act(elevatedAction(kind, false), kind)} />}</Show>
       <Show when={offer()}>
         {(version) => (
-          <UpdateBanner version={version()} onDownload={() => openReleasePage(version())} onDismiss={() => setOffer(null)} />
+          <UpdateBanner version={version()} onDownload={() => openReleasePage(version())} onDismiss={() => {
+            setOffer(null);
+            putOfferAway();
+          }} />
         )}
       </Show>
 

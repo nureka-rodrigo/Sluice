@@ -3,7 +3,7 @@
 //! A closed window is destroyed, web view and all. Opening it again builds a
 //! new one from the window config.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, WebviewWindowBuilder};
@@ -35,6 +35,10 @@ pub fn open_main(app: &AppHandle) {
     let app = app.clone();
     // Building a web view on the event thread deadlocks on Windows.
     std::thread::spawn(move || {
+        // One at a time. Tauri takes note of a window only once it is built, so
+        // two calls at once would build two, one of them never to be seen.
+        static BUILDING: Mutex<()> = Mutex::new(());
+        let building = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(window) = app.get_webview_window(MAIN) {
             let _ = window.unminimize();
             let _ = window.show();
@@ -45,8 +49,8 @@ pub fn open_main(app: &AppHandle) {
             eprintln!("no main window in the config");
             return;
         };
-        // Fails when another call built it first, which is just as good.
         let built = WebviewWindowBuilder::from_config(&app, config).and_then(|b| b.build());
+        drop(building);
         if let Err(e) = built {
             eprintln!("could not open the window: {e}");
             return;
@@ -85,12 +89,56 @@ pub fn prefs_set_keep_in_tray(
     Ok(prefs)
 }
 
-/// `true` the first time in this process, so a window that is opened again does
-/// not check for updates again.
+/// The check for updates made as Sluice opens: once per run, however often the
+/// window is opened.
+#[derive(Default)]
+struct OpenCheck {
+    claimed: bool,
+    /// The newer version it found, until the user puts it away.
+    offer: Option<String>,
+}
+
+impl OpenCheck {
+    fn claim(&mut self) -> Claim {
+        let first = !self.claimed;
+        self.claimed = true;
+        Claim {
+            first,
+            offer: self.offer.clone(),
+        }
+    }
+
+    /// What the check came to. One that failed may be made again.
+    fn done(&mut self, offer: Option<String>, failed: bool) {
+        self.claimed = !failed;
+        self.offer = offer;
+    }
+}
+
+/// What a new window is to do about the check.
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Claim {
+    /// It is this window's to make.
+    first: bool,
+    offer: Option<String>,
+}
+
+fn open_check() -> MutexGuard<'static, OpenCheck> {
+    static CHECK: Mutex<OpenCheck> = Mutex::new(OpenCheck {
+        claimed: false,
+        offer: None,
+    });
+    CHECK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[tauri::command]
-pub fn claim_open_check() -> bool {
-    static CLAIMED: AtomicBool = AtomicBool::new(false);
-    !CLAIMED.swap(true, Ordering::SeqCst)
+pub fn claim_open_check() -> Claim {
+    open_check().claim()
+}
+
+#[tauri::command]
+pub fn open_check_done(offer: Option<String>, failed: bool) {
+    open_check().done(offer, failed);
 }
 
 #[cfg(test)]
@@ -113,8 +161,21 @@ mod tests {
     }
 
     #[test]
-    fn the_update_check_is_claimed_once() {
-        assert!(claim_open_check());
-        assert!(!claim_open_check());
+    fn the_update_check_is_made_once_and_its_offer_is_kept() {
+        let mut check = OpenCheck::default();
+        assert!(check.claim().first);
+        assert!(!check.claim().first);
+        check.done(None, true); // it failed, so the next window tries again
+        assert!(check.claim().first);
+        check.done(Some("9.0.0".into()), false);
+        assert_eq!(
+            check.claim(),
+            Claim {
+                first: false,
+                offer: Some("9.0.0".into())
+            }
+        );
+        check.done(None, false); // put away
+        assert_eq!(check.claim().offer, None);
     }
 }

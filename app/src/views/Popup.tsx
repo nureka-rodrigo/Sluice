@@ -10,8 +10,9 @@ import type { AppStat, DaemonStatus, Snapshot } from "../types";
 
 export default function Popup() {
   const [status, setStatus] = createSignal<DaemonStatus | null>(null);
-  const [apps, setApps] = createSignal<AppStat[]>([]);
-  const totals = () => popupTotals(apps());
+  // `null` until the service has sent a second of traffic: none yet is not no traffic.
+  const [apps, setApps] = createSignal<AppStat[] | null>(null);
+  const totals = () => popupTotals(apps() ?? []);
   const rate = (bytes: number) => formatRate(bytes, rateUnit());
   const open = () => void invoke("open_main_window").then(() => invoke("close_popup"));
 
@@ -19,7 +20,7 @@ export default function Popup() {
     const listening: Promise<UnlistenFn>[] = [
       listen<DaemonStatus>("daemon-status", (e) => {
         setStatus(e.payload);
-        if (e.payload.state !== "connected") setApps([]);
+        if (e.payload.state !== "connected") setApps(null);
       }),
       listen<Snapshot>("snapshot", (e) => setApps(e.payload.apps)),
     ];
@@ -36,7 +37,7 @@ export default function Popup() {
   return (
     <main class="popup" aria-label="Sluice">
       <Switch>
-        <Match when={status() === null}>
+        <Match when={status() === null || (status()?.state === "connected" && apps() === null)}>
           <p class="popup__note">Connecting to the Sluice service.</p>
         </Match>
         <Match when={status()?.state !== "connected"}>
@@ -54,7 +55,7 @@ export default function Popup() {
             </div>
           </dl>
           <ul class="popup__apps">
-            <For each={topApps(apps(), 3)} fallback={<li class="popup__note">No app is using the network.</li>}>
+            <For each={topApps(apps() ?? [], 3)} fallback={<li class="popup__note">No app is using the network.</li>}>
               {(a) => (
                 <li class="popup__app">
                   <span class="avatar" aria-hidden="true">{avatarLetter(a.name)}</span>

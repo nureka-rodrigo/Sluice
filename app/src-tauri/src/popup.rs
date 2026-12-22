@@ -14,12 +14,21 @@ const SIZE: (f64, f64) = (320.0, 380.0);
 /// A click on the icon takes the focus from the popup first, which closes it.
 /// The click that follows must not open it again.
 const JUST_CLOSED: Duration = Duration::from_millis(300);
+/// The second click of a double click comes this soon at the latest.
+const JUST_OPENED: Duration = Duration::from_millis(500);
 
-/// When the popup last closed. Managed state: register `PopupState::default()`.
+/// When the popup was last opened and closed. Managed state: register
+/// `PopupState::default()`.
 #[derive(Default)]
-pub struct PopupState(Mutex<Option<Instant>>);
+pub struct PopupState(Mutex<Times>);
 
-fn lock(state: &PopupState) -> MutexGuard<'_, Option<Instant>> {
+#[derive(Default)]
+struct Times {
+    opened: Option<Instant>,
+    closed: Option<Instant>,
+}
+
+fn lock(state: &PopupState) -> MutexGuard<'_, Times> {
     state.0.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -39,28 +48,68 @@ pub fn place(click: (f64, f64), size: (f64, f64), area: (f64, f64, f64, f64)) ->
     )
 }
 
-/// Whether a click on the icon opens the popup.
-pub fn click_opens(open: bool, since_closed: Option<Duration>) -> bool {
-    !open && since_closed.is_none_or(|since| since >= JUST_CLOSED)
+/// What a click on the icon does.
+#[derive(Debug, PartialEq)]
+pub enum Click {
+    Open,
+    Close,
+    Nothing,
+}
+
+/// What a click does, given whether the popup is there and how long ago it was
+/// opened and closed.
+pub fn on_click(
+    open: bool,
+    since_opened: Option<Duration>,
+    since_closed: Option<Duration>,
+) -> Click {
+    let within = |since: Option<Duration>, limit| since.is_some_and(|since| since < limit);
+    if within(since_opened, JUST_OPENED) {
+        Click::Nothing
+    } else if open {
+        Click::Close
+    } else if within(since_closed, JUST_CLOSED) {
+        Click::Nothing
+    } else {
+        Click::Open
+    }
 }
 
 /// A left click on the tray icon at `click`.
 pub fn on_tray_click(app: &AppHandle, click: PhysicalPosition<f64>) {
     let open = app.get_webview_window(LABEL);
-    let since = lock(&app.state::<PopupState>()).map(|at| at.elapsed());
-    if !click_opens(open.is_some(), since) {
-        if let Some(window) = open {
-            close(&window);
+    let state = app.state::<PopupState>();
+    let action = {
+        let mut times = lock(&state);
+        let action = on_click(
+            open.is_some(),
+            times.opened.map(|at| at.elapsed()),
+            times.closed.map(|at| at.elapsed()),
+        );
+        // Noted here, before the window is there to be seen.
+        if action == Click::Open {
+            times.opened = Some(Instant::now());
         }
-        return;
+        action
+    };
+    match action {
+        Click::Nothing => {}
+        Click::Close => {
+            if let Some(window) = open {
+                close(&window);
+            }
+        }
+        Click::Open => {
+            let app = app.clone();
+            // Building a web view on the event thread deadlocks on Windows.
+            std::thread::spawn(move || {
+                if let Err(e) = build(&app, click) {
+                    eprintln!("could not open the popup: {e}");
+                    lock(&app.state::<PopupState>()).opened = None;
+                }
+            });
+        }
     }
-    let app = app.clone();
-    // Building a web view on the event thread deadlocks on Windows.
-    std::thread::spawn(move || {
-        if let Err(e) = build(&app, click) {
-            eprintln!("could not open the popup: {e}");
-        }
-    });
 }
 
 fn build(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result<()> {
@@ -98,7 +147,7 @@ fn build(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result<()> {
 
 /// Close the popup and remember when.
 pub fn close(window: &WebviewWindow) {
-    *lock(&window.state::<PopupState>()) = Some(Instant::now());
+    lock(&window.state::<PopupState>()).closed = Some(Instant::now());
     if let Err(e) = window.close() {
         eprintln!("could not close the popup: {e}");
     }
@@ -116,11 +165,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_click_that_just_closed_the_popup_does_not_reopen_it() {
-        assert!(click_opens(false, None));
-        assert!(!click_opens(true, None));
-        assert!(!click_opens(false, Some(Duration::from_millis(80))));
-        assert!(click_opens(false, Some(Duration::from_millis(400))));
+    fn a_click_opens_or_closes_the_popup_once() {
+        let ms = |n| Some(Duration::from_millis(n));
+        assert_eq!(on_click(false, None, None), Click::Open);
+        assert_eq!(on_click(true, ms(2000), None), Click::Close);
+        // The click that took the popup's focus, and so closed it.
+        assert_eq!(on_click(false, ms(2000), ms(80)), Click::Nothing);
+        assert_eq!(on_click(false, ms(2000), ms(400)), Click::Open);
+        // The second click of a double click, built or not.
+        assert_eq!(on_click(false, ms(90), None), Click::Nothing);
+        assert_eq!(on_click(true, ms(90), None), Click::Nothing);
     }
 
     #[test]

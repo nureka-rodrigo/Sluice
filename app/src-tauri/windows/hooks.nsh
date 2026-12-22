@@ -93,6 +93,11 @@ FunctionEnd
     Abort
   ${EndIf}
 
+  ; The app runs in the tray most of the time. Ask to close it before the
+  ; service is touched, so Cancel leaves everything as it was. Tauri's own
+  ; check, which comes after this, then finds nothing running.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+
   ; An upgrade: the running service locks sluiced.exe, so stop it first. This
   ; fails harmlessly when there is no service yet, so its result is ignored.
   ${If} ${FileExists} "$INSTDIR\sluiced.exe"
@@ -152,6 +157,9 @@ FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; As above: Cancel must leave the service installed and running.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+
   ; Stop the service so its exe can be deleted. Fails harmlessly if it is not running.
   nsExec::ExecToLog '"$INSTDIR\sluiced.exe" stop'
   Pop $0

@@ -40,12 +40,12 @@ fn main() {
             app.manage(prefs);
             daemon::spawn(app.handle().clone());
             // No icon is no reason not to start: a second launch still opens the window.
-            if let Err(e) = tray::build(app.handle()) {
-                eprintln!("could not add the tray icon: {e}");
-            }
+            let icon = tray::build(app.handle())
+                .inspect_err(|e| eprintln!("could not add the tray icon: {e}"))
+                .is_ok();
             tray::set_shown(app.handle(), keep);
             let args: Vec<String> = std::env::args().collect();
-            if !window::starts_hidden(&args, keep) {
+            if !(icon && window::starts_hidden(&args, keep)) {
                 window::open_main(app.handle());
             }
             Ok(())
@@ -62,6 +62,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             window::show_main_window,
             window::claim_open_check,
+            window::open_check_done,
             window::prefs_set_keep_in_tray,
             window::open_main_window,
             popup::close_popup,
