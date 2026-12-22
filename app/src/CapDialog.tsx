@@ -1,7 +1,8 @@
 // Set, change or remove one app's upload cap. Nothing is sent until a button.
 import { createEffect, createSignal, For, Show, untrack } from "solid-js";
+import { backdropClose } from "./backdrop";
 import { capTarget, closeCap } from "./capTarget";
-import { CAP_PRESETS, capFromField, capFromSlider, capLabel, capToField, limitOf, sliderFromCap } from "./limits";
+import { CAP_PRESETS, capFromField, capFromSlider, capLabel, capRefusal, capToField, limitOf, sliderFromCap } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
 import { rateUnit } from "./rateUnitStore";
 
@@ -10,6 +11,7 @@ const FIRST_CAP = CAP_PRESETS[2];
 
 export default function CapDialog() {
   let dialog!: HTMLDialogElement;
+  const backdrop = backdropClose(closeCap);
   const [field, setField] = createSignal("");
   const stored = () => {
     const target = capTarget();
@@ -47,8 +49,7 @@ export default function CapDialog() {
       ref={dialog}
       aria-labelledby="cap-dialog-title"
       onClose={closeCap}
-      // The dialog has no padding, so a click on the dialog itself is a click on the backdrop.
-      onClick={(e) => e.target === dialog && closeCap()}
+      {...backdrop}
     >
       <form
         class="cap-dialog__body"
@@ -90,7 +91,9 @@ export default function CapDialog() {
           />
           <span>{unit()}</span>
         </label>
-        <p class="cap-dialog__hint">The lowest cap is {text(8_000)}.</p>
+        <p class="cap-dialog__hint" aria-live="polite">
+          {capRefusal(field(), rateUnit()) ?? `The lowest cap is ${text(8_000)}.`}
+        </p>
         <div class="cap-dialog__actions">
           <Show when={stored() !== null}>
             <button type="button" class="btn btn--danger cap-dialog__remove" disabled={blocked()} onClick={() => send(null)}>

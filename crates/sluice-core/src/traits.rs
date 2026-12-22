@@ -48,11 +48,14 @@ pub trait Limiter: Send {
     /// Remove every rule for `app`. Removing a missing rule is not an error.
     fn remove(&mut self, app: &AppId) -> Result<()>;
     /// What each app has from Sluice and in effect in the OS. A block with
-    /// only some of its rules is not listed.
-    fn applied(&mut self) -> Result<Vec<Applied>>;
+    /// only some of its rules is not listed. With `caps` false nothing about
+    /// caps is read and none is listed: reading them costs, and they matter
+    /// only to someone who has one.
+    fn applied(&mut self, caps: bool) -> Result<Vec<Applied>>;
     /// Every app Sluice has any rule for in the OS, working or not.
     fn owned(&mut self) -> Result<Vec<AppId>>;
-    fn problems(&mut self) -> Problems;
+    /// Why limits would have no effect now. `caps` as in [`Limiter::applied`].
+    fn problems(&mut self, caps: bool) -> Problems;
 }
 
 /// Maps a PID to the app it belongs to.

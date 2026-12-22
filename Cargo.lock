@@ -2982,6 +2982,7 @@ version = "0.3.0"
 dependencies = [
  "sluice-core",
  "sluice-ipc",
+ "tracing",
  "windows 0.62.2",
 ]
 

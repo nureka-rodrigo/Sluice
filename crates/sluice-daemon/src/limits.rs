@@ -66,6 +66,8 @@ struct Seen {
 struct Inner {
     limiter: Box<dyn Limiter>,
     seen: Option<Seen>,
+    /// Changes that failed and could not be undone at once, to undo later.
+    repair: Vec<(Change, String)>,
 }
 
 /// What the tick asks about every running app, apart from [`Inner`] so it
@@ -158,6 +160,37 @@ impl Change {
     }
 }
 
+/// Give a path that had no rule the kind `change` did not set. Best effort: a
+/// kind that fails shows as not in effect and is put back at the next start.
+fn inherit(limiter: &mut dyn Limiter, row: &StoredLimit, change: Change) {
+    let app = AppId(row.app.clone());
+    let other = match change {
+        Change::Block(_) => row.up_bps.map(|rate| limiter.set_cap(&app, Some(rate))),
+        Change::Cap(_) => row.blocked.then(|| limiter.set_block(&app, true)),
+    };
+    if let Some(Err(e)) = other {
+        tracing::warn!(error = %e, "could not limit a new version");
+    }
+}
+
+/// Make the OS match the list again where a change could not be undone. What
+/// still fails waits for the next read.
+fn repair(inner: &mut Inner, rules: &[StoredLimit]) {
+    let Inner {
+        limiter, repair, ..
+    } = inner;
+    repair.retain(|(change, path)| {
+        let listed = rules.iter().find(|r| r.app == *path);
+        let row = listed.cloned().unwrap_or_else(|| StoredLimit {
+            app: path.clone(),
+            name: String::new(),
+            blocked: false,
+            up_bps: None,
+        });
+        change.apply(limiter.as_mut(), &row).is_err()
+    });
+}
+
 /// Lift what `row` has. A kind it does not have is left alone, so a broken
 /// one cannot keep the other in place.
 fn lift(limiter: &mut dyn Limiter, row: &StoredLimit) -> sluice_core::Result<()> {
@@ -182,6 +215,7 @@ impl Limits {
             inner: Arc::new(Mutex::new(Inner {
                 limiter,
                 seen: None,
+                repair: Vec::new(),
             })),
             follow: Arc::default(),
             owns_rules,
@@ -200,7 +234,7 @@ impl Limits {
         // Whole blocks, and everything of ours, half blocks included.
         let read = inner
             .limiter
-            .applied()
+            .applied(true)
             .and_then(|applied| Ok((applied, inner.limiter.owned()?)));
         let (applied, owned) = match read {
             Ok(read) => read,
@@ -262,6 +296,8 @@ impl Limits {
             return Err(TOO_MANY.to_owned());
         }
         inner.seen = None;
+        let key = version_key(app);
+        let sibling = rules.iter().find(|r| key_of(&r.app) == key);
         for path in versions(&rules, app) {
             let old = rules.iter().find(|r| r.app == path);
             let before = old.cloned().unwrap_or_else(|| StoredLimit {
@@ -272,8 +308,26 @@ impl Limits {
             });
             let mut row = before.clone();
             change.write(&mut row);
+            // A version not listed yet has what the others have.
+            if let (None, Some(sibling)) = (old, sibling) {
+                let mut same = sibling.clone();
+                same.app = row.app.clone();
+                same.name = row.name.clone();
+                change.write(&mut same);
+                // Not past the bounds a new limit is held to.
+                let limited = same.blocked || same.up_bps.is_some();
+                if !limited || (rules.len() < MAX_RULES && limitable(&AppId(path.clone()))) {
+                    row = same;
+                }
+            }
             if let Err(e) = change.apply(inner.limiter.as_mut(), &row) {
                 tracing::warn!(error = %e, "could not change a limit");
+                // A change that failed half way may have taken the old limit
+                // with it.
+                if let Err(e) = change.apply(inner.limiter.as_mut(), &before) {
+                    tracing::warn!(error = %e, "could not undo it yet");
+                    inner.repair.push((change, path));
+                }
                 return Err(change.failure().to_owned());
             }
             let saved = self.history.with_store(|s| {
@@ -288,6 +342,10 @@ impl Limits {
                 // Put the OS back as the list has it.
                 let _ = change.apply(inner.limiter.as_mut(), &before);
                 return Err(UNSAVED.to_owned());
+            }
+            // Only once saved, so a failed save leaves nothing to undo.
+            if old.is_none() {
+                inherit(inner.limiter.as_mut(), &row, change);
             }
         }
         drop(inner);
@@ -329,6 +387,12 @@ impl Limits {
         Ok(())
     }
 
+    /// As if `REREAD_AFTER` had passed.
+    #[cfg(test)]
+    fn forget_read(&self) {
+        lock(&self.inner).seen = None;
+    }
+
     /// Whether changes need admin approval. Yes when it cannot be read.
     pub fn prompt(&self) -> bool {
         self.history
@@ -354,11 +418,13 @@ impl Limits {
             .as_ref()
             .is_none_or(|s| s.at.elapsed() >= REREAD_AFTER)
         {
-            let applied = inner.limiter.applied().unwrap_or_else(|e| {
+            repair(&mut inner, &rules);
+            let caps = rules.iter().any(|r| r.up_bps.is_some());
+            let applied = inner.limiter.applied(caps).unwrap_or_else(|e| {
                 tracing::warn!(error = %e, "could not read the firewall rules");
                 Vec::new()
             });
-            let problems = inner.limiter.problems();
+            let problems = inner.limiter.problems(caps);
             inner.seen = Some(Seen {
                 at: Instant::now(),
                 applied,
@@ -711,6 +777,95 @@ mod tests {
         fake.state().fail_caps = false;
         limits.reconcile();
         assert_eq!(held_cap(&fake, NEW), Some(125_000));
+    }
+
+    #[test]
+    fn a_change_to_a_version_not_yet_listed_keeps_its_other_limit() {
+        let (limits, fake, _) = setup(true);
+        block(&limits, OLD).unwrap();
+        cap(&limits, NEW, 125_000).unwrap();
+        let both = |path: &str| (path.to_owned(), true, Some(125_000));
+        assert_eq!(rows(&limits), [both(NEW), both(OLD)]);
+        assert!(fake.state().applied[&id(NEW)].blocked);
+    }
+
+    #[test]
+    fn unblocking_a_version_not_yet_listed_keeps_its_cap() {
+        let (limits, fake, _) = setup(true);
+        cap(&limits, OLD, 125_000).unwrap();
+        limits.set_blocked(&id(NEW), false).unwrap();
+        assert_eq!(held_cap(&fake, NEW), Some(125_000));
+        assert_eq!(rows(&limits).len(), 2);
+    }
+
+    #[test]
+    fn a_failed_cap_change_leaves_the_old_cap_in_place() {
+        let (limits, fake, _) = setup(true);
+        cap(&limits, APP, 125_000).unwrap();
+        fake.state().drop_next_cap = true;
+        cap(&limits, APP, 250_000).unwrap_err();
+        assert_eq!(held_cap(&fake, APP), Some(125_000));
+        assert_eq!(rows(&limits), [(APP.to_owned(), false, Some(125_000))]);
+    }
+
+    #[test]
+    fn a_cap_that_cannot_be_put_back_at_once_is_put_back_later() {
+        let (limits, fake, _) = setup(true);
+        cap(&limits, APP, 125_000).unwrap();
+        fake.state().drop_next_cap = true;
+        fake.state().stall = true;
+        cap(&limits, APP, 250_000).unwrap_err();
+        assert!(!limits.reply().unwrap().rules[0].cap_active);
+        assert_eq!(held_cap(&fake, APP), None);
+        fake.state().fail_caps = false;
+        limits.forget_read();
+        assert!(limits.reply().unwrap().rules[0].cap_active);
+        assert_eq!(held_cap(&fake, APP), Some(125_000));
+    }
+
+    #[test]
+    fn a_new_version_that_cannot_be_saved_leaves_nothing_behind() {
+        let dir = TempDir::new("limits-full");
+        let path = dir.path().join("history.db");
+        let history = History::from_store(Store::open(&path).unwrap());
+        let fake = Fake::default();
+        let limits = Limits::new(history, Box::new(fake.clone()), true);
+        block(&limits, OLD).unwrap();
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON limits WHEN NEW.app LIKE '%1.0.10%'
+                 BEGIN SELECT RAISE(ABORT, 'full'); END",
+            )
+            .unwrap();
+        cap(&limits, NEW, 125_000).unwrap_err();
+        assert!(!fake.state().applied.contains_key(&id(NEW)));
+    }
+
+    #[test]
+    fn unblocking_new_versions_cannot_grow_the_list_past_its_bound() {
+        let (limits, fake, history) = setup(true);
+        history.with_store(|s| {
+            for i in 0..199 {
+                s.put_limit(&stored(&format!(r"c:\many\{i}.exe"))).unwrap();
+            }
+        });
+        cap(&limits, OLD, 125_000).unwrap();
+        limits.set_blocked(&id(NEW), false).unwrap();
+        assert_eq!(rows(&limits).len(), 200);
+        assert_eq!(held_cap(&fake, NEW), None);
+    }
+
+    #[test]
+    fn caps_are_left_alone_while_no_app_has_one() {
+        let (limits, fake, _) = setup(true);
+        fake.state().problems.cap = Some("off".into());
+        block(&limits, APP).unwrap();
+        assert_eq!(limits.reply().unwrap().cap_problem, None);
+        assert_eq!(fake.state().cap_reads, 0);
+        cap(&limits, APP, 125_000).unwrap();
+        assert_eq!(limits.reply().unwrap().cap_problem.as_deref(), Some("off"));
+        assert!(fake.state().cap_reads > 0);
     }
 
     #[test]

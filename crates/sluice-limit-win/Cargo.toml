@@ -11,6 +11,7 @@ publish.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 sluice-core.workspace = true
+tracing.workspace = true
 # The Windows Firewall COM API, and WMI for QoS policies.
 windows = { workspace = true, features = [
     "Win32_Foundation",
