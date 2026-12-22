@@ -4,6 +4,7 @@ import {
   BLOCK_HINT,
   blockDidNothing,
   CAP_PRESETS,
+  blockNewHelper,
   capDidNothing,
   capFromField,
   capFromSlider,
@@ -211,4 +212,11 @@ test("a lockdown says whether it holds", () => {
   assert.equal(of(true, "on", "off"), "You cut off the network, but it may not be in effect.");
   assert.equal(of(false, "on", "off"), "The network may still be cut off.");
   assert.equal(lockdownFailed(false, { result: "failed", code: 1 }), "Could not restore the network (code 1).");
+});
+
+test("blocking new programs says when it starts", () => {
+  const now = new Date(2026, 0, 5, 9, 0);
+  assert.ok(!blockNewHelper(null, now).includes("Starts"));
+  const from = new Date(2026, 0, 6, 14, 5).getTime() / 1000;
+  assert.ok(blockNewHelper(from, now).endsWith("Programs seen before then are allowed."));
 });

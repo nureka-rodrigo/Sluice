@@ -239,10 +239,11 @@ where
                                 history.write(closed).await;
                             }
                             if let Some(closed) = closed_traffic {
-                                let new = history.write_traffic(closed).await;
-                                if let Some(limits) = limits.filter(|_| !new.is_empty()) {
+                                history.write_traffic(closed).await;
+                                // At once, not at the next tick.
+                                if let Some(limits) = limits {
                                     let _ = tokio::task::spawn_blocking(move || {
-                                        limits.block_new(&new);
+                                        limits.block_pending();
                                     })
                                     .await;
                                 }
@@ -367,7 +368,6 @@ where
             (closed, closed_traffic)
         };
         if let Some(closed_traffic) = closed_traffic {
-            // Stopping: a program new in this minute is told, not blocked.
             history.write_traffic(closed_traffic).await;
         }
         if let Some(closed) = closed {

@@ -23,7 +23,7 @@ import {
   type ServiceAction,
 } from "../settings";
 import type { RateUnit } from "../format";
-import { promptHelper, STOPPED_NOTE } from "../limits";
+import { blockNewHelper, promptHelper, STOPPED_NOTE } from "../limits";
 import { changeLimit, hasRules, limits, pending } from "../limitsStore";
 import { chooseRateUnit, rateUnit } from "../rateUnitStore";
 import { choosePreference, preference } from "../themeStore";
@@ -307,7 +307,7 @@ export default function Settings(props: Props) {
         <SettingRow
           label="Block new programs until you allow them"
           labelFor="settings-block-new"
-          helper="A program that goes online for the first time is blocked within a minute. To allow it, press Unblock in Alerts. Programs that come with Windows are not blocked."
+          helper={blockNewHelper(limits()?.block_new_from)}
           helperId="settings-block-new-note"
         >
           <Switch

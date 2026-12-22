@@ -8,6 +8,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -34,6 +35,13 @@ pub const NEEDS_ADMIN: &str = "Changing limits needs administrator approval.";
 const FIREWALL: &str = "Could not change the firewall.";
 const UNSAVED: &str = "Could not save the limit.";
 const LIFT_UNSAVED: &str = "The network is back, but this could not be saved.";
+/// Rows kept free of automatic blocks, so the user can still add limits.
+const KEPT_FOR_USER: usize = 50;
+/// More programs than this new at once means something else is wrong, such as
+/// a lost history or a clock that jumped, and none of them is blocked.
+const NEW_BURST: usize = 10;
+/// How soon a block of a new program that failed is tried again.
+const NEW_RETRY: Duration = Duration::from_secs(60);
 const TOO_MANY: &str = "Too many apps are limited.";
 const NO_LIMIT: &str = "Block or cap the app first.";
 const BAD_SCHEDULE: &str = "That schedule is not valid.";
@@ -103,7 +111,10 @@ pub struct Limits {
     inner: Arc<Mutex<Inner>>,
     follow: Arc<Mutex<Follow>>,
     /// Folders whose programs are never blocked for being new.
-    spare: Arc<[String]>,
+    spare: Arc<Spare>,
+    /// Held while new programs are blocked and while the user chooses for one,
+    /// so the choice wins. When a failed block is to be tried again.
+    holding: Arc<Mutex<Option<Instant>>>,
     /// Whether rules the list does not know are ours to remove. False for a
     /// service with its own data folder, which shares the OS with the real one.
     owns_rules: bool,
@@ -199,23 +210,59 @@ fn stored(history: &History) -> Result<Vec<StoredLimit>, String> {
     })
 }
 
-/// The folders whose programs are never blocked for being new, lower case and
-/// ending in a backslash: Windows, and the one Sluice runs from.
-fn spare_folders() -> Vec<String> {
-    let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
-    let own = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|d| d.display().to_string()));
-    std::iter::once(windows)
-        .chain(own)
-        .map(|folder| format!("{}\\", lower_path(folder.trim_end_matches('\\'))))
-        .collect()
+/// Where programs are never blocked for being new: what comes with Windows,
+/// in and out of its folder. A block nobody chose must not stop updates or
+/// the virus scanner. Lower case, ending in a backslash unless a name goes on.
+struct Spare {
+    folders: Vec<String>,
+    /// Folders inside those that any user can write to.
+    open: Vec<String>,
 }
 
-fn spared(path: &str, folders: &[String]) -> bool {
-    folders
+impl Spare {
+    fn new(var: impl Fn(&str) -> Option<String>) -> Self {
+        let dir = |name: &str, or: &str| {
+            let value = var(name).unwrap_or_else(|| or.to_owned());
+            lower_path(value.trim_end_matches('\\'))
+        };
+        let windows = dir("SystemRoot", r"C:\Windows");
+        let data = dir("ProgramData", r"C:\ProgramData");
+        let files = dir("ProgramFiles", r"C:\Program Files");
+        let files32 = dir("ProgramFiles(x86)", r"C:\Program Files (x86)");
+        let drive = dir("SystemDrive", "C:");
+        let folders = vec![
+            format!(r"{windows}\"),
+            format!(r"{data}\microsoft\windows defender\"),
+            format!(r"{files}\windows defender"),
+            format!(r"{files}\windowsapps\microsoft."),
+            format!(r"{files}\common files\microsoft shared\clicktorun\"),
+            // Edge, its updater and the shared web view.
+            format!(r"{files32}\microsoft\edge"),
+            format!(r"{files}\microsoft\edge"),
+            // A feature update in progress.
+            format!(r"{drive}\$windows.~bt\"),
+            format!(r"{drive}\$windows.~ws\"),
+        ];
+        let open = [
+            "temp",
+            "systemtemp",
+            "tasks",
+            "tracing",
+            r"system32\tasks",
+            r"syswow64\tasks",
+            r"system32\spool\drivers\color",
+        ]
         .iter()
-        .any(|f| lower_path(path).starts_with(f.as_str()))
+        .map(|sub| format!(r"{windows}\{sub}\"))
+        .collect();
+        Self { folders, open }
+    }
+
+    fn covers(&self, path: &str) -> bool {
+        let path = lower_path(path);
+        let within = |all: &[String]| all.iter().any(|f| path.starts_with(f.as_str()));
+        within(&self.folders) && !within(&self.open)
+    }
 }
 
 fn key_of(path: &str) -> String {
@@ -341,7 +388,8 @@ impl Limits {
                 last_lockdown: Lockdown::Off,
             })),
             follow: Arc::default(),
-            spare: spare_folders().into(),
+            spare: Arc::new(Spare::new(|name| std::env::var(name).ok())),
+            holding: Arc::default(),
             owns_rules,
             clock: Arc::new(local_time),
             schedules: Arc::default(),
@@ -458,6 +506,7 @@ impl Limits {
     /// earlier attempt is still to be made good.
     pub fn tick(&self) {
         self.save_lift();
+        self.block_pending();
         let Ok(rules) = stored(&self.history) else {
             return;
         };
@@ -556,6 +605,7 @@ impl Limits {
 
     /// Set when the limit on `app` and its other versions is in force.
     pub fn set_schedule(&self, app: &AppId, schedule: Option<Schedule>) -> Result<(), String> {
+        self.chosen(app);
         if schedule.is_some_and(|s| !s.valid()) {
             return Err(BAD_SCHEDULE.to_owned());
         }
@@ -564,6 +614,7 @@ impl Limits {
 
     /// Set how much `app` uses before its limit applies.
     pub fn set_quota(&self, app: &AppId, quota: Option<Quota>) -> Result<(), String> {
+        self.chosen(app);
         if quota.is_some_and(|q| !q.valid()) {
             return Err(BAD_QUOTA.to_owned());
         }
@@ -662,6 +713,7 @@ impl Limits {
 
     /// Switch blocking of new programs on or off.
     pub fn set_block_new(&self, on: bool) -> Result<(), String> {
+        let _held = lock(&self.holding);
         self.history
             .with_store(|s| s.set_block_new(on))
             .map_err(|e| {
@@ -670,28 +722,106 @@ impl Limits {
             })
     }
 
-    /// Block the programs of `new`, seen online for the first time, if the
-    /// user asked for that. Windows' own programs and Sluice are let through:
-    /// a block nobody chose must not break updates or the way to lift it.
-    pub fn block_new(&self, new: &[String]) {
-        if !self.history.with_store(|s| s.block_new()).unwrap_or(false) {
+    /// Block the programs marked as new, if the user asked for that. A block
+    /// that fails keeps its mark and is tried again.
+    pub fn block_pending(&self) {
+        let mut retry_at = lock(&self.holding);
+        if retry_at.is_some_and(|at| Instant::now() < at) {
             return;
         }
-        for path in new {
-            if spared(path, &self.spare) {
+        let read = self
+            .history
+            .with_store(|s| Ok::<_, sluice_store::Error>((s.block_new()?, s.blocks_pending()?)));
+        let Ok((true, pending)) = read else {
+            return;
+        };
+        *retry_at = None;
+        if pending.len() > NEW_BURST {
+            tracing::warn!("too many programs are new at once, so none is blocked");
+            if let Err(e) = self.history.with_store(|s| s.forget_pending()) {
+                tracing::warn!(error = %e, "could not forget them");
+            }
+            return;
+        }
+        for path in pending {
+            if !self.block_one_new(&path) {
+                *retry_at = Some(Instant::now() + NEW_RETRY);
+            }
+        }
+    }
+
+    /// Block one new program, or drop its mark. `false` to try it again.
+    fn block_one_new(&self, path: &str) -> bool {
+        let app = AppId(path.to_owned());
+        let Ok(mut rules) = stored(&self.history) else {
+            return false;
+        };
+        let key = version_key(&app);
+        // One that already has a limit keeps the user's choice.
+        let leave = self.spare.covers(path)
+            || !limitable(&app)
+            || rules.iter().any(|r| key_of(&r.app) == key);
+        if !leave && rules.len() >= MAX_RULES - KEPT_FOR_USER {
+            self.drop_gone();
+            let Ok(left) = stored(&self.history) else {
+                return false;
+            };
+            rules = left;
+        }
+        if leave || rules.len() >= MAX_RULES - KEPT_FOR_USER {
+            if !leave {
+                tracing::warn!("too many apps are limited to block another new one");
+            }
+            if let Err(e) = self.history.with_store(|s| s.forget_new(path)) {
+                tracing::warn!(error = %e, "could not forget a new program");
+            }
+            return true;
+        }
+        if let Err(e) = self.change(&app, Change::Block(true)) {
+            tracing::warn!(error = %e, "could not block a new program");
+            return false;
+        }
+        if let Err(e) = self.history.with_store(|s| s.mark_blocked_new(path)) {
+            tracing::warn!(error = %e, "could not note a blocked program");
+        }
+        true
+    }
+
+    /// Lift the blocks made for new programs whose file is gone, as installers
+    /// leave behind.
+    fn drop_gone(&self) {
+        let Ok(made) = self.history.with_store(|s| s.blocked_new()) else {
+            return;
+        };
+        for path in made {
+            if Path::new(&path).exists() {
                 continue;
             }
-            let app = AppId(path.clone());
-            if limitable(&app) {
-                if let Err(e) = self.set_blocked(&app, true) {
-                    tracing::warn!(error = %e, "could not block a new program");
-                }
+            if self.lift_all(&AppId(path.clone())).is_ok() {
+                let _ = self.history.with_store(|s| s.forget_new(&path));
             }
+        }
+    }
+
+    /// The user is choosing for this program: it is not blocked for being
+    /// new, and a block made for that is theirs from now.
+    fn chosen(&self, app: &AppId) {
+        if app.0.is_empty() {
+            return;
+        }
+        let _held = lock(&self.holding);
+        let noted = self.history.with_store(|s| {
+            s.mark_known(&app.0, unix_secs())?;
+            s.forget_new(&app.0)
+        });
+        if let Err(e) = noted {
+            tracing::warn!(error = %e, "could not note the choice");
         }
     }
 
     /// Block `app`, or lift its block.
     pub fn set_blocked(&self, app: &AppId, blocked: bool) -> Result<(), String> {
+        self.chosen(app);
         self.change(app, Change::Block(blocked))
     }
 
@@ -700,6 +830,7 @@ impl Limits {
         if up_bps.is_some_and(|rate| !(MIN_CAP_BPS..=MAX_CAP_BPS).contains(&rate)) {
             return Err(OUT_OF_RANGE.to_owned());
         }
+        self.chosen(app);
         self.change(app, Change::Cap(up_bps))
     }
 
@@ -790,6 +921,11 @@ impl Limits {
         if app.0.is_empty() {
             return Err(REFUSED.to_owned());
         }
+        self.chosen(app);
+        self.lift_all(app)
+    }
+
+    fn lift_all(&self, app: &AppId) -> Result<(), String> {
         let mut inner = lock(&self.inner);
         let rules = stored(&self.history)?;
         inner.seen = None;
@@ -876,12 +1012,20 @@ impl Limits {
         let lockdown =
             !inner.lift_unsaved && self.history.with_store(|s| s.lockdown()).unwrap_or(false);
         let lockdown_state = seen.lockdown;
+        let made: HashSet<String> = self
+            .history
+            .with_store(|s| s.blocked_new())
+            .unwrap_or_default()
+            .iter()
+            .map(|path| key_of(path))
+            .collect();
         let rules = rules
             .into_iter()
             .map(|r| {
                 let have = seen.applied.iter().find(|a| a.app.0 == r.app);
                 let (due, used) = self.standing(&r);
                 LimitStatus {
+                    for_new: made.contains(&key_of(&r.app)),
                     waiting: !due,
                     used,
                     schedule: r.schedule,
@@ -900,6 +1044,10 @@ impl Limits {
         Ok(LimitsReply {
             rules,
             block_new: self.history.with_store(|s| s.block_new()).unwrap_or(false),
+            block_new_from: self
+                .history
+                .with_store(|s| s.quiet_until(unix_secs()))
+                .unwrap_or_default(),
             lockdown,
             lockdown_state,
             prompt: self.prompt(),
@@ -1223,29 +1371,99 @@ mod tests {
             .unwrap();
     }
 
-    #[test]
-    fn new_programs_are_blocked_only_when_asked() {
-        let (limits, fake, _) = setup(true);
-        let new = [OLD.to_owned()];
-        limits.block_new(&new);
-        assert!(fake.state().applied.is_empty());
-        assert!(!limits.reply().unwrap().block_new);
+    /// Long after the quiet day of a database made by the test.
+    const LATER: i64 = 4_000_000_000;
 
-        limits.set_block_new(true).unwrap();
-        let windows = spare_folders()[0].clone() + r"system32\curl.exe";
-        limits.block_new(&[windows.clone(), OLD.to_owned()]);
-        assert_eq!(held(&fake, OLD), (true, None));
-        assert!(!fake.state().applied.contains_key(&id(&windows)));
-        let reply = limits.reply().unwrap();
-        assert!(reply.block_new);
-        assert_eq!(reply.rules.len(), 1);
+    fn online(history: &History, app: &str) {
+        history
+            .with_store(|s| s.saw_online(app, "A", LATER))
+            .unwrap();
     }
 
     #[test]
-    fn a_spared_folder_is_matched_whole_and_in_any_case() {
-        let folders = vec!["c:\\windows\\".to_owned()];
-        assert!(spared(r"C:\Windows\System32\a.exe", &folders));
-        assert!(!spared(r"c:\windowsapps\a.exe", &folders));
+    fn new_programs_are_blocked_only_when_asked() {
+        let (limits, fake, history) = setup(true);
+        online(&history, r"c:\before.exe");
+        limits.tick();
+        assert!(fake.state().applied.is_empty());
+
+        limits.set_block_new(true).unwrap();
+        online(&history, OLD);
+        limits.tick();
+        assert_eq!(held(&fake, OLD), (true, None));
+        let reply = limits.reply().unwrap();
+        assert!(reply.block_new && reply.rules[0].for_new && reply.rules.len() == 1);
+
+        // Once the user chooses, it is their block, and lifting it lasts.
+        limits.set_blocked(&id(OLD), false).unwrap();
+        limits.tick();
+        assert!(!held(&fake, OLD).0);
+        assert!(history.with_store(|s| s.blocked_new()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_choice_made_first_wins_over_the_automatic_block() {
+        let (limits, fake, history) = setup(true);
+        limits.set_block_new(true).unwrap();
+        cap(&limits, OLD, 125_000).unwrap();
+        online(&history, OLD);
+        limits.tick();
+        assert_eq!(held(&fake, OLD), (false, Some(125_000)));
+    }
+
+    #[test]
+    fn a_block_of_a_new_program_that_fails_is_tried_again() {
+        let (limits, fake, history) = setup(true);
+        limits.set_block_new(true).unwrap();
+        fake.state().fail = true;
+        online(&history, OLD);
+        limits.tick();
+        assert_eq!(history.with_store(|s| s.blocks_pending()).unwrap(), [OLD]);
+        fake.state().fail = false;
+        *lock(&limits.holding) = None;
+        limits.tick();
+        assert_eq!(held(&fake, OLD), (true, None));
+    }
+
+    #[test]
+    fn many_new_programs_at_once_are_not_blocked() {
+        let (limits, fake, history) = setup(true);
+        limits.set_block_new(true).unwrap();
+        for i in 0..=NEW_BURST {
+            online(&history, &format!(r"c:\burst\{i}a\b.exe"));
+        }
+        limits.tick();
+        assert!(fake.state().applied.is_empty());
+        assert!(history
+            .with_store(|s| s.blocks_pending())
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn what_comes_with_windows_is_spared() {
+        let spare = Spare::new(|_| None);
+        for path in [
+            r"c:\windows\system32\curl.exe",
+            r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe",
+            r"c:\program files\windows defender advanced threat protection\a.exe",
+            r"c:\program files\windowsapps\microsoft.desktopappinstaller_1\winget.exe",
+            r"c:\program files (x86)\microsoft\edgeupdate\microsoftedgeupdate.exe",
+            r"c:\program files (x86)\microsoft\edgewebview\application\1\msedgewebview2.exe",
+            r"c:\$windows.~bt\sources\setuphost.exe",
+        ] {
+            assert!(spare.covers(path), "{path}");
+        }
+        for path in [
+            r"c:\windows\temp\a.exe",
+            r"c:\windows\tasks\a.exe",
+            r"c:\windowsapps\a.exe",
+            r"c:\program files\windowsapps\vendor.app_1\a.exe",
+            r"c:\program files\vendor\a.exe",
+            r"c:\users\u\appdata\local\temp\a.exe",
+        ] {
+            assert!(!spare.covers(path), "{path}");
+        }
     }
 
     #[test]

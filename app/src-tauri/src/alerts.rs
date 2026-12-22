@@ -22,6 +22,8 @@ const EVERY: Duration = Duration::from_secs(30);
 const FRESH_SECS: i64 = 10 * 60;
 /// More new alerts than this at once are told as one.
 const MANY: usize = 3;
+/// How long after its alert a new program's block is surely there.
+const BLOCK_FOLLOWS: Duration = Duration::from_secs(5);
 /// As long as the service keeps them.
 const KEEP_SECS: i64 = 31 * 86_400;
 /// Most alerts of each kind held, as many as the service keeps.
@@ -224,11 +226,23 @@ impl AlertsState {
 }
 
 /// Title and body of the notification for one alert.
+/// What one toast for many alerts says, `held` of them of blocked programs.
+fn grouped(held: usize) -> String {
+    match held {
+        0 => "Open Sluice to see them.".into(),
+        1 => "1 new program was blocked. Open Sluice to see them.".into(),
+        n => format!("{n} new programs were blocked. Open Sluice to see them."),
+    }
+}
+
 /// Whether `alert` is of a new program that is blocked for being new.
 fn held_back(alert: &Alert, limits: Option<&LimitsReply>) -> bool {
     alert.kind == AlertKind::NewApp
-        && limits
-            .is_some_and(|l| l.block_new && l.rules.iter().any(|r| r.blocked && r.app == alert.app))
+        && limits.is_some_and(|l| {
+            l.rules
+                .iter()
+                .any(|r| r.for_new && r.blocked && r.active && r.app == alert.app)
+        })
 }
 
 fn words(alert: &Alert, blocked: bool) -> (String, String) {
@@ -330,11 +344,16 @@ async fn poll(app: &AppHandle) -> Result<(), String> {
         }
     }
     let prefs = app.state::<PrefsState>().get();
-    let (news, newest) = {
+    let (mut news, newest) = {
         let inner = state.lock();
+        // A blocked program is told of even with new-app alerts off.
+        let asked = Prefs {
+            notify_new_app: true,
+            ..prefs
+        };
         let news: Vec<Alert> = inner
             .seen
-            .news(&inner.cache, &prefs, now())
+            .news(&inner.cache, &asked, now())
             .into_iter()
             .cloned()
             .collect();
@@ -342,14 +361,25 @@ async fn poll(app: &AppHandle) -> Result<(), String> {
     };
     state.change(|seen| seen.notified = seen.notified.max(newest));
     // To say which new programs were blocked. Unread, none is called blocked.
-    let limits = if news.iter().any(|a| a.kind == AlertKind::NewApp) {
-        sluice_ipc::client::query_limits().await.ok()
-    } else {
-        None
-    };
+    let mut limits = None;
+    if news.iter().any(|a| a.kind == AlertKind::NewApp) {
+        limits = sluice_ipc::client::query_limits().await.ok();
+        if limits.as_ref().is_some_and(|l| l.block_new) {
+            // The block follows the alert by a moment.
+            tokio::time::sleep(BLOCK_FOLLOWS).await;
+            limits = sluice_ipc::client::query_limits().await.ok();
+        }
+    }
+    news.retain(|a| {
+        a.kind != AlertKind::NewApp || prefs.notify_new_app || held_back(a, limits.as_ref())
+    });
     let shown = if news.len() > MANY {
         let title = format!("{} new alerts", news.len());
-        crate::notify::show(app, &title, "Open Sluice to see them.")
+        let held = news
+            .iter()
+            .filter(|a| held_back(a, limits.as_ref()))
+            .count();
+        crate::notify::show(app, &title, &grouped(held))
     } else {
         news.iter().try_for_each(|alert| {
             let (title, body) = words(alert, held_back(alert, limits.as_ref()));
@@ -593,6 +623,8 @@ mod tests {
         let new = alert(1, NOW, AlertKind::NewApp, r"c:\a.exe");
         assert_eq!(words(&new, false).0, "New app online");
         assert!(words(&new, true).1.contains("blocked it"));
+        assert_eq!(grouped(0), "Open Sluice to see them.");
+        assert!(grouped(2).starts_with("2 new programs were blocked."));
     }
 
     #[test]

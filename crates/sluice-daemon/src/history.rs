@@ -232,18 +232,17 @@ impl History {
     }
 
     /// Store a closed minute of traffic detail. Errors are logged, like
-    /// [`History::write`]. Returns the programs seen online for the first time.
-    pub async fn write_traffic(&self, closed: ClosedTraffic) -> Vec<String> {
+    /// [`History::write`].
+    pub async fn write_traffic(&self, closed: ClosedTraffic) {
         let history = self.clone();
         let result =
             tokio::task::spawn_blocking(move || history.write_traffic_blocking(&closed)).await;
-        result.unwrap_or_else(|e| {
+        if let Err(e) = result {
             tracing::warn!(error = %e, "traffic write did not finish");
-            Vec::new()
-        })
+        }
     }
 
-    fn write_traffic_blocking(&self, closed: &ClosedTraffic) -> Vec<String> {
+    fn write_traffic_blocking(&self, closed: &ClosedTraffic) {
         let rows: Vec<TrafficRow<'_>> = closed
             .rows
             .iter()
@@ -260,10 +259,10 @@ impl History {
         let mut store = self.lock();
         if let Err(e) = store.add_traffic_batch(closed.minute * 60, local_offset_secs(), &rows) {
             tracing::warn!(error = %e, "could not write traffic detail");
-            return Vec::new();
+            return;
         }
         let mut watch = self.watch.lock().unwrap_or_else(|e| e.into_inner());
-        watch.look(&store, closed, unix_secs())
+        watch.look(&store, closed, unix_secs());
     }
 
     /// Load the live chart's saved buckets, so a restart does not empty it.

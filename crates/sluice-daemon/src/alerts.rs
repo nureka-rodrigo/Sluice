@@ -37,9 +37,8 @@ struct Seen<'a> {
 
 impl Watch {
     /// Look at a minute that has been stored. A failure for one program is
-    /// logged and does not stop the rest. Returns the programs that are new.
-    pub fn look(&mut self, store: &Store, closed: &ClosedTraffic, now_secs: i64) -> Vec<String> {
-        let mut new = Vec::new();
+    /// logged and does not stop the rest.
+    pub fn look(&mut self, store: &Store, closed: &ClosedTraffic, now_secs: i64) {
         let mut online: HashMap<String, Seen<'_>> = HashMap::new();
         for row in &closed.rows {
             // Windows itself, and traffic no program could be put to.
@@ -77,10 +76,8 @@ impl Watch {
 
         for (program, seen) in online {
             if seen.internet {
-                match store.saw_online(seen.app, seen.name, now_secs) {
-                    Ok(true) => new.push(seen.app.to_owned()),
-                    Ok(false) => {}
-                    Err(e) => tracing::warn!(error = %e, "could not check for a new app"),
+                if let Err(e) = store.saw_online(seen.app, seen.name, now_secs) {
+                    tracing::warn!(error = %e, "could not check for a new app");
                 }
             }
             if seen.up == 0 {
@@ -97,7 +94,6 @@ impl Watch {
                 }
             }
         }
-        new
     }
 
     /// Raise an alert if `sent` is far above what `program` usually sends.

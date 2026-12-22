@@ -22,6 +22,8 @@ const MAX_NAME_CHARS: usize = 256;
 /// The most programs remembered, those unseen the longest dropped first.
 const MAX_PROGRAMS: i64 = 20_000;
 
+use crate::BLOCK_NEW;
+
 /// The `settings` key for when new-app alerts begin after a fresh install.
 const QUIET_UNTIL: &str = "alerts_quiet_until";
 
@@ -144,9 +146,8 @@ impl Store {
 
     /// Note that the program at `app` was online, and raise an alert if this
     /// is the first time, outside the quiet day.
-    /// `true` when this raised an alert: the program is new, and the quiet
-    /// time after the first start is over.
-    pub fn saw_online(&self, app: &str, name: &str, now_secs: i64) -> Result<bool> {
+    /// With new programs to be blocked, the alert comes with a mark to do so.
+    pub fn saw_online(&self, app: &str, name: &str, now_secs: i64) -> Result<()> {
         let program = program_key(app);
         // Together, so a program is never taken as known without its alert.
         let tx = self.conn.unchecked_transaction()?;
@@ -154,7 +155,6 @@ impl Store {
             "INSERT OR IGNORE INTO known_programs (program, seen) VALUES (?1, ?2)",
             params![program, now_secs],
         )? == 1;
-        let mut told = false;
         if new {
             let quiet_until: Option<i64> = tx
                 .query_row(
@@ -168,7 +168,12 @@ impl Store {
                 quiet_until.is_some_and(|until| now_secs < until && until <= now_secs + DAY);
             if !quiet {
                 insert_alert(&tx, now_secs, AlertKind::NewApp, app, name, 0)?;
-                told = true;
+                // With the alert, so that a stop before the block cannot lose it.
+                tx.execute(
+                    "INSERT OR REPLACE INTO new_blocks (app, done)
+                     SELECT ?1, 0 FROM settings WHERE key = ?2 AND value = 'on'",
+                    params![app, BLOCK_NEW],
+                )?;
             }
         } else {
             tx.execute(
@@ -177,7 +182,81 @@ impl Store {
             )?;
         }
         tx.commit()?;
-        Ok(told)
+        Ok(())
+    }
+
+    /// When new programs start to be told of and blocked, while the quiet day
+    /// after a fresh install lasts.
+    pub fn quiet_until(&self, now_secs: i64) -> Result<Option<i64>> {
+        let until: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1",
+                params![QUIET_UNTIL],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(until.filter(|&until| now_secs < until && until <= now_secs + DAY))
+    }
+
+    fn new_blocks(&self, done: bool) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT app FROM new_blocks WHERE done = ?1")?;
+        let apps = stmt.query_map(params![done], |r| r.get(0))?;
+        Ok(apps.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// New programs that are still to be blocked.
+    pub fn blocks_pending(&self) -> Result<Vec<String>> {
+        self.new_blocks(false)
+    }
+
+    /// Programs that were blocked for being new.
+    pub fn blocked_new(&self) -> Result<Vec<String>> {
+        self.new_blocks(true)
+    }
+
+    /// Note that `app` has been blocked for being new.
+    pub fn mark_blocked_new(&self, app: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO new_blocks (app, done) VALUES (?1, 1)",
+            params![app],
+        )?;
+        Ok(())
+    }
+
+    /// Drop the mark of every version of `app`.
+    pub fn forget_new(&self, app: &str) -> Result<()> {
+        let program = program_key(app);
+        for marked in self
+            .blocks_pending()?
+            .into_iter()
+            .chain(self.blocked_new()?)
+        {
+            if program_key(&marked) == program {
+                self.conn
+                    .execute("DELETE FROM new_blocks WHERE app = ?1", params![marked])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Drop every block still to be made.
+    pub fn forget_pending(&self) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM new_blocks WHERE done = 0", [])?;
+        Ok(())
+    }
+
+    /// Take the program at `app` as seen already: the user has chosen for it,
+    /// so its first traffic is not news.
+    pub fn mark_known(&self, app: &str, now_secs: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO known_programs (program, seen) VALUES (?1, ?2)",
+            params![program_key(app), now_secs],
+        )?;
+        Ok(())
     }
 
     /// The ids of every version of `program` in the history.
@@ -326,6 +405,28 @@ mod tests {
     fn apps_alerted(s: &Store) -> Vec<String> {
         let (alerts, _) = s.alerts_after(0).unwrap();
         alerts.into_iter().map(|a| a.app).collect()
+    }
+
+    #[test]
+    fn a_new_program_is_marked_to_be_blocked_only_while_asked() {
+        let s = Store::open_in_memory().unwrap();
+        s.saw_online(r"c:\a.exe", "A", 4_000_000_000).unwrap();
+        assert!(s.blocks_pending().unwrap().is_empty());
+        s.set_block_new(true).unwrap();
+        s.saw_online(r"c:\app-1.0\b.exe", "B", 4_000_000_000)
+            .unwrap();
+        assert_eq!(s.blocks_pending().unwrap(), [r"c:\app-1.0\b.exe"]);
+        s.mark_blocked_new(r"c:\app-1.0\b.exe").unwrap();
+        assert!(s.blocks_pending().unwrap().is_empty());
+        s.forget_new(r"c:\app-1.1\b.exe").unwrap();
+        assert!(s.blocked_new().unwrap().is_empty());
+
+        // The user chose first.
+        s.mark_known(r"c:\c.exe", 4_000_000_000).unwrap();
+        s.saw_online(r"c:\c.exe", "C", 4_000_000_000).unwrap();
+        s.saw_online(r"c:\d.exe", "D", 4_000_000_000).unwrap();
+        s.set_block_new(false).unwrap();
+        assert!(s.blocks_pending().unwrap().is_empty());
     }
 
     #[test]
