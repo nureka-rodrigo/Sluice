@@ -83,6 +83,11 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] A monthly quota lifts on the 1st.
 - [ ] A restart of Windows leaves a used-up quota's block in force.
 
+## Export and command line history
+
+- [ ] `sluice history` shows figures that match the Traffic screen for the same range, by app, host, type and time, and `--csv` and `--json` open cleanly.
+- [ ] All as JSON saves a `.json` file to Downloads.
+
 ## Lockdown
 
 Do these on a PC you can reach in person.

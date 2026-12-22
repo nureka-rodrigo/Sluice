@@ -25,7 +25,7 @@
 - **Alerts.** A notification the first time a program uses the internet, and when an app sends far more than it usually does, with **Block** beside it. A weekly summary of your internet use and the apps behind it. Each can be switched off, and an app can be silenced.
 - **Long memory.** Per-minute detail is kept for 31 days and per-day totals for 2 years, in a local database.
 - **Settings.** Check, start, stop, repair or remove the background service, follow Windows' light or dark theme (or pick one), show speeds in bits or bytes, and open Sluice when you sign in.
-- **A command line.** `sluice top` prints the same live per-app rates in a terminal, and `sluice top --json` prints one JSON line per update for scripts.
+- **A command line.** `sluice top` prints the same live per-app rates in a terminal, and `sluice top --json` prints one JSON line per update for scripts. `sluice history` prints what was used by app, host, traffic type or time, as a table, CSV or JSON, for example `sluice history --range 7d --by hosts --csv`.
 - **Light and private.** Closing the window frees it completely. A small icon stays next to the clock, and you can turn that off. There is no account, no cloud and no telemetry, and your history never leaves your machine. Sluice goes online only to check for updates, and only if you click **Check for updates** or switch on **Check when Sluice opens** (off by default). That request asks GitHub for the list of releases, so GitHub sees your IP address, as with any web request.
 - **Open source.** GPLv3. Read every line and build it yourself.
 
