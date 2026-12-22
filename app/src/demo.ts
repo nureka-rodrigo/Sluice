@@ -1,4 +1,4 @@
-import type {
+import type { Alert,
   ConnState,
   Connection,
   ConnectionsFrame,
@@ -284,4 +284,14 @@ export function demoTraffic(q: TrafficQuery): TrafficReply {
     kinds: [...kinds].map(([kind, t]) => ({ kind, ...t })).sort(byBytes),
     scopes,
   };
+}
+
+/** Made-up alerts for a plain browser. */
+export function demoAlerts(now = Date.now()): Alert[] {
+  const ago = (minutes: number) => Math.floor(now / 1000) - minutes * 60;
+  return [
+    { id: 3, at: ago(4), kind: "unusual_upload", app: "c:\\program files\\onedrive\\onedrive.exe", name: "OneDrive", bytes: 420e6 },
+    { id: 2, at: ago(95), kind: "new_app", app: "c:\\users\\demo\\appdata\\sync-helper.exe", name: "sync-helper", bytes: 0 },
+    { id: 1, at: ago(1700), kind: "new_app", app: "c:\\games\\launcher.exe", name: "Game Launcher", bytes: 0 },
+  ];
 }

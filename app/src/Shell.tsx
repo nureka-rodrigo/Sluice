@@ -1,8 +1,11 @@
 import type { JSX } from "solid-js";
 import { Show } from "solid-js";
+import AlertsDialog from "./AlertsDialog";
+import { alerts, setAlertsOpen } from "./alertsStore";
 import { collapsed, setCollapsed } from "./drawerStore";
 import {
   AppsIcon,
+  BellIcon,
   ConnectionsIcon,
   HeartIcon,
   HistoryIcon,
@@ -129,6 +132,18 @@ export default function Shell(props: Props) {
             </Show>
             <button
               type="button"
+              class="icon-btn bell"
+              aria-label={alerts().length > 0 ? `Alerts, ${alerts().length}` : "Alerts"}
+              aria-haspopup="dialog"
+              onClick={() => setAlertsOpen(true)}
+            >
+              <BellIcon size={24} />
+              <Show when={alerts().length > 0}>
+                <span class="bell__count" aria-hidden="true">{alerts().length > 99 ? "99+" : alerts().length}</span>
+              </Show>
+            </button>
+            <button
+              type="button"
               class="icon-btn"
               aria-label={theme() === "dark" ? "Switch to light theme" : "Switch to dark theme"}
               onClick={flipTheme}
@@ -141,6 +156,7 @@ export default function Shell(props: Props) {
         </header>
         <main class="content">{props.children}</main>
       </div>
+      <AlertsDialog />
       <Toast />
     </div>
   );

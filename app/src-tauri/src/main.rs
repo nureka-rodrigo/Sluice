@@ -1,6 +1,7 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alerts;
 mod autostart;
 mod daemon;
 mod elevate;
@@ -40,8 +41,10 @@ fn main() {
             // An entry written by an earlier version gains the tray argument.
             autostart::refresh_own(keep);
             app.manage(prefs);
+            app.manage(alerts::AlertsState::new(config.join("alerts.json")));
             daemon::spawn(app.handle().clone());
             plan::spawn(app.handle().clone());
+            alerts::spawn(app.handle().clone());
             // No icon is no reason not to start: a second launch still opens the window.
             let icon = tray::build(app.handle())
                 .inspect_err(|e| eprintln!("could not add the tray icon: {e}"))
@@ -64,6 +67,14 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             window::show_main_window,
+            alerts::alerts_list,
+            alerts::alert_ignore,
+            alerts::alerts_clear,
+            alerts::alert_mute,
+            alerts::alert_unmute,
+            alerts::alerts_muted,
+            alerts::program_keys,
+            prefs::prefs_set_notify,
             plan::plan_status,
             plan::prefs_set_plan,
             window::claim_open_check,

@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sluice_ipc::client::{
-    client_version, query_history, query_recent, query_traffic, subscribe, subscribe_connections,
-    ClientError, ConnectionStream,
+    client_version, query_alerts, query_history, query_recent, query_traffic, subscribe,
+    subscribe_connections, ClientError, ConnectionStream,
 };
 use sluice_ipc::{
-    ConnectionsFrame, HistoryQuery, HistoryReply, RecentReply, TrafficQuery, TrafficReply,
+    AlertsReply, ConnectionsFrame, HistoryQuery, HistoryReply, RecentReply, TrafficQuery,
+    TrafficReply,
 };
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -246,6 +247,13 @@ pub async fn history_query(query: HistoryQuery) -> Result<HistoryReply, String> 
 #[tauri::command]
 pub async fn traffic_query(query: TrafficQuery) -> Result<TrafficReply, String> {
     within(HISTORY_TIMEOUT, query_traffic(&query))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The alerts numbered above `after`.
+pub async fn alerts_query(after: i64) -> Result<AlertsReply, String> {
+    within(HISTORY_TIMEOUT, query_alerts(after))
         .await
         .map_err(|e| e.to_string())
 }

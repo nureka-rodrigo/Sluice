@@ -156,11 +156,11 @@ pub fn advance(told: Option<Told>, key: u64, used: u64, allowance: u64) -> (Told
     (told, before.filter(|&b| now > b).map(|_| now))
 }
 
-fn offset_at(at: OffsetDateTime) -> UtcOffset {
+pub(crate) fn offset_at(at: OffsetDateTime) -> UtcOffset {
     UtcOffset::local_offset_at(at).unwrap_or(UtcOffset::UTC)
 }
 
-fn to_local(unix: i64) -> PrimitiveDateTime {
+pub(crate) fn to_local(unix: i64) -> PrimitiveDateTime {
     let utc = OffsetDateTime::from_unix_timestamp(unix).unwrap_or(OffsetDateTime::UNIX_EPOCH);
     let local = utc.to_offset(offset_at(utc));
     PrimitiveDateTime::new(local.date(), local.time())
@@ -169,7 +169,10 @@ fn to_local(unix: i64) -> PrimitiveDateTime {
 /// The instant a local time names, given the offset in force at any instant.
 /// An hour the clocks repeat means its first pass, and one they skip means the
 /// moment of the change.
-fn from_local_with(local: PrimitiveDateTime, offset: impl Fn(OffsetDateTime) -> UtcOffset) -> i64 {
+pub(crate) fn from_local_with(
+    local: PrimitiveDateTime,
+    offset: impl Fn(OffsetDateTime) -> UtcOffset,
+) -> i64 {
     let guess = local.assume_utc();
     let before = offset(guess - time::Duration::DAY);
     let after = offset(guess + time::Duration::DAY);
@@ -182,7 +185,7 @@ fn from_local_with(local: PrimitiveDateTime, offset: impl Fn(OffsetDateTime) -> 
     local.assume_offset(chosen).unix_timestamp()
 }
 
-fn from_local(local: PrimitiveDateTime) -> i64 {
+pub(crate) fn from_local(local: PrimitiveDateTime) -> i64 {
     from_local_with(local, offset_at)
 }
 
@@ -225,7 +228,7 @@ async fn status(plan: Plan) -> Result<PlanStatus, String> {
 }
 
 /// Bytes as the window writes them: `formatBytes` in `app/src/format.ts`.
-fn bytes_text(bytes: u64) -> String {
+pub(crate) fn bytes_text(bytes: u64) -> String {
     let units = ["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
     let mut unit = 0;

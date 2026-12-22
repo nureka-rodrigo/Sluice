@@ -111,6 +111,12 @@ export const BlockIcon = icon(() => (
     <path d="M6.4 6.4l11.2 11.2" />
   </>
 ));
+export const BellIcon = icon(() => (
+  <>
+    <path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4l2-2z" />
+    <path d="M10 21h4" />
+  </>
+));
 export const DownIcon = icon(() => <path d="M12 4v14M6 12l6 6 6-6" />);
 
 /** An arrow up: upload. */

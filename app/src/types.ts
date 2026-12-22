@@ -264,6 +264,23 @@ export interface Prefs {
   keep_in_tray: boolean;
   rate_unit: "bits" | "bytes";
   plan: Plan;
+  notify_new_app: boolean;
+  notify_upload: boolean;
+  notify_weekly: boolean;
+}
+
+/** `sluice_ipc::Alert`. */
+export interface Alert {
+  id: number;
+  /** Unix seconds. */
+  at: number;
+  kind: "new_app" | "unusual_upload";
+  app: string;
+  name: string;
+  /** Bytes uploaded, for an unusual upload. */
+  bytes: number;
+  /** What stays the same when an update moves the program. */
+  program?: string;
 }
 
 /** `plan.rs::Plan`. */
