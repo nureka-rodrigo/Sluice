@@ -14,6 +14,7 @@ mod plan;
 mod popup;
 mod prefs;
 mod service;
+mod services;
 mod signature;
 mod tray;
 mod tray_icon;
@@ -81,6 +82,7 @@ fn main() {
             ping::ping_status,
             ping::ping_set,
             ping::ping_host,
+            services::service_names,
             alerts::program_keys,
             prefs::prefs_set_notify,
             plan::plan_status,

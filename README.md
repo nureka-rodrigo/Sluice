@@ -21,6 +21,7 @@
 - **Unsigned programs are marked.** A new-app alert says when the program carries no publisher's signature, or has changed since it was signed. Windows checks it on the PC.
 - **Network settings watch.** An alert when a DNS server set by hand, a proxy or a hosts file line appears that this PC has not had before. Sluice reads them on the PC and asks nothing of the network.
 - **Limit profiles.** Keep your limits as a set, such as Home or Phone hotspot, and switch by hand or when that network is joined.
+- **See which service.** Windows runs many services as `svchost`. Connections names each one by the services it runs, and groups them apart.
 - **Ping a connection.** Click **Ping** on a connection to see how far away that server is.
 - **Ping and dropout log.** Turn it on to see your ping, the pings lost and each dropout of the last day, with whether your router still answered.
 - **Block new programs.** Off unless you switch it on in Settings. A program that goes online for the first time is then blocked until you press Unblock in Alerts. The block lands within a minute of the first connection, not before it. What comes with Windows is let through, and so is everything Sluice saw during its first day.

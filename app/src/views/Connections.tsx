@@ -15,6 +15,9 @@ import {
   visibleRows,
   type AppGroup,
   type SortKey,
+  isServiceHost,
+  nameServices,
+  nameTip,
 } from "../connections";
 import { connectionStream } from "../connectionsStream";
 import { hostPingText, type HostPing } from "../ping";
@@ -135,8 +138,34 @@ export default function Connections(props: Props) {
   createEffect(on(() => props.connected, (c) => !c && setFrame(null), { defer: true }));
 
   const shown = () => (props.connected ? frame() : null);
+  // Which services each svchost process runs. Those of a process that has gone
+  // are kept, for its rows that are still fading out.
+  const [services, setServices] = createSignal<ReadonlyMap<number, string[]>>(new Map());
+  let asking = false;
+  let asked = 0;
+  const loadServices = () => {
+    if (!props.inTauri || !props.connected || document.hidden || asking) return;
+    asking = true;
+    asked = Date.now();
+    invoke<Record<string, string[]>>("service_names")
+      .then(
+        (names) => setServices((old) => new Map([...old, ...Object.entries(names).map(([pid, list]) => [Number(pid), list] as const)])),
+        () => {},
+      )
+      .finally(() => (asking = false));
+  };
+  onMount(() => {
+    const timer = setInterval(loadServices, 10_000);
+    onCleanup(() => clearInterval(timer));
+  });
+  // A process not listed yet is asked about at once, at most once a second.
+  createEffect(() => {
+    const unknown = shown()?.rows.some((c) => isServiceHost(c) && !services().has(c.pid));
+    if (unknown && Date.now() - asked > 1_000) loadServices();
+  });
+  const named = createMemo(() => nameServices(shown()?.rows ?? [], services()));
   const filtered = createMemo(() =>
-    filterConnections(shown()?.rows ?? [], { text: props.query, tcp: tcp(), udp: udp(), internet: internet(), local: local() }),
+    filterConnections(named(), { text: props.query, tcp: tcp(), udp: udp(), internet: internet(), local: local() }),
   );
   const sorted = createMemo(() => sortConnections(filtered(), sortKey(), sortDir()));
 
@@ -146,17 +175,17 @@ export default function Connections(props: Props) {
     // Rows keep their id and order; each app's rows follow its header.
     const ids = new Map(keyed.map((k) => [k.row, k.id]));
     return groupByApp(sorted()).flatMap<Entry>((g) => [
-      { id: `g|${g.app}`, kind: "group", group: g },
+      { id: `g|${g.key}`, kind: "group", group: g },
       ...visibleRows(g, collapsed()).map((row): Entry => ({ id: ids.get(row)!, kind: "row", row })),
     ]);
   });
   // "Collapse all" until every app showing is already folded, then "Expand all".
   const everyAppCollapsed = createMemo(() => {
-    const apps = groupByApp(sorted()).map((g) => g.app);
+    const apps = groupByApp(sorted()).map((g) => g.key);
     return apps.length > 0 && apps.every((a) => collapsed().has(a));
   });
   const toggleAll = () =>
-    setCollapsed(everyAppCollapsed() ? new Set<string>() : new Set<string>(groupByApp(sorted()).map((g) => g.app)));
+    setCollapsed(everyAppCollapsed() ? new Set<string>() : new Set<string>(groupByApp(sorted()).map((g) => g.key)));
   const byId = createMemo(() => new Map(entries().map((e) => [e.id, e])));
   // The order holds while a ping button is aimed at, so that it does not move away.
   const [pointed, setPointed] = createSignal(false);
@@ -166,7 +195,8 @@ export default function Connections(props: Props) {
     // A change the user asked for is shown at once, held or not.
     const shape = JSON.stringify([props.connected, props.query, tcp(), udp(), internet(), local(), sortKey(), sortDir(), grouped(), [...collapsed()]]);
     const hold = (pointed() || focused()) && prev?.shape === shape;
-    return { shape, ids: hold ? holdOrder(prev.ids, next) : next };
+    // New rows wait while grouped: at the end they would sit under another app.
+    return { shape, ids: hold ? (grouped() ? prev.ids : holdOrder(prev.ids, next)) : next };
   });
   const ids = () => order().ids;
 
@@ -217,20 +247,20 @@ export default function Connections(props: Props) {
   const GroupCells = (p: { group: AppGroup }) => (
     // The whole header toggles; the button in it is the keyboard and screen-reader handle,
     // and its click bubbles up here, so one press flips the group once.
-    <tr class="conn__group" onClick={() => setCollapsed(toggleApp(collapsed(), p.group.app))}>
+    <tr class="conn__group" onClick={() => setCollapsed(toggleApp(collapsed(), p.group.key))}>
       <td class="conn__app">
         <button
           type="button"
           class="conn__toggle"
-          aria-expanded={!collapsed().has(p.group.app)}
-          aria-label={`${collapsed().has(p.group.app) ? "Expand" : "Collapse"} ${p.group.name}, ${p.group.count} ${
+          aria-expanded={!collapsed().has(p.group.key)}
+          aria-label={`${collapsed().has(p.group.key) ? "Expand" : "Collapse"} ${p.group.name}, ${p.group.count} ${
             p.group.count === 1 ? "connection" : "connections"
           }`}
         >
           <ChevronIcon size={18} class="conn__chev" />
           <span class="conn__who">
             <Avatar app={p.group.app} name={p.group.name} />
-            <span class="conn__name" title={p.group.app}>{p.group.name}</span>
+            <span class="conn__name" title={nameTip(p.group)}>{p.group.name}</span>
           </span>
         </button>
       </td>
@@ -289,7 +319,7 @@ export default function Connections(props: Props) {
               <Avatar app={c().app} name={c().name} />
               {/* The button hangs under the name, so that it takes no width from it. */}
               <span class="conn__label">
-                <span class="conn__name" title={c().app}>{c().name}</span>
+                <span class="conn__name" title={nameTip(c())}>{c().name}</span>
                 <PingButton c={c()} />
               </span>
             </div>
