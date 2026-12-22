@@ -2,6 +2,8 @@
 //! admin approval, a change runs `sluiced limit ...` elevated, so the service
 //! sees an administrator asking.
 
+use std::path::PathBuf;
+
 use serde::Deserialize;
 use sluice_core::{limitable, AppId, LimitRule};
 use sluice_ipc::{client, LimitsReply, Request};
@@ -51,6 +53,13 @@ fn unelevated_request(change: &Change) -> Option<Request> {
     }
 }
 
+/// The `sluiced.exe` to run elevated: the installed service's, or else the one
+/// beside the app, as Set up does. The second case is a daemon run by hand
+/// (`pnpm dev:live`), where no service is registered.
+fn elevation_exe(registered: Option<PathBuf>, app_exe: Option<PathBuf>) -> Option<PathBuf> {
+    registered.or_else(|| app_exe.map(|app| elevate::daemon_next_to(&app)))
+}
+
 /// Every limit, for the switches and the settings.
 #[tauri::command]
 pub async fn limits_list() -> Result<LimitsReply, String> {
@@ -76,9 +85,12 @@ pub async fn limits_change(change: Change) -> Elevated {
             Ok(_) => {}
         }
     }
-    tauri::async_runtime::spawn_blocking(move || match crate::service::registered_exe() {
-        Some(exe) => elevate::run(&exe, &args, elevate::launch_elevated),
-        None => Elevated::NoDaemonExe,
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = std::env::current_exe().ok();
+        match elevation_exe(crate::service::registered_exe(), app) {
+            Some(exe) => elevate::run(&exe, &args, elevate::launch_elevated),
+            None => Elevated::NoDaemonExe,
+        }
     })
     .await
     .unwrap_or(Elevated::Failed { code: 0 })
@@ -119,6 +131,18 @@ mod tests {
             arguments(&Change::Prompt { on: true }).unwrap(),
             "limit prompt on"
         );
+    }
+
+    #[test]
+    fn without_an_installed_service_the_daemon_beside_the_app_asks() {
+        let installed = Some(PathBuf::from(r"C:\Program Files\Sluice\sluiced.exe"));
+        let app = Some(PathBuf::from(r"C:\dev\target\debug\sluice-app.exe"));
+        assert_eq!(elevation_exe(installed.clone(), app.clone()), installed);
+        assert_eq!(
+            elevation_exe(None, app),
+            Some(PathBuf::from(r"C:\dev\target\debug\sluiced.exe"))
+        );
+        assert_eq!(elevation_exe(None, None), None);
     }
 
     #[test]
