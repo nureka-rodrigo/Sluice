@@ -1,10 +1,10 @@
 // The limits as Solid signals, and the Tauri calls around them.
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
-import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, promptFailed } from "./limits.ts";
+import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, promptFailed, type LockdownView } from "./limits.ts";
 import { waitingText } from "./schedule.ts";
 import { showToast } from "./toastStore.ts";
-import type { Elevated, LimitChange, LimitsReply } from "./types";
+import type { Elevated, LimitChange, LimitsReply, LockdownRules } from "./types";
 
 /** The service's answer, or `null` while it cannot say. */
 export const [limits, setLimits] = createSignal<LimitsReply | null>(null);
@@ -16,21 +16,24 @@ export const [hasRules, setHasRules] = createSignal(false);
 /** The app being changed (or `"prompt"`), or `null`. One change at a time. */
 export const [pending, setPending] = createSignal<string | null>(null);
 
-/** What the service last said of a lockdown. Kept while it does not answer:
- * the network stays cut off then. */
-export const [lockdown, setLockdown] = createSignal({ lockdown: false, lockdown_active: false });
+/** What is known of a lockdown. The rules are read from Windows, so they are
+ * known with the service stopped. */
+export const [lockdown, setLockdown] = createSignal<LockdownView>({ chosen: null, rules: "off", problem: null });
 /** Whether the question before cutting off is showing. */
 export const [confirmLockdown, setConfirmLockdown] = createSignal(false);
 
 export async function refreshLimits(): Promise<void> {
-  try {
-    const reply = await invoke<LimitsReply>("limits_list");
-    setLimits(reply);
-    setHasRules(reply.rules.length > 0);
-    setLockdown({ lockdown: reply.lockdown === true, lockdown_active: reply.lockdown_active === true });
-  } catch {
-    setLimits(null);
-  }
+  const [reply, rules] = await Promise.all([
+    invoke<LimitsReply>("limits_list").catch(() => null),
+    invoke<LockdownRules>("lockdown_state").catch(() => null),
+  ]);
+  setLimits(reply);
+  if (reply) setHasRules(reply.rules.length > 0);
+  setLockdown((was) => ({
+    chosen: reply ? reply.lockdown === true : null,
+    rules: rules ?? reply?.lockdown_state ?? was.rules,
+    problem: reply?.problem ?? null,
+  }));
 }
 
 /** Make one change. `also` is added to what is said when it went through, as
@@ -48,12 +51,19 @@ export async function changeLimit(change: LimitChange, name: string, also?: stri
         : change.kind === "lockdown"
           ? lockdownFailed(change.on, result)
           : changeFailed(name, change.kind, result);
-    if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
     await refreshLimits();
-    if (result.result !== "done") return;
-    if (change.kind === "lockdown" && change.on && !limits()?.lockdown_active) {
-      showToast(limits()?.problem ?? "Cutting off the network is not in effect.", "error");
+    if (change.kind === "lockdown") {
+      // A restore can fail to be saved and still have happened.
+      const restored = !change.on && result.result === "failed" && lockdown().rules === "off";
+      if (restored) showToast("The network is back, but Sluice could not save that.", "error");
+      else if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
+      else if (change.on && lockdown().rules !== "on") {
+        showToast(lockdown().problem ?? "Cutting off the network is not in effect.", "error");
+      }
+      return;
     }
+    if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
+    if (result.result !== "done") return;
     // Accepted and still not in effect: say why, wherever it was pressed. A
     // limit that waits for its hours or amount changes nothing now either.
     let why: string | null = null;

@@ -249,12 +249,15 @@ export interface LimitStatus {
   used?: number;
 }
 
+/** How much of the network the lockdown rules block: `partial` is one direction. */
+export type LockdownRules = "off" | "partial" | "on";
+
 export interface LimitsReply {
   rules: LimitStatus[];
   /** The user has cut everything off. */
   lockdown?: boolean;
-  /** Everything is cut off now. */
-  lockdown_active?: boolean;
+  /** What is cut off now. */
+  lockdown_state?: LockdownRules;
   /** Changes need admin approval. */
   prompt: boolean;
   /** Why no block works on this PC now. */

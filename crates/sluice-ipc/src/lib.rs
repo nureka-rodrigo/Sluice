@@ -8,7 +8,7 @@ use std::net::IpAddr;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sluice_core::{AppId, Counter, Pid, Quota, Rate, Schedule};
+use sluice_core::{AppId, Counter, Lockdown, Pid, Quota, Rate, Schedule};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub mod client;
@@ -191,9 +191,9 @@ pub struct LimitsReply {
     pub rules: Vec<LimitStatus>,
     /// The user has cut everything off.
     pub lockdown: bool,
-    /// Everything is cut off now. It can differ from `lockdown` when a change
+    /// What is cut off now. It can differ from `lockdown` when a change
     /// failed.
-    pub lockdown_active: bool,
+    pub lockdown_state: Lockdown,
     /// Changes need admin approval.
     pub prompt: bool,
     /// Why no block works on this PC now, as text for the user.
@@ -646,7 +646,7 @@ mod tests {
                     used: 7,
                 }],
                 lockdown: true,
-                lockdown_active: false,
+                lockdown_state: Lockdown::Partial,
                 prompt: true,
                 problem: Some("off".into()),
                 cap_problem: Some("no scheduler".into()),

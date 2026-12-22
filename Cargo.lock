@@ -3141,6 +3141,7 @@ dependencies = [
  "serde_json",
  "sluice-core",
  "sluice-ipc",
+ "sluice-limit-win",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",

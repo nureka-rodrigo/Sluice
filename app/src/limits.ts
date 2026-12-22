@@ -1,7 +1,7 @@
 // Per-app limits: which apps may have one and what the screens say about them.
 // No Solid or Tauri imports, so Node's type stripping can run the tests.
 import type { RateUnit } from "./format.ts";
-import type { AppStat, Elevated, LimitsReply, LimitStatus } from "./types";
+import type { AppStat, Elevated, LimitStatus, LimitsReply, LockdownRules } from "./types";
 
 /** As `limitable` in sluice-core. The service decides: this only hides switches. */
 const MAX_PATH_CHARS = 1024;
@@ -173,11 +173,24 @@ export function lockdownFailed(on: boolean, result: Elevated): string | null {
   }
 }
 
+/** What is known of a lockdown. `chosen` is `null` while the service cannot
+ * say. `problem` is why blocks may have no effect. */
+export interface LockdownView {
+  chosen: boolean | null;
+  rules: LockdownRules;
+  problem: string | null;
+}
+
 /** What the banner says, or `null` while nothing is cut off or chosen to be. */
-export function lockdownText(state: Pick<LimitsReply, "lockdown" | "lockdown_active">): string | null {
-  if (state.lockdown && state.lockdown_active) return "All network access is cut off.";
-  if (state.lockdown) return "You cut off the network, but it is not in effect.";
-  return state.lockdown_active ? "The network is still cut off." : null;
+export function lockdownText({ chosen, rules, problem }: LockdownView): string | null {
+  if (rules === "off") return chosen ? "You cut off the network, but it is not in effect." : null;
+  if (rules === "partial") return "Part of your network access is cut off.";
+  if (problem) {
+    return chosen === false
+      ? "The network may still be cut off."
+      : "You cut off the network, but it may not be in effect.";
+  }
+  return chosen === false ? "The network is still cut off." : "All network access is cut off.";
 }
 
 /** What to say when a block was accepted and is still not in effect. */

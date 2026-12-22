@@ -688,7 +688,7 @@ mod tests {
         let reply = LimitsReply {
             rules: Vec::new(),
             lockdown: false,
-            lockdown_active: false,
+            lockdown_state: sluice_core::Lockdown::Off,
             prompt: false,
             problem: None,
             cap_problem: None,

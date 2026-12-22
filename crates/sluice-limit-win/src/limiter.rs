@@ -2,13 +2,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sluice_core::{AppId, Applied, Limiter, LimiterCaps, Problems, Result};
+use sluice_core::{AppId, Applied, Limiter, LimiterCaps, Lockdown, Problems, Result};
 
 use crate::firewall::Firewall;
 use crate::qos::Qos;
 
 /// The rule group of the installed service.
 const GROUP: &str = "Sluice";
+
+/// What the installed service has cut off, read from Windows itself, so it is
+/// known with the service stopped. Needs no admin.
+pub fn lockdown_state() -> Result<Lockdown> {
+    Firewall::new(GROUP).lockdown_state()
+}
 
 /// Blocks apps with Windows Firewall rules and caps their uploads with
 /// Windows QoS policies.
@@ -80,8 +86,8 @@ impl Limiter for WindowsLimiter {
         self.firewall.lockdown(on)
     }
 
-    fn locked_down(&mut self) -> Result<bool> {
-        self.firewall.locked_down()
+    fn lockdown_state(&mut self) -> Result<Lockdown> {
+        self.firewall.lockdown_state()
     }
 
     fn remove(&mut self, app: &AppId) -> Result<()> {

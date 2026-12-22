@@ -93,4 +93,5 @@ Do these on a PC you can reach in person.
 - [ ] `sluiced limit lockdown off` from an elevated prompt restores it with Sluice closed.
 - [ ] Uninstalling while cut off brings the network back, and a reinstall does not cut it again.
 - [ ] A decline at the admin prompt changes nothing.
-
+- [ ] With the service stopped while cut off: the banner is still there after reopening the app, and Restore brings the network back.
+- [ ] WSL2 and a Hyper-V machine lose the network too. If they do not, the question has to say so.

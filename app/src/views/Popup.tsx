@@ -28,6 +28,7 @@ export default function Popup() {
       listen<DaemonStatus>("daemon-status", (e) => {
         setStatus(e.payload);
         if (e.payload.state !== "connected") setApps(null);
+        else void refreshLimits();
       }),
       listen<Snapshot>("snapshot", (e) => setApps(e.payload.apps)),
     ];

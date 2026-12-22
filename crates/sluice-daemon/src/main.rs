@@ -161,7 +161,7 @@ where
     let limits = limits_for(history.as_ref());
     if let Some(limits) = limits.clone() {
         // Rules removed while the service was stopped come back now.
-        tokio::task::spawn_blocking(move || limits.reconcile());
+        tokio::task::spawn_blocking(move || limits.start());
     }
     if let Some(limits) = limits.clone() {
         // Schedules start and end without anyone asking.

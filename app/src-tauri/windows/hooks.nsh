@@ -177,9 +177,9 @@ FunctionEnd
     ${If} $0 != 0
       ; The files are still removed, so this only says what is left behind.
       ${If} ${Silent}
-        !insertmacro WriteErrorToConsole "Sluice could not remove its background service (code $0). Run sluiced uninstall from an administrator terminal.$\r$\n"
+        !insertmacro WriteErrorToConsole "Sluice could not remove its background service (code $0). Run sluiced uninstall from an administrator terminal. If the network stays cut off, remove the two Sluice lockdown rules in Windows Firewall.$\r$\n"
       ${Else}
-        MessageBox MB_OK|MB_ICONEXCLAMATION "Sluice could not remove its background service (code $0). Run sluiced uninstall from an administrator terminal."
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Sluice could not remove its background service (code $0). Run sluiced uninstall from an administrator terminal. If the network stays cut off, remove the two Sluice lockdown rules in Windows Firewall."
       ${EndIf}
     ${EndIf}
     Call un.SluiceWaitForSluiced

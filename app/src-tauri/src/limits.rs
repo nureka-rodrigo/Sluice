@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sluice_core::{limitable, AppId, Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
+use sluice_core::{limitable, AppId, Lockdown, Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
 use sluice_ipc::{client, LimitsReply, Request};
 
 use crate::elevate::{self, Elevated};
@@ -152,6 +152,19 @@ pub async fn limits_list() -> Result<LimitsReply, String> {
     client::query_limits().await.map_err(|e| e.to_string())
 }
 
+/// What a lockdown of the installed service cuts off now. Read from Windows,
+/// so it is known with the service stopped or gone.
+#[tauri::command]
+pub async fn lockdown_state() -> Result<Lockdown, String> {
+    #[cfg(windows)]
+    let read = || sluice_limit_win::lockdown_state().map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    let read = || Ok(Lockdown::Off);
+    tauri::async_runtime::spawn_blocking(read)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Make one change, with one UAC prompt while the service asks for approval.
 #[tauri::command]
 pub async fn limits_change(change: Change) -> Elevated {
@@ -160,6 +173,9 @@ pub async fn limits_change(change: Change) -> Elevated {
     };
     if let Some(request) = unelevated_request(&change) {
         match client::query_limits().await {
+            // Restoring the network works without the service: the elevated
+            // command removes the rules itself.
+            Err(_) if matches!(change, Change::Lockdown { on: false }) => {}
             // No prompt for a change that could not work anyway.
             Err(_) => return Elevated::Failed { code: 1 },
             Ok(reply) if !reply.prompt => {

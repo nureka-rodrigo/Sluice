@@ -198,10 +198,17 @@ test("the fixed texts", () => {
 });
 
 test("a lockdown says whether it holds", () => {
-  const of = (lockdown: boolean, lockdown_active: boolean) => lockdownText({ lockdown, lockdown_active });
-  assert.equal(of(false, false), null);
-  assert.equal(of(true, true), "All network access is cut off.");
-  assert.equal(of(true, false), "You cut off the network, but it is not in effect.");
-  assert.equal(of(false, true), "The network is still cut off.");
+  const of = (chosen: boolean | null, rules: "off" | "partial" | "on", problem: string | null = null) =>
+    lockdownText({ chosen, rules, problem });
+  assert.equal(of(false, "off"), null);
+  assert.equal(of(null, "off"), null);
+  assert.equal(of(true, "on"), "All network access is cut off.");
+  // The service is stopped, and the rules still stand.
+  assert.equal(of(null, "on"), "All network access is cut off.");
+  assert.equal(of(true, "off"), "You cut off the network, but it is not in effect.");
+  assert.equal(of(false, "on"), "The network is still cut off.");
+  assert.equal(of(false, "partial"), "Part of your network access is cut off.");
+  assert.equal(of(true, "on", "off"), "You cut off the network, but it may not be in effect.");
+  assert.equal(of(false, "on", "off"), "The network may still be cut off.");
   assert.equal(lockdownFailed(false, { result: "failed", code: 1 }), "Could not restore the network (code 1).");
 });

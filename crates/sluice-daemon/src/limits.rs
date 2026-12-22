@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use sluice_core::{
-    limitable, version_key, AppId, Applied, Limiter, Period, Problems, Quota, Schedule,
+    limitable, version_key, AppId, Applied, Limiter, Lockdown, Period, Problems, Quota, Schedule,
     MAX_CAP_BPS, MIN_CAP_BPS,
 };
 use sluice_ipc::{LimitStatus, LimitsReply};
@@ -33,6 +33,7 @@ const CAP: &str = "Could not change the upload cap.";
 pub const NEEDS_ADMIN: &str = "Changing limits needs administrator approval.";
 const FIREWALL: &str = "Could not change the firewall.";
 const UNSAVED: &str = "Could not save the limit.";
+const LIFT_UNSAVED: &str = "The network is back, but this could not be saved.";
 const TOO_MANY: &str = "Too many apps are limited.";
 const NO_LIMIT: &str = "Block or cap the app first.";
 const BAD_SCHEDULE: &str = "That schedule is not valid.";
@@ -71,7 +72,7 @@ struct Seen {
     at: Instant,
     applied: Vec<Applied>,
     problems: Problems,
-    locked_down: bool,
+    lockdown: Lockdown,
 }
 
 struct Inner {
@@ -79,6 +80,11 @@ struct Inner {
     seen: Option<Seen>,
     /// Changes that failed and could not be undone at once, to undo later.
     repair: Vec<(Change, String)>,
+    /// The network was restored and that could not be saved: the stored
+    /// choice is overruled until it can be.
+    lift_unsaved: bool,
+    /// What was last read, for when the rules cannot be.
+    last_lockdown: Lockdown,
 }
 
 /// What the tick asks about every running app, apart from [`Inner`] so it
@@ -310,6 +316,8 @@ impl Limits {
                 limiter,
                 seen: None,
                 repair: Vec::new(),
+                lift_unsaved: false,
+                last_lockdown: Lockdown::Off,
             })),
             follow: Arc::default(),
             owns_rules,
@@ -427,6 +435,7 @@ impl Limits {
     /// Make the OS match the list if a schedule has started or ended, or an
     /// earlier attempt is still to be made good.
     pub fn tick(&self) {
+        self.save_lift();
         let Ok(rules) = stored(&self.history) else {
             return;
         };
@@ -469,13 +478,12 @@ impl Limits {
             return false;
         };
         let mut all = true;
-        // Unreadable, it is left as it is.
-        if let Ok(want) = self.history.with_store(|s| s.lockdown()) {
-            if inner.limiter.locked_down().ok() != Some(want) {
-                if let Err(e) = inner.limiter.set_lockdown(want) {
-                    tracing::warn!(error = %e, "could not restore the lockdown");
-                    all = false;
-                }
+        // Unreadable, it is left as it is. Lifting also clears half a one.
+        if let Ok(stored) = self.history.with_store(|s| s.lockdown()) {
+            let want = stored && !inner.lift_unsaved;
+            if let Err(e) = inner.limiter.set_lockdown(want) {
+                tracing::warn!(error = %e, "could not restore the lockdown");
+                all = false;
             }
         }
         // Whole blocks, and everything of ours, half blocks included.
@@ -603,10 +611,31 @@ impl Limits {
             tracing::warn!(error = %e, "could not save the lockdown");
             if on {
                 let _ = inner.limiter.set_lockdown(false);
+                return Err(UNSAVED.to_owned());
             }
-            return Err(UNSAVED.to_owned());
+            inner.lift_unsaved = true;
+            return Err(LIFT_UNSAVED.to_owned());
         }
+        inner.lift_unsaved = false;
         Ok(())
+    }
+
+    /// Save a restore that could not be.
+    fn save_lift(&self) {
+        let mut inner = lock(&self.inner);
+        if inner.lift_unsaved && self.history.with_store(|s| s.set_lockdown(false)).is_ok() {
+            inner.lift_unsaved = false;
+        }
+    }
+
+    /// Match the OS to the list as the service starts, and have the tick try
+    /// again if some of it failed.
+    pub fn start(&self) {
+        if !self.reconcile() {
+            let mut schedules = lock(&self.schedules);
+            schedules.behind = true;
+            schedules.retry_at = Some(Instant::now() + RETRY_AFTER[0]);
+        }
     }
 
     /// Block `app`, or lift its block.
@@ -625,7 +654,7 @@ impl Limits {
     /// Change one kind of limit on `app` and on every other version of it:
     /// the OS first, then the list.
     fn change(&self, app: &AppId, change: Change) -> Result<(), String> {
-        if !change.lifts() && !limitable(app) {
+        if app.0.is_empty() || (!change.lifts() && !limitable(app)) {
             return Err(REFUSED.to_owned());
         }
         let mut inner = lock(&self.inner);
@@ -706,6 +735,9 @@ impl Limits {
 
     /// Lift the limit on `app` and on every other version of it.
     pub fn remove(&self, app: &AppId) -> Result<(), String> {
+        if app.0.is_empty() {
+            return Err(REFUSED.to_owned());
+        }
         let mut inner = lock(&self.inner);
         let rules = stored(&self.history)?;
         inner.seen = None;
@@ -771,22 +803,27 @@ impl Limits {
                 Vec::new()
             });
             let problems = inner.limiter.problems(caps);
-            let locked_down = inner.limiter.locked_down().unwrap_or_else(|e| {
-                tracing::warn!(error = %e, "could not read the firewall rules");
-                false
-            });
+            let lockdown = match inner.limiter.lockdown_state() {
+                Ok(state) => state,
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not read the firewall rules");
+                    inner.last_lockdown
+                }
+            };
+            inner.last_lockdown = lockdown;
             inner.seen = Some(Seen {
                 at: Instant::now(),
                 applied,
                 problems,
-                locked_down,
+                lockdown,
             });
         }
         let seen = inner.seen.as_ref().expect("read above");
         let problem = seen.problems.block.clone();
         let cap_problem = seen.problems.cap.clone();
-        let lockdown = self.history.with_store(|s| s.lockdown()).unwrap_or(false);
-        let lockdown_active = problem.is_none() && seen.locked_down;
+        let lockdown =
+            !inner.lift_unsaved && self.history.with_store(|s| s.lockdown()).unwrap_or(false);
+        let lockdown_state = seen.lockdown;
         let rules = rules
             .into_iter()
             .map(|r| {
@@ -811,7 +848,7 @@ impl Limits {
         Ok(LimitsReply {
             rules,
             lockdown,
-            lockdown_active,
+            lockdown_state,
             prompt: self.prompt(),
             problem,
             cap_problem,
@@ -1137,22 +1174,55 @@ mod tests {
     fn a_lockdown_is_kept_restored_and_lifted() {
         let (limits, fake, history) = setup(true);
         limits.set_lockdown(true).unwrap();
-        assert!(fake.state().lockdown);
+        assert_eq!(fake.state().lockdown, Lockdown::On);
         let reply = limits.reply().unwrap();
-        assert!(reply.lockdown && reply.lockdown_active && reply.rules.is_empty());
+        assert!(reply.lockdown && reply.rules.is_empty());
+        assert_eq!(reply.lockdown_state, Lockdown::On);
 
-        // Someone removed the rule, and the service starts again.
-        fake.state().lockdown = false;
-        limits.reconcile();
-        assert!(fake.state().lockdown);
+        // Someone removed a rule, and the service starts again.
+        fake.state().lockdown = Lockdown::Partial;
+        limits.start();
+        assert_eq!(fake.state().lockdown, Lockdown::On);
 
         limits.set_lockdown(false).unwrap();
-        assert!(!fake.state().lockdown);
+        assert_eq!(fake.state().lockdown, Lockdown::Off);
         assert!(!history.with_store(|s| s.lockdown()).unwrap());
+
+        // Half a lockdown that nobody chose is cleared away.
+        fake.state().lockdown = Lockdown::Partial;
+        limits.reconcile();
+        assert_eq!(fake.state().lockdown, Lockdown::Off);
 
         fake.state().fail = true;
         assert_eq!(limits.set_lockdown(true), Err(FIREWALL.to_owned()));
         assert!(!limits.reply().unwrap().lockdown, "not taken as chosen");
+        assert!(limits.set_blocked(&id(""), false).is_err());
+        assert!(limits.remove(&id("")).is_err());
+    }
+
+    #[test]
+    fn a_restore_that_cannot_be_saved_still_holds() {
+        let dir = TempDir::new("limits-lift");
+        let path = dir.path().join("history.db");
+        let history = History::from_store(Store::open(&path).unwrap());
+        let fake = Fake::default();
+        let limits = Limits::new(history.clone(), Box::new(fake.clone()), true);
+        limits.set_lockdown(true).unwrap();
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+        .unwrap();
+
+        assert_eq!(limits.set_lockdown(false), Err(LIFT_UNSAVED.to_owned()));
+        limits.reconcile();
+        limits.tick();
+        assert_eq!(fake.state().lockdown, Lockdown::Off, "not cut again");
+        assert!(!limits.reply().unwrap().lockdown);
+
+        db.execute_batch("DROP TRIGGER full").unwrap();
+        limits.tick();
+        assert!(!history.with_store(|s| s.lockdown()).unwrap());
     }
 
     #[test]
