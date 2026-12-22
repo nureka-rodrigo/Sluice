@@ -17,6 +17,9 @@ use time::{OffsetDateTime, UtcOffset};
 use crate::plan::{bytes_text, from_local_with, offset_at};
 use crate::prefs::{load_json, save_json, Prefs, PrefsState};
 
+/// The longest a notification waits for a program's signature to be checked.
+const SIGNATURE_WAIT: Duration = Duration::from_secs(3);
+
 const EVERY: Duration = Duration::from_secs(30);
 /// Alerts older than this when first seen wait in the list without notifying.
 const FRESH_SECS: i64 = 10 * 60;
@@ -170,6 +173,14 @@ pub struct AlertsState {
 }
 
 impl AlertsState {
+    /// Whether a new-app alert names `app`.
+    pub fn has_new_app(&self, app: &str) -> bool {
+        self.lock()
+            .cache
+            .iter()
+            .any(|a| a.kind == AlertKind::NewApp && a.app == app)
+    }
+
     pub fn new(path: PathBuf) -> Self {
         let inner = Mutex::new(Inner {
             seen: load_json(&path),
@@ -411,12 +422,19 @@ async fn poll(app: &AppHandle) -> Result<(), String> {
         crate::notify::show(app, &title, &grouped(held))
     } else {
         // Each on its own: one that fails does not stop the rest.
-        news.iter()
-            .map(|alert| {
-                let (title, body) = words(alert, held_back(alert, limits.as_ref()));
-                crate::notify::show(app, &title, &body)
-            })
-            .fold(Ok(()), Result::and)
+        let mut all = Ok(());
+        for alert in &news {
+            let (title, mut body) = words(alert, held_back(alert, limits.as_ref()));
+            if alert.kind == AlertKind::NewApp {
+                // A slow disk must not hold the notification back.
+                let note = crate::signature::note(alert.app.clone());
+                if let Ok(Some(note)) = tokio::time::timeout(SIGNATURE_WAIT, note).await {
+                    body = format!("{body} {note}");
+                }
+            }
+            all = all.and(crate::notify::show(app, &title, &body));
+        }
+        all
     };
     // The alerts stay in the list either way.
     if let Err(e) = shown {
