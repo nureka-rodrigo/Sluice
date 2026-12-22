@@ -36,6 +36,17 @@ pub struct Problems {
     pub cap: Option<String>,
 }
 
+/// How much of the network a lockdown has cut off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lockdown {
+    #[default]
+    Off,
+    /// One direction only.
+    Partial,
+    On,
+}
+
 /// Applies per-app rate caps and blocks (QoS/WinDivert/WFP on Windows,
 /// tc/nftables on Linux).
 pub trait Limiter: Send {
@@ -45,6 +56,18 @@ pub trait Limiter: Send {
     /// Cap `app`'s upload in bytes per second, or lift its cap. Its block is
     /// left as it is.
     fn set_cap(&mut self, app: &AppId, up_bps: Option<u64>) -> Result<()>;
+    /// Cut every program off from the network, or lift that. Per-app rules
+    /// are left as they are.
+    fn set_lockdown(&mut self, on: bool) -> Result<()> {
+        if on {
+            return Err(crate::Error::Unsupported("lockdown"));
+        }
+        Ok(())
+    }
+    /// How much is cut off now.
+    fn lockdown_state(&mut self) -> Result<Lockdown> {
+        Ok(Lockdown::Off)
+    }
     /// Remove every rule for `app`. Removing a missing rule is not an error.
     fn remove(&mut self, app: &AppId) -> Result<()>;
     /// What each app has from Sluice and in effect in the OS. A block with

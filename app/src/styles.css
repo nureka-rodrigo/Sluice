@@ -311,6 +311,8 @@ body {
   cursor: pointer;
 }
 .banner__action:hover:not(:disabled) { filter: brightness(1.12); }
+/* A second button sits against the first, not apart from it. */
+.banner__action--next { margin-left: 0; }
 .banner__action:focus-visible {
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 2px;
@@ -657,6 +659,7 @@ col.col-num {
   gap: 8px;
 }
 .cap-dialog__remove { margin-right: auto; }
+.lockdown__text { margin: 0; }
 .cap-dialog__section {
   display: flex;
   flex-direction: column;

@@ -8,13 +8,13 @@ use std::net::IpAddr;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sluice_core::{AppId, Counter, Pid, Quota, Rate, Schedule};
+use sluice_core::{AppId, Counter, Lockdown, Pid, Quota, Rate, Schedule};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -103,6 +103,11 @@ pub enum Request {
         app: AppId,
         quota: Option<Quota>,
     },
+    /// Cut every program off from the network, or restore it. Answered like
+    /// [`Request::SetBlocked`].
+    SetLockdown {
+        on: bool,
+    },
     /// Lift an app's block and cap. Answered like [`Request::SetBlocked`].
     RemoveLimit {
         app: AppId,
@@ -184,6 +189,11 @@ pub struct LimitStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LimitsReply {
     pub rules: Vec<LimitStatus>,
+    /// The user has cut everything off.
+    pub lockdown: bool,
+    /// What is cut off now. It can differ from `lockdown` when a change
+    /// failed.
+    pub lockdown_state: Lockdown,
     /// Changes need admin approval.
     pub prompt: bool,
     /// Why no block works on this PC now, as text for the user.
@@ -635,6 +645,8 @@ mod tests {
                     }),
                     used: 7,
                 }],
+                lockdown: true,
+                lockdown_state: Lockdown::Partial,
                 prompt: true,
                 problem: Some("off".into()),
                 cap_problem: Some("no scheduler".into()),
@@ -695,7 +707,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":11,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":12,"daemon_version":"1.2.3"}"#
         );
     }
 

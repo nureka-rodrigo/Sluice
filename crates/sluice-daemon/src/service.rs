@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use sluice_capture_win::process::normalise_path;
-use sluice_core::AppId;
+use sluice_core::{AppId, Limiter, Lockdown};
 use sluice_ipc::{client, Request};
 use sluice_limit_win::WindowsLimiter;
 use windows_service::define_windows_service;
@@ -30,7 +30,7 @@ use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 use crate::cli::{Command, LimitCommand, EXIT_FAILED, EXIT_NEEDS_ADMIN, EXIT_OK, EXIT_USAGE};
 use crate::installpath::SetupPlan;
-use crate::limits::group_to_clear;
+use crate::limits::{firewall_group, group_to_clear};
 use crate::logfile::{RotatingFile, LOG_CAP};
 use crate::{datadir, installpath, server};
 
@@ -566,12 +566,43 @@ fn limit_request(limit: LimitCommand) -> Request {
             app: AppId(normalise_path(&path)),
             quota,
         },
+        LimitCommand::Lockdown(on) => Request::SetLockdown { on },
         LimitCommand::Prompt(on) => Request::SetLimitPrompt { on },
     }
 }
 
 /// Ask the running service to change a limit. It checks the caller itself.
 fn limit_command(limit: LimitCommand) -> Result<()> {
+    let lifts = limit == LimitCommand::Lockdown(false);
+    match ask_service(limit) {
+        // Restoring the network must not depend on a service that is stopped
+        // or cannot read its list.
+        Err(e) if lifts => {
+            eprintln!("sluiced: warning: {e:#}");
+            lift_lockdown(firewall_group(datadir::is_default()))?;
+            println!("The network is restored.");
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+/// Lift a lockdown without the service. Removing the rules needs an
+/// administrator, like any change to the firewall.
+fn lift_lockdown(group: &str) -> Result<()> {
+    // The choice first, so a service that is starting does not cut again.
+    let db = datadir::data_dir().join("history.db");
+    if db.is_file() {
+        if let Err(e) = sluice_store::Store::open(&db).and_then(|s| s.set_lockdown(false)) {
+            eprintln!("sluiced: warning: could not clear the lockdown setting: {e}");
+        }
+    }
+    WindowsLimiter::with_group(group)
+        .set_lockdown(false)
+        .context("could not remove the lockdown rules from Windows Firewall")
+}
+
+fn ask_service(limit: LimitCommand) -> Result<()> {
     let request = limit_request(limit);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -768,14 +799,26 @@ fn is_in_use(e: &std::io::Error) -> bool {
 }
 
 fn uninstall_command(name: &str, purge_data: bool) -> Result<()> {
+    let group = group_to_clear(name == SERVICE_NAME, datadir::is_default());
+    // First, so that nothing failing below leaves the PC cut off. This also
+    // keeps a later install from cutting it by surprise.
+    if let Some(group) = group {
+        if let Err(e) = lift_lockdown(group) {
+            eprintln!("sluiced: warning: {e:#}");
+        }
+    }
     uninstall(name)?;
     println!("The {name} service is removed.");
     // The list stays with the history, so a later install brings the rules back.
-    if let Some(group) = group_to_clear(name == SERVICE_NAME, datadir::is_default()) {
-        match WindowsLimiter::with_group(group).remove_all() {
+    if let Some(group) = group {
+        let mut limiter = WindowsLimiter::with_group(group);
+        match limiter.remove_all() {
             Ok(0) => {}
             Ok(_) => println!("Removed Sluice's firewall rules and upload caps."),
             Err(e) => eprintln!("sluiced: warning: could not remove the rules from Windows: {e}"),
+        }
+        if limiter.lockdown_state().is_ok_and(|s| s != Lockdown::Off) {
+            bail!("the network is still cut off: remove the two Sluice lockdown rules in Windows Firewall");
         }
     }
     if purge_data {

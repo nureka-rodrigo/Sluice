@@ -171,6 +171,7 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin + Caller>(
             | Request::RemoveLimit { .. }
             | Request::SetSchedule { .. }
             | Request::SetQuota { .. }
+            | Request::SetLockdown { .. }
             | Request::Limits
             | Request::SetLimitPrompt { .. } => {
                 // Asked here, after reading from the client, as the check
@@ -217,6 +218,9 @@ async fn limit_response(limits: Option<Limits>, request: Request, admin: bool) -
                 .and_then(|()| limits.set_schedule(&app, schedule)),
             Request::SetQuota { app, quota } => allowed(may_change(limits.prompt(), admin))
                 .and_then(|()| limits.set_quota(&app, quota)),
+            Request::SetLockdown { on } => {
+                allowed(may_change(limits.prompt(), admin)).and_then(|()| limits.set_lockdown(on))
+            }
             // The setting itself always needs an administrator.
             Request::SetLimitPrompt { on } => allowed(admin).and_then(|()| limits.set_prompt(on)),
             _ => Err(UNAVAILABLE.to_owned()),
@@ -325,6 +329,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::SetCap { .. } => "SetCap",
         Request::SetSchedule { .. } => "SetSchedule",
         Request::SetQuota { .. } => "SetQuota",
+        Request::SetLockdown { .. } => "SetLockdown",
         Request::RemoveLimit { .. } => "RemoveLimit",
         Request::Limits => "Limits",
         Request::SetLimitPrompt { .. } => "SetLimitPrompt",

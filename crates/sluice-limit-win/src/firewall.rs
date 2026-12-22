@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sluice_core::{lower_path, AppId, Error, Result};
+use sluice_core::{lower_path, AppId, Error, Lockdown, Result};
+use windows::core::HRESULT;
 use windows::core::{Interface, BSTR};
 use windows::Win32::Foundation::VARIANT_BOOL;
 use windows::Win32::NetworkManagement::WindowsFirewall::{
@@ -27,6 +28,8 @@ use crate::com::Com;
 use crate::each::each;
 
 const OFF: &str = "Windows Firewall is off, so blocks do not work.";
+/// The Win32 code for a rule name that is not there.
+const FILE_NOT_FOUND: u32 = 2;
 const MANAGED: &str =
     "A policy or another product controls Windows Firewall, so blocks do not work.";
 const UNREADABLE: &str = "Sluice cannot read Windows Firewall, so blocks may not work.";
@@ -93,10 +96,23 @@ fn ours(rules: &INetFwRules, group: &str) -> windows::core::Result<Vec<Ours>> {
     Ok(found)
 }
 
+fn lockdown_name(group: &str, word: &str) -> String {
+    format!("{group} lockdown {word}")
+}
+
+fn lockdown_of(inbound: bool, outbound: bool) -> Lockdown {
+    match (inbound, outbound) {
+        (true, true) => Lockdown::On,
+        (false, false) => Lockdown::Off,
+        _ => Lockdown::Partial,
+    }
+}
+
 /// Apps with a working block in both directions.
 fn complete(rules: &[Ours]) -> Vec<AppId> {
     let mut seen: BTreeMap<&str, (bool, bool)> = BTreeMap::new();
-    for rule in rules.iter().filter(|r| r.blocks) {
+    // A rule that names no program is the lockdown, not an app's block.
+    for rule in rules.iter().filter(|r| r.blocks && !r.app.is_empty()) {
         let entry = seen.entry(&rule.app).or_default();
         entry.0 |= rule.direction == NET_FW_RULE_DIR_IN;
         entry.1 |= rule.direction == NET_FW_RULE_DIR_OUT;
@@ -178,12 +194,15 @@ impl Firewall {
 
     /// Block `app` in both directions, or leave it as it was.
     pub fn block(&self, app: &AppId) -> Result<()> {
+        if app.0.is_empty() {
+            return Err(Error::Backend("no program to block".to_owned()));
+        }
         if self.blocked()?.contains(app) {
             return Ok(());
         }
         // Half a block, or a rule someone switched off: start again.
         self.unblock(app)?;
-        let added = self.add(app);
+        let added = self.add(Some(app), true);
         if added.is_err() {
             // Do not leave one direction blocked behind a failed change.
             let _ = self.unblock(app);
@@ -193,6 +212,10 @@ impl Firewall {
 
     /// Lift the block on `app`. A missing one is not an error.
     pub fn unblock(&self, app: &AppId) -> Result<()> {
+        // No name would match the lockdown rules.
+        if app.0.is_empty() {
+            return Ok(());
+        }
         self.delete(|r| r.app == app.0).map(|_| ())
     }
 
@@ -210,7 +233,11 @@ impl Firewall {
         // SAFETY: COM calls on live interfaces.
         let rules = || ours(&unsafe { policy()?.Rules()? }, &self.group);
         let found = rules().map_err(backend)?;
-        let apps: BTreeSet<String> = found.into_iter().map(|r| r.app).collect();
+        let apps: BTreeSet<String> = found
+            .into_iter()
+            .map(|r| r.app)
+            .filter(|app| !app.is_empty())
+            .collect();
         Ok(apps.into_iter().map(AppId).collect())
     }
 
@@ -228,7 +255,49 @@ impl Firewall {
         go().map_err(backend)
     }
 
-    fn add(&self, app: &AppId) -> Result<()> {
+    /// Block every program in both directions, or lift that. Windows lets a
+    /// block win over any rule that allows, so nothing is excepted.
+    pub fn lockdown(&self, on: bool) -> Result<()> {
+        if on && self.lockdown_state()? == Lockdown::On {
+            return Ok(());
+        }
+        self.delete(|r| r.app.is_empty())?;
+        if !on {
+            return Ok(());
+        }
+        let added = self.add(None, true);
+        if added.is_err() {
+            let _ = self.delete(|r| r.app.is_empty());
+        }
+        added
+    }
+
+    /// Which directions the lockdown rules block. Asked for by name, so it is
+    /// cheap, and it needs no admin.
+    pub fn lockdown_state(&self) -> Result<Lockdown> {
+        let _com = Com::new();
+        let read = || -> windows::core::Result<Lockdown> {
+            // SAFETY: COM calls on live interfaces, with owned strings.
+            unsafe {
+                let rules = policy()?.Rules()?;
+                let blocks = |word: &str| -> windows::core::Result<bool> {
+                    let name = BSTR::from(lockdown_name(&self.group, word).as_str());
+                    match rules.Item(&name) {
+                        Ok(rule) => Ok(rule.Grouping()? == *self.group
+                            && rule.Enabled()?.as_bool()
+                            && rule.Action()? == NET_FW_ACTION_BLOCK),
+                        Err(e) if e.code() == HRESULT::from_win32(FILE_NOT_FOUND) => Ok(false),
+                        Err(e) => Err(e),
+                    }
+                };
+                Ok(lockdown_of(blocks("in")?, blocks("out")?))
+            }
+        };
+        read().map_err(backend)
+    }
+
+    /// The pair of block rules for `app`, or with no app for every program.
+    fn add(&self, app: Option<&AppId>, enabled: bool) -> Result<()> {
         let _com = Com::new();
         let go = || -> windows::core::Result<()> {
             // SAFETY: COM calls on live interfaces, with owned strings.
@@ -238,14 +307,19 @@ impl Firewall {
                 {
                     let rule: INetFwRule =
                         CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER)?;
-                    let name = format!("{} block {word}: {}", self.group, app.0);
+                    let name = match app {
+                        Some(app) => format!("{} block {word}: {}", self.group, app.0),
+                        None => lockdown_name(&self.group, word),
+                    };
                     rule.SetName(&BSTR::from(name.as_str()))?;
                     rule.SetGrouping(&BSTR::from(self.group.as_str()))?;
-                    rule.SetApplicationName(&BSTR::from(app.0.as_str()))?;
+                    if let Some(app) = app {
+                        rule.SetApplicationName(&BSTR::from(app.0.as_str()))?;
+                    }
                     rule.SetDirection(direction)?;
                     rule.SetAction(NET_FW_ACTION_BLOCK)?;
                     rule.SetProfiles(NET_FW_PROFILE2_ALL.0)?;
-                    rule.SetEnabled(VARIANT_BOOL::from(true))?;
+                    rule.SetEnabled(VARIANT_BOOL::from(enabled))?;
                     rules.Add(&rule)?;
                 }
             }
@@ -366,10 +440,41 @@ mod tests {
     }
 
     #[test]
+    fn a_lockdown_rule_is_never_taken_for_an_apps() {
+        if !elevated_or_skip() {
+            return;
+        }
+        let firewall = firewall("lockdown");
+        // Switched off: a test must not cut the machine that runs it.
+        firewall.add(None, false).unwrap();
+        assert_eq!(firewall.lockdown_state().unwrap(), Lockdown::Off);
+        assert!(firewall.blocked().unwrap().is_empty());
+        assert!(firewall.owned().unwrap().is_empty());
+        assert_eq!(firewall.remove_all().unwrap(), 2);
+    }
+
+    #[test]
+    fn rules_that_name_no_program_are_no_apps_block() {
+        let rule = |direction| Ours {
+            name: BSTR::new(),
+            app: String::new(),
+            direction,
+            blocks: true,
+        };
+        let both = [rule(NET_FW_RULE_DIR_IN), rule(NET_FW_RULE_DIR_OUT)];
+        assert!(complete(&both).is_empty());
+        assert_eq!(lockdown_of(true, true), Lockdown::On);
+        assert_eq!(lockdown_of(false, true), Lockdown::Partial);
+        assert_eq!(lockdown_of(true, false), Lockdown::Partial);
+        assert_eq!(lockdown_of(false, false), Lockdown::Off);
+    }
+
+    #[test]
     fn reading_the_rules_needs_no_admin() {
         let firewall = firewall("read");
         assert_eq!(firewall.blocked().unwrap(), Vec::new());
         firewall.unblock(&app()).unwrap(); // removing a missing rule is fine
+        assert_eq!(firewall.lockdown_state().unwrap(), Lockdown::Off);
         let _ = firewall.problem();
     }
 }

@@ -62,6 +62,8 @@ pub enum LimitCommand {
     Schedule(String, Option<Schedule>),
     /// Set how much the app uses before its limit applies, or `None`.
     Quota(String, Option<Quota>),
+    /// Cut every program off from the network, or restore it.
+    Lockdown(bool),
     /// Switch admin approval for limit changes on or off.
     Prompt(bool),
 }
@@ -82,7 +84,7 @@ const USAGE: &str = "usage: sluiced [install [--allow-any-path] | uninstall [--p
                      limit cap <path> <bytes-per-second> | limit uncap <path> |\n\
                      limit schedule <path> off|<from-minute> <to-minute> <days>, |\n\
                      limit quota <path> off|<bytes> day|month |\n\
-                     limit prompt on|off]\n\
+                     limit lockdown on|off | limit prompt on|off]\n\
                      With no arguments, runs in this console until Ctrl+C.";
 
 fn usage(problem: &str) -> UsageError {
@@ -174,6 +176,8 @@ fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
         ["quota", path, bytes, period] if quota(bytes, period).is_some() => {
             LimitCommand::Quota((*path).to_owned(), quota(bytes, period))
         }
+        ["lockdown", "on"] => LimitCommand::Lockdown(true),
+        ["lockdown", "off"] => LimitCommand::Lockdown(false),
         ["prompt", "on"] => LimitCommand::Prompt(true),
         ["prompt", "off"] => LimitCommand::Prompt(false),
         _ => {

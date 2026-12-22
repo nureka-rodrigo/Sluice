@@ -88,3 +88,15 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] `sluice history` shows figures that match the Traffic screen for the same range, by app, host, type and time, and `--csv` and `--json` open cleanly.
 - [ ] All as JSON saves a `.json` file to Downloads.
 
+## Lockdown
+
+Do these on a PC you can reach in person.
+
+- [ ] Cut off: browsers, games and a ping fail, a connection already open stops, and Sluice still shows its screens.
+- [ ] Restore brings the network back without a restart.
+- [ ] It stays cut off after a restart of Windows, and the banner is there.
+- [ ] `sluiced limit lockdown off` from an elevated prompt restores it with Sluice closed.
+- [ ] Uninstalling while cut off brings the network back, and a reinstall does not cut it again.
+- [ ] A decline at the admin prompt changes nothing.
+- [ ] With the service stopped while cut off: the banner is still there after reopening the app, and Restore brings the network back.
+- [ ] WSL2 and a Hyper-V machine lose the network too. If they do not, the question has to say so.
