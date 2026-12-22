@@ -30,7 +30,16 @@ fn main() {
         .manage(daemon::ConnectionsTask::default())
         .setup(|app| {
             let config = tauri::Manager::path(app).app_config_dir()?;
-            tauri::Manager::manage(app, prefs::PrefsState::new(config.join("prefs.json")));
+            let prefs = prefs::PrefsState::new(config.join("prefs.json"));
+            // An entry written by an earlier version gains the tray argument.
+            let keep = prefs.get().keep_in_tray;
+            if let Err(e) = std::env::current_exe()
+                .map_err(|e| e.to_string())
+                .and_then(|exe| autostart::refresh(autostart::RUN_KEY, &exe, keep))
+            {
+                eprintln!("could not update the sign-in entry: {e}");
+            }
+            tauri::Manager::manage(app, prefs);
             daemon::spawn(app.handle().clone());
             let handle = app.handle().clone();
             std::thread::spawn(move || {
