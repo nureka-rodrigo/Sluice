@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/nureka-rodrigo/Sluice/compare/v0.4.0...v0.4.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* keep limits right when a change fails or a version is new ([#50](https://github.com/nureka-rodrigo/Sluice/issues/50)) ([cd1a312](https://github.com/nureka-rodrigo/Sluice/commit/cd1a3126a801bdb49abb16cc25a47f0936c959f4))
+
 ## [0.4.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.3.0...v0.4.0) (2026-12-22)
 
 
