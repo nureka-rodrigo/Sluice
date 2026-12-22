@@ -23,8 +23,12 @@ sluice-ipc.workspace = true
 tokio.workspace = true
 # 2.5 needs a newer Rust than the workspace minimum.
 tauri-plugin-single-instance = "~2.4"
+# The data plan counts from a local day and hour.
+time = { version = "0.3", features = ["local-offset"] }
 
 [target.'cfg(windows)'.dependencies]
+# Toast notifications, in notify.rs.
+tauri-winrt-notification = "0.8"
 # In icons.rs: SHGetFileInfoW and ShellExecuteW (Shell), DestroyIcon and
 # GetIconInfo (WindowsAndMessaging), GetDIBits and friends (Gdi), and
 # CoInitializeEx for the icon worker thread (Com). In service.rs: the Service

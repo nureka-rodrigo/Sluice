@@ -18,6 +18,7 @@
 - **Cap uploads.** Set how fast one app may upload, from 64 Kbps up, with a chip next to its name. It uses a Windows traffic rule, so there is no driver, and downloads are not limited. The cap also covers what the app sends to your local network. Uploads Windows makes on an app's behalf in the background (BITS) are not capped. It asks for admin approval the same way a block does.
 - **Connections.** Every open TCP connection and UDP flow, grouped by app, with its state and remote address. Search, sort, and filter by protocol or by internet versus local traffic.
 - **Traffic history.** Usage by app, by remote host and by type of traffic over the last 5 minutes up to a year, with an internet-versus-local split. Drag the time scrubber to zoom, click an app, host or type to filter, and export what you see to CSV.
+- **Data plan.** Set a monthly allowance, the day it resets and the hour. Sluice counts your internet use for the cycle, says when it will run out, and notifies you at 50%, 80% and 100%. Off until you switch it on. Notifications may not show from the portable ZIP.
 - **Long memory.** Per-minute detail is kept for 31 days and per-day totals for 2 years, in a local database.
 - **Settings.** Check, start, stop, repair or remove the background service, follow Windows' light or dark theme (or pick one), show speeds in bits or bytes, and open Sluice when you sign in.
 - **A command line.** `sluice top` prints the same live per-app rates in a terminal, and `sluice top --json` prints one JSON line per update for scripts.

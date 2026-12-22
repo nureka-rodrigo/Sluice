@@ -7,6 +7,8 @@ mod elevate;
 mod export;
 mod icons;
 mod limits;
+mod notify;
+mod plan;
 mod popup;
 mod prefs;
 mod service;
@@ -39,6 +41,7 @@ fn main() {
             autostart::refresh_own(keep);
             app.manage(prefs);
             daemon::spawn(app.handle().clone());
+            plan::spawn(app.handle().clone());
             // No icon is no reason not to start: a second launch still opens the window.
             let icon = tray::build(app.handle())
                 .inspect_err(|e| eprintln!("could not add the tray icon: {e}"))
@@ -61,6 +64,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             window::show_main_window,
+            plan::plan_status,
+            plan::prefs_set_plan,
             window::claim_open_check,
             window::open_check_done,
             window::prefs_set_keep_in_tray,
