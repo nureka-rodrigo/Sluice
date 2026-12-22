@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use sluice_core::{AppId, Applied, Error, LimitRule, Limiter, LimiterCaps, Problems, Result};
+use sluice_core::{AppId, Applied, Error, Limiter, LimiterCaps, Problems, Result};
 
 /// A fresh, empty folder under the system temp folder, removed on drop.
 pub struct TempDir(PathBuf);
@@ -68,6 +68,24 @@ impl Fake {
         self.0.lock().unwrap()
     }
 
+    /// Change what is held for `app`, dropping it when nothing is left.
+    fn change(&self, app: &AppId, change: impl FnOnce(&mut Applied)) -> Result<()> {
+        let mut state = self.state();
+        if state.fail {
+            return Err(Error::Backend("no".into()));
+        }
+        let mut applied = state.applied.remove(app).unwrap_or_else(|| Applied {
+            app: app.clone(),
+            blocked: false,
+            up_bps: None,
+        });
+        change(&mut applied);
+        if applied.blocked || applied.up_bps.is_some() {
+            state.applied.insert(app.clone(), applied);
+        }
+        Ok(())
+    }
+
     pub fn applied_paths(&self) -> Vec<String> {
         self.state().applied.keys().map(|a| a.0.clone()).collect()
     }
@@ -89,22 +107,12 @@ impl Limiter for Fake {
         LimiterCaps::default()
     }
 
-    fn apply(&mut self, rule: &LimitRule) -> Result<()> {
-        let mut state = self.state();
-        if state.fail {
-            return Err(Error::Backend("no".into()));
-        }
-        if !rule.blocked && rule.up_bps.is_none() {
-            state.applied.remove(&rule.app);
-            return Ok(());
-        }
-        let applied = Applied {
-            app: rule.app.clone(),
-            blocked: rule.blocked,
-            up_bps: rule.up_bps,
-        };
-        state.applied.insert(rule.app.clone(), applied);
-        Ok(())
+    fn set_block(&mut self, app: &AppId, blocked: bool) -> Result<()> {
+        self.change(app, |a| a.blocked = blocked)
+    }
+
+    fn set_cap(&mut self, app: &AppId, up_bps: Option<u64>) -> Result<()> {
+        self.change(app, |a| a.up_bps = up_bps)
     }
 
     fn remove(&mut self, app: &AppId) -> Result<()> {

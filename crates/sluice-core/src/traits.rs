@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::net::IpAddr;
 
 use crate::net::{FlowDelta, TableRow};
-use crate::types::{AppId, AppInfo, ByteDelta, LimitRule, Pid};
+use crate::types::{AppId, AppInfo, ByteDelta, Pid};
 use crate::Result;
 
 /// A source of per-process byte counts (ETW on Windows, eBPF on Linux).
@@ -40,9 +40,12 @@ pub struct Problems {
 /// tc/nftables on Linux).
 pub trait Limiter: Send {
     fn capabilities(&self) -> LimiterCaps;
-    /// Make the OS match `rule`: its block and its cap, or neither.
-    fn apply(&mut self, rule: &LimitRule) -> Result<()>;
-    /// Remove any rule for `app`. Removing a missing rule is not an error.
+    /// Block `app`, or lift its block. Its cap is left as it is.
+    fn set_block(&mut self, app: &AppId, blocked: bool) -> Result<()>;
+    /// Cap `app`'s upload in bytes per second, or lift its cap. Its block is
+    /// left as it is.
+    fn set_cap(&mut self, app: &AppId, up_bps: Option<u64>) -> Result<()>;
+    /// Remove every rule for `app`. Removing a missing rule is not an error.
     fn remove(&mut self, app: &AppId) -> Result<()>;
     /// What each app has from Sluice and in effect in the OS. A block with
     /// only some of its rules is not listed.

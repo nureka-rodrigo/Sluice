@@ -106,15 +106,6 @@ fn stem(path: &str) -> String {
         .to_owned()
 }
 
-fn blocking_rule(limit: &StoredLimit) -> LimitRule {
-    LimitRule {
-        app: AppId(limit.app.clone()),
-        up_bps: limit.up_bps,
-        down_bps: None,
-        blocked: limit.blocked,
-    }
-}
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -155,7 +146,7 @@ impl Limits {
         };
         for rule in rules.iter().filter(|r| r.blocked) {
             if !applied.iter().any(|a| a.app.0 == rule.app && a.blocked) {
-                if let Err(e) = inner.limiter.apply(&blocking_rule(rule)) {
+                if let Err(e) = inner.limiter.set_block(&AppId(rule.app.clone()), true) {
                     tracing::warn!(error = %e, "could not restore a limit");
                 }
             }
@@ -196,7 +187,7 @@ impl Limits {
             .flatten()
             .unwrap_or_else(|| stem(&rule.app.0));
         inner.seen = None;
-        if let Err(e) = inner.limiter.apply(&rule) {
+        if let Err(e) = inner.limiter.set_block(&rule.app, true) {
             tracing::warn!(error = %e, "could not apply a limit");
             return Err(FIREWALL.to_owned());
         }
@@ -340,7 +331,7 @@ impl Limits {
             ..(*source).clone()
         };
         inner.seen = None;
-        if let Err(e) = inner.limiter.apply(&blocking_rule(&limit)) {
+        if let Err(e) = inner.limiter.set_block(app, limit.blocked) {
             tracing::warn!(error = %e, "could not limit a new version");
             return;
         }
