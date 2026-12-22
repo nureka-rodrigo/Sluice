@@ -227,3 +227,28 @@ export type Elevated =
 // The names the `run_service_action` command accepts: each runs `sluiced.exe`
 // with fixed arguments, elevated. Mirrors the Tauri backend's Action.
 export type ElevatedAction = "setup" | "start" | "stop" | "uninstall" | "uninstall_purge";
+
+// Mirrors sluice-ipc's LimitStatus and LimitsReply.
+export interface LimitStatus {
+  app: string;
+  name: string;
+  blocked: boolean;
+  /** Upload cap in bytes per second. */
+  up_bps: number | null;
+  /** The limit is in effect now. A stored limit can fail to be. */
+  active: boolean;
+}
+
+export interface LimitsReply {
+  rules: LimitStatus[];
+  /** Changes need admin approval. */
+  prompt: boolean;
+  /** Why no limit works on this PC now. */
+  problem: string | null;
+}
+
+// Mirrors the Change the `limits_change` command accepts.
+export type LimitChange =
+  | { kind: "block"; app: string }
+  | { kind: "unblock"; app: string }
+  | { kind: "prompt"; on: boolean };

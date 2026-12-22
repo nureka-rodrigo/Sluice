@@ -78,7 +78,9 @@ export function SettingRow(props: {
 
 /** An M3 switch over a native checkbox with role="switch". */
 export function Switch(props: {
-  id: string;
+  id?: string;
+  /** The accessible name, where no label element points at the switch. */
+  label?: string;
   checked: boolean;
   disabled?: boolean;
   describedBy?: string;
@@ -93,6 +95,7 @@ export function Switch(props: {
         role="switch"
         checked={props.checked}
         disabled={props.disabled}
+        aria-label={props.label}
         aria-describedby={props.describedBy}
         onChange={(e) => props.onChange(e.currentTarget.checked, e.currentTarget)}
       />

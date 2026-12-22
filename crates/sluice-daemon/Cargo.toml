@@ -24,6 +24,8 @@ tracing-subscriber.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 sluice-capture-win.workspace = true
+# Blocking apps (limits.rs).
+sluice-limit-win.workspace = true
 # Registering and running the Windows service (service.rs).
 windows-service.workspace = true
 # ACL of the data folder in datadir.rs; GetLocalTime in peak.rs; GetTimeZoneInformation in history.rs; process memory and times in selfstats.rs; naming the running exe in service.rs (setup).
@@ -43,6 +45,8 @@ windows-sys = { workspace = true, features = [
 sluice-capture-linux.workspace = true
 
 [dev-dependencies]
+# Only to break a table under the service's feet, in the limit tests.
+rusqlite.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

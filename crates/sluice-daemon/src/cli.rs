@@ -1,5 +1,5 @@
 //! The `sluiced` command line: run as a console program, or manage the
-//! Windows service. Five fixed words, so no argument-parsing crate.
+//! Windows service. A few fixed words, so no argument-parsing crate.
 
 // Windows-only callers: the service commands and service mode.
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -42,6 +42,19 @@ pub enum Command {
     Status {
         json: bool,
     },
+    /// Change a limit through the running service: the app runs this elevated
+    /// while limit changes need admin approval.
+    Limit(LimitCommand),
+}
+
+/// A `sluiced limit` change.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LimitCommand {
+    /// Block the app at this executable path.
+    Block(String),
+    Unblock(String),
+    /// Switch admin approval for limit changes on or off.
+    Prompt(bool),
 }
 
 /// The arguments were not understood. The text says what is accepted.
@@ -55,7 +68,8 @@ impl fmt::Display for UsageError {
 }
 
 const USAGE: &str = "usage: sluiced [install [--allow-any-path] | uninstall [--purge-data] | \
-                     setup [--allow-any-path [--dir <path>]] | start | stop | status [--json]]\n\
+                     setup [--allow-any-path [--dir <path>]] | start | stop | status [--json] | \
+                     limit block <path> | limit unblock <path> | limit prompt on|off]\n\
                      With no arguments, runs in this console until Ctrl+C.";
 
 fn usage(problem: &str) -> UsageError {
@@ -93,9 +107,27 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, UsageErr
         "start" => none().map(|()| Command::Start),
         "stop" => none().map(|()| Command::Stop),
         "status" => flag("--json").map(|json| Command::Status { json }),
+        "limit" => parse_limit(&rest),
         "--help" | "-h" | "help" => Err(usage("")),
         other => Err(usage(&format!("unknown command: {other}"))),
     }
+}
+
+/// `limit block <path>`, `limit unblock <path>` or `limit prompt on|off`.
+fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    let limit = match words.as_slice() {
+        ["block", path] => LimitCommand::Block((*path).to_owned()),
+        ["unblock", path] => LimitCommand::Unblock((*path).to_owned()),
+        ["prompt", "on"] => LimitCommand::Prompt(true),
+        ["prompt", "off"] => LimitCommand::Prompt(false),
+        _ => {
+            return Err(usage(
+                "use limit block <path>, limit unblock <path> or limit prompt on|off",
+            ))
+        }
+    };
+    Ok(Command::Limit(limit))
 }
 
 /// `setup [--allow-any-path] [--dir <path>]`, the flags in either order and
@@ -249,6 +281,42 @@ mod tests {
             "b"
         ]))
         .is_err());
+    }
+
+    #[test]
+    fn limit_forms() {
+        let path = r"C:\Program Files\A B\a.exe";
+        let limit = |words: &[&str]| parse(args(words));
+        assert_eq!(
+            limit(&["limit", "block", path]),
+            Ok(Command::Limit(LimitCommand::Block(path.into())))
+        );
+        assert_eq!(
+            limit(&["limit", "unblock", path]),
+            Ok(Command::Limit(LimitCommand::Unblock(path.into())))
+        );
+        assert_eq!(
+            limit(&["limit", "prompt", "on"]),
+            Ok(Command::Limit(LimitCommand::Prompt(true)))
+        );
+        assert_eq!(
+            limit(&["limit", "prompt", "off"]),
+            Ok(Command::Limit(LimitCommand::Prompt(false)))
+        );
+    }
+
+    #[test]
+    fn a_bad_limit_form_is_a_usage_error() {
+        for words in [
+            &["limit"][..],
+            &["limit", "block"],
+            &["limit", "block", "a", "b"],
+            &["limit", "prompt", "maybe"],
+            &["limit", "cap", "a"],
+        ] {
+            let err = parse(args(words)).unwrap_err();
+            assert!(err.0.contains("limit block <path>"), "{words:?}: {}", err.0);
+        }
     }
 
     #[test]

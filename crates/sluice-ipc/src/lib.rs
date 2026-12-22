@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -73,11 +73,22 @@ pub enum Request {
     /// memory. One request, one [`Response::Recent`]; the connection stays
     /// usable afterwards.
     Recent,
+    /// Add or change an app's limit. Answered with [`Response::Ok`] or
+    /// [`Response::Error`]. Needs an elevated caller while the prompt is on.
     SetLimit {
         rule: LimitRule,
     },
+    /// Lift an app's limit. Answered like [`Request::SetLimit`].
     RemoveLimit {
         app: AppId,
+    },
+    /// Every limit and whether changes need admin approval. One request, one
+    /// [`Response::Limits`].
+    Limits,
+    /// Switch admin approval for limit changes on or off. Always needs an
+    /// elevated caller.
+    SetLimitPrompt {
+        on: bool,
     },
 }
 
@@ -109,10 +120,36 @@ pub enum Response {
     Recent {
         reply: RecentReply,
     },
+    Limits {
+        reply: LimitsReply,
+    },
     Ok,
     Error {
         message: String,
     },
+}
+
+/// One app's limit and whether it is working.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitStatus {
+    /// The executable path.
+    pub app: String,
+    pub name: String,
+    pub blocked: bool,
+    /// Upload cap in bytes per second.
+    pub up_bps: Option<u64>,
+    /// The limit is in effect now. A stored limit can fail to be.
+    pub active: bool,
+}
+
+/// The answer to [`Request::Limits`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct LimitsReply {
+    pub rules: Vec<LimitStatus>,
+    /// Changes need admin approval.
+    pub prompt: bool,
+    /// Why no limit works on this PC now, as text for the user.
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -484,6 +521,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn limit_messages_round_trip() {
+        let (mut a, mut b) = tokio::io::duplex(4096);
+        for sent in [
+            Request::Limits,
+            Request::SetLimitPrompt { on: false },
+            Request::RemoveLimit {
+                app: AppId(r"c:\a.exe".into()),
+            },
+        ] {
+            write_frame(&mut a, &sent).await.unwrap();
+            let got: Request = read_frame(&mut b).await.unwrap();
+            assert_eq!(got, sent);
+        }
+        let sent = Response::Limits {
+            reply: LimitsReply {
+                rules: vec![LimitStatus {
+                    app: r"c:\a.exe".into(),
+                    name: "a".into(),
+                    blocked: true,
+                    up_bps: None,
+                    active: false,
+                }],
+                prompt: true,
+                problem: Some("off".into()),
+            },
+        };
+        write_frame(&mut a, &sent).await.unwrap();
+        let got: Response = read_frame(&mut b).await.unwrap();
+        assert_eq!(got, sent);
+    }
+
+    #[tokio::test]
     async fn oversized_length_prefix_is_rejected() {
         let (mut a, mut b) = tokio::io::duplex(64);
         let len = u32::try_from(MAX_FRAME + 1).unwrap();
@@ -509,7 +578,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":6,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":7,"daemon_version":"1.2.3"}"#
         );
     }
 

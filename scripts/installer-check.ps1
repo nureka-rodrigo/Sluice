@@ -136,6 +136,37 @@ Check 'install' {
     return $null
 }
 
+# A block on curl.exe, to follow Sluice's firewall rules through the rest.
+$Curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+function Invoke-Limit([string]$Verb) {
+    # Out-Host: a check's output is its failure reason.
+    & (Join-Path $InstallDir 'sluiced.exe') limit $Verb $Curl | Out-Host
+    return $LASTEXITCODE
+}
+# Wait for $Count Sluice rules for curl.exe: one out and one in when blocked.
+function Wait-CurlRules([int]$Count) {
+    Wait-Until {
+        @(Get-NetFirewallRule -Group 'Sluice' -ErrorAction SilentlyContinue |
+                Where-Object DisplayName -like '*\curl.exe').Count -eq $Count
+    } 30
+}
+
+# Whether curl.exe gets an answer from a public site.
+function Test-CurlOnline {
+    & $Curl --silent --output NUL --max-time 20 https://example.com | Out-Host
+    return $LASTEXITCODE -eq 0
+}
+
+Check 'a block adds two firewall rules and cuts curl.exe off' {
+    if (-not $installed) { return 'skipped, the install failed' }
+    if (-not (Test-CurlOnline)) { return 'curl.exe is offline before any block' }
+    $code = Invoke-Limit 'block'
+    if ($code -ne 0) { return "sluiced limit block exited $code" }
+    if (-not (Wait-CurlRules 2)) { return 'curl.exe does not have 2 rules' }
+    if (Test-CurlOnline) { return 'curl.exe still gets through' }
+    return $null
+}
+
 # 3. Upgrade to the new version: the service runs again and history stays.
 $pidBefore = $null
 $sizeBefore = 0
@@ -157,6 +188,7 @@ Check 'upgrade keeps the history and runs the service again' {
     if (-not $newVersion) { return "cannot read the version from the file name $NewSetup" }
     $shown = (Get-ItemProperty -LiteralPath $UninstallKey -ErrorAction SilentlyContinue).DisplayVersion
     if ($shown -ne $newVersion) { return "the Installed apps entry says version $shown, not $newVersion" }
+    if (-not (Wait-CurlRules 2)) { return 'the block on curl.exe did not survive the upgrade' }
     return $null
 }
 
@@ -184,6 +216,25 @@ Check 'uninstall removes the service and keeps the history' {
     if (-not (Wait-Until { -not (Test-Path -LiteralPath $Shortcut) } 30)) { return 'the Start menu shortcut is still there' }
     if (-not (Wait-Until { -not (Test-Path -LiteralPath $UninstallKey) } 30)) { return 'the Installed apps entry is still there' }
     if (-not (Test-Path -LiteralPath $History)) { return 'history.db was deleted' }
+    if (-not (Wait-CurlRules 0)) { return 'firewall rules are still there' }
+    return $null
+}
+
+# 6. A reinstall brings the block back from the history. Unblocking it leaves
+# the history as it was found.
+Check 'a reinstall restores the block and uninstall leaves no rules' {
+    if (-not $installed) { return 'skipped, the install failed' }
+    $code = Invoke-Setup $NewSetup
+    if ($code -ne 0) { return "the setup exited $code" }
+    if (-not (Wait-CurlRules 2)) { return 'the block did not come back' }
+    if (-not (Wait-Until { Pipe-Up } 30)) { return 'the daemon does not answer on its pipe' }
+    $code = Invoke-Limit 'unblock'
+    if ($code -ne 0) { return "sluiced limit unblock exited $code" }
+    if (-not (Wait-CurlRules 0)) { return 'curl.exe still has rules after unblocking' }
+    if (-not (Test-CurlOnline)) { return 'curl.exe is still offline after unblocking' }
+    Start-Process -FilePath (Join-Path $InstallDir 'uninstall.exe') -ArgumentList '/S' -Wait | Out-Null
+    if (-not (Wait-Until { -not (Get-Sluice) } 60)) { return 'the service is still registered' }
+    if (-not (Wait-Until { -not (Test-Path -LiteralPath (Join-Path $InstallDir 'sluiced.exe')) } 30)) { return 'sluiced.exe is still there' }
     return $null
 }
 

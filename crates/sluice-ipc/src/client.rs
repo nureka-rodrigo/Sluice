@@ -12,8 +12,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::transport::{self, ClientConnection};
 use crate::{
-    read_frame, write_frame, ConnectionsFrame, HistoryQuery, HistoryReply, RecentReply, Request,
-    Response, Snapshot, TrafficQuery, TrafficReply, PROTOCOL_VERSION,
+    read_frame, write_frame, ConnectionsFrame, HistoryQuery, HistoryReply, LimitsReply,
+    RecentReply, Request, Response, Snapshot, TrafficQuery, TrafficReply, PROTOCOL_VERSION,
 };
 
 /// Why a client could not connect, subscribe or keep reading.
@@ -164,6 +164,43 @@ where
     let mut stream = greet_and_send(stream, &request).await?;
     match read_response(&mut stream).await? {
         Response::Traffic { reply } => Ok(reply),
+        other => Err(unexpected(other)),
+    }
+}
+
+/// Ask the daemon for every limit: one request, one answer.
+pub async fn query_limits() -> Result<LimitsReply, ClientError> {
+    let stream = transport::connect().await.map_err(connect_error)?;
+    query_limits_over(verified(stream)?).await
+}
+
+/// [`query_limits`] over `stream`, without the owner check: tests only.
+pub async fn query_limits_over<S>(stream: S) -> Result<LimitsReply, ClientError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut stream = greet_and_send(stream, &Request::Limits).await?;
+    match read_response(&mut stream).await? {
+        Response::Limits { reply } => Ok(reply),
+        other => Err(unexpected(other)),
+    }
+}
+
+/// Send one limit change (`SetLimit`, `RemoveLimit`, `SetLimitPrompt`). A
+/// refusal is [`ClientError::Rejected`] with the daemon's words.
+pub async fn change_limits(request: &Request) -> Result<(), ClientError> {
+    let stream = transport::connect().await.map_err(connect_error)?;
+    change_limits_over(verified(stream)?, request).await
+}
+
+/// [`change_limits`] over `stream`, without the owner check: tests only.
+pub async fn change_limits_over<S>(stream: S, request: &Request) -> Result<(), ClientError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut stream = greet_and_send(stream, request).await?;
+    match read_response(&mut stream).await? {
+        Response::Ok => Ok(()),
         other => Err(unexpected(other)),
     }
 }
@@ -589,6 +626,60 @@ mod tests {
             matches!(err, ClientError::Rejected(ref m) if m == "bad history query"),
             "{err:?}"
         );
+    }
+
+    /// Greet, expect `want`, answer `reply`.
+    async fn answer_once(mut server: tokio::io::DuplexStream, want: Request, reply: Response) {
+        let _: Request = read_frame(&mut server).await.unwrap();
+        let hello = Response::Hello {
+            protocol: PROTOCOL_VERSION,
+            daemon_version: "1.0.0".into(),
+        };
+        write_frame(&mut server, &hello).await.unwrap();
+        let got: Request = read_frame(&mut server).await.unwrap();
+        assert_eq!(got, want);
+        write_frame(&mut server, &reply).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_change_is_ok_or_carries_the_refusal() {
+        let request = Request::SetLimitPrompt { on: false };
+
+        let (client, server) = duplex(4096);
+        let daemon = tokio::spawn(answer_once(server, request.clone(), Response::Ok));
+        change_limits_over(client, &request).await.unwrap();
+        daemon.await.unwrap();
+
+        let (client, server) = duplex(4096);
+        let refusal = Response::Error {
+            message: "no".into(),
+        };
+        let daemon = tokio::spawn(answer_once(server, request.clone(), refusal));
+        let err = change_limits_over(client, &request).await.unwrap_err();
+        assert!(
+            matches!(err, ClientError::Rejected(ref m) if m == "no"),
+            "{err:?}"
+        );
+        daemon.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_limits_are_read() {
+        let reply = LimitsReply {
+            rules: Vec::new(),
+            prompt: false,
+            problem: None,
+        };
+        let (client, server) = duplex(4096);
+        let daemon = tokio::spawn(answer_once(
+            server,
+            Request::Limits,
+            Response::Limits {
+                reply: reply.clone(),
+            },
+        ));
+        assert_eq!(query_limits_over(client).await.unwrap(), reply);
+        daemon.await.unwrap();
     }
 
     #[tokio::test]

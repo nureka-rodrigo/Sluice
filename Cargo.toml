@@ -40,6 +40,7 @@ sluice-ipc = { path = "crates/sluice-ipc" }
 sluice-store = { path = "crates/sluice-store" }
 sluice-capture-win = { path = "crates/sluice-capture-win" }
 sluice-capture-linux = { path = "crates/sluice-capture-linux" }
+sluice-limit-win = { path = "crates/sluice-limit-win" }
 
 # External (minimum versions; cargo picks the newest compatible release)
 anyhow = "1"
@@ -52,6 +53,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net", "io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+windows = "0.62"
 windows-service = "0.8"
 windows-sys = "0.61"
 

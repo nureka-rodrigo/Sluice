@@ -153,7 +153,7 @@ impl History {
         Ok(history)
     }
 
-    fn from_store(store: Store) -> Self {
+    pub(crate) fn from_store(store: Store) -> Self {
         Self {
             store: Arc::new(Mutex::new(store)),
             recorder: Arc::new(Mutex::new(Recorder::default())),
@@ -174,6 +174,12 @@ impl History {
     fn lock(&self) -> MutexGuard<'_, Store> {
         // A panic mid-write leaves SQLite consistent; keep serving.
         self.store.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Run `f` on the database, which the writes and queries share. Call it
+    /// from a blocking thread, never from the tick.
+    pub(crate) fn with_store<T>(&self, f: impl FnOnce(&Store) -> T) -> T {
+        f(&self.lock())
     }
 
     fn prune_now(&self) {

@@ -105,6 +105,12 @@ export const WarningIcon = icon(() => (
 ));
 
 /** An arrow down: download. */
+export const BlockIcon = icon(() => (
+  <>
+    <circle cx="12" cy="12" r="8" />
+    <path d="M6.4 6.4l11.2 11.2" />
+  </>
+));
 export const DownIcon = icon(() => <path d="M12 4v14M6 12l6 6 6-6" />);
 
 /** An arrow up: upload. */

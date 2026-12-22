@@ -4,8 +4,12 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+#[cfg(windows)]
+use sluice_ipc::transport::Caller;
 use sluice_ipc::transport::{connect_at, Listener};
 use sluice_ipc::{read_frame, write_frame, Request};
+#[cfg(windows)]
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 
 /// An endpoint no other test or process uses.
@@ -301,4 +305,26 @@ mod win {
         }
         result
     }
+}
+
+/// Runs elevated or not: only the first pipe instance is needed, which any
+/// user may create. Unelevated, this also proves that an administrator's
+/// ordinary token, where the group is only there to deny, does not count.
+#[cfg(windows)]
+#[tokio::test]
+async fn the_caller_is_an_admin_only_when_elevated() {
+    let endpoint = unique_endpoint();
+    let listener = Listener::bind_at(&endpoint).unwrap();
+    let (server, client) = tokio::join!(
+        timeout(LIMIT, listener.accept()),
+        timeout(LIMIT, connect_at(&endpoint))
+    );
+    let mut server = server.unwrap().unwrap();
+    let mut client = client.unwrap().unwrap();
+    client.write_all(b"x").await.unwrap();
+    server.read_exact(&mut [0u8; 1]).await.unwrap();
+
+    let elevated = sluice_ipc::transport::is_elevated().unwrap();
+    assert_eq!(server.is_admin(), elevated);
+    assert_eq!(server.is_admin(), elevated); // the thread was reverted
 }

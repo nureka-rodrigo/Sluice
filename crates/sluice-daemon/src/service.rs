@@ -12,6 +12,10 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
+use sluice_capture_win::process::normalise_path;
+use sluice_core::{AppId, LimitRule};
+use sluice_ipc::{client, Request};
+use sluice_limit_win::WindowsLimiter;
 use windows_service::define_windows_service;
 use windows_service::service::{
     Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept,
@@ -24,8 +28,9 @@ use windows_service::service_control_handler::{
 use windows_service::service_dispatcher;
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
-use crate::cli::{Command, EXIT_FAILED, EXIT_NEEDS_ADMIN, EXIT_OK, EXIT_USAGE};
+use crate::cli::{Command, LimitCommand, EXIT_FAILED, EXIT_NEEDS_ADMIN, EXIT_OK, EXIT_USAGE};
 use crate::installpath::SetupPlan;
+use crate::limits::group_to_clear;
 use crate::logfile::{RotatingFile, LOG_CAP};
 use crate::{datadir, installpath, server};
 
@@ -521,6 +526,7 @@ pub fn run(command: Command) -> u8 {
             allow_any_path,
             dir,
         } => setup_command(&name, allow_any_path, dir.as_deref()),
+        Command::Limit(limit) => limit_command(limit),
         Command::Console | Command::Service => return EXIT_USAGE,
     };
     match result {
@@ -530,6 +536,37 @@ pub fn run(command: Command) -> u8 {
             EXIT_FAILED
         }
     }
+}
+
+/// The request for a `sluiced limit` command. The path is spelled the way
+/// capture names apps, so the block meets the app the user sees.
+fn limit_request(limit: LimitCommand) -> Request {
+    match limit {
+        LimitCommand::Block(path) => Request::SetLimit {
+            rule: LimitRule {
+                app: AppId(normalise_path(&path)),
+                up_bps: None,
+                down_bps: None,
+                blocked: true,
+            },
+        },
+        LimitCommand::Unblock(path) => Request::RemoveLimit {
+            app: AppId(normalise_path(&path)),
+        },
+        LimitCommand::Prompt(on) => Request::SetLimitPrompt { on },
+    }
+}
+
+/// Ask the running service to change a limit. It checks the caller itself.
+fn limit_command(limit: LimitCommand) -> Result<()> {
+    let request = limit_request(limit);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .context("could not start the runtime")?;
+    runtime
+        .block_on(client::change_limits(&request))
+        .map_err(Into::into)
 }
 
 fn install_command(name: &str, allow_any_path: bool) -> Result<()> {
@@ -720,6 +757,14 @@ fn is_in_use(e: &std::io::Error) -> bool {
 fn uninstall_command(name: &str, purge_data: bool) -> Result<()> {
     uninstall(name)?;
     println!("The {name} service is removed.");
+    // The list stays with the history, so a later install brings the rules back.
+    if let Some(group) = group_to_clear(name == SERVICE_NAME, datadir::is_default()) {
+        match WindowsLimiter::with_group(group).remove_all() {
+            Ok(0) => {}
+            Ok(_) => println!("Removed Sluice's firewall rules."),
+            Err(e) => eprintln!("sluiced: warning: could not remove the firewall rules: {e}"),
+        }
+    }
     if purge_data {
         if datadir::is_default() {
             let dir = datadir::data_dir();
@@ -741,6 +786,31 @@ mod tests {
     use windows_service::service::ServiceState;
 
     use super::*;
+
+    #[test]
+    fn a_limit_command_names_the_app_as_the_service_knows_it() {
+        let app = AppId(r"c:\program files\a\b.exe".into());
+        let typed = r"C:/Program Files/A/B.exe".to_owned();
+        assert_eq!(
+            limit_request(LimitCommand::Block(typed.clone())),
+            Request::SetLimit {
+                rule: LimitRule {
+                    app: app.clone(),
+                    up_bps: None,
+                    down_bps: None,
+                    blocked: true,
+                }
+            }
+        );
+        assert_eq!(
+            limit_request(LimitCommand::Unblock(typed)),
+            Request::RemoveLimit { app }
+        );
+        assert_eq!(
+            limit_request(LimitCommand::Prompt(false)),
+            Request::SetLimitPrompt { on: false }
+        );
+    }
 
     fn elevated() -> bool {
         crate::testutil::elevated_or_skip()

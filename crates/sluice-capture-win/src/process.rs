@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use sluice_core::lower_path;
 use sluice_core::{AppId, AppInfo, AppResolver, Pid};
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows_sys::Win32::System::Threading::{
@@ -30,7 +31,7 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60);
 pub fn normalise_path(raw: &str) -> String {
     let path = raw.replace('/', "\\");
     let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
-    path.to_lowercase()
+    lower_path(path)
 }
 
 /// The file stem in its original case (`Steam` for `C:\...\Steam.exe`); the
@@ -204,6 +205,8 @@ mod tests {
             r"c:\program files\steam\steam.exe"
         );
         assert_eq!(normalise_path(r"\\?\C:/Games/X.exe"), r"c:\games\x.exe");
+        // A rule on this path must still find the file.
+        assert_eq!(normalise_path("C:\\\u{130}\\X.exe"), "c:\\\u{130}\\x.exe");
     }
 
     #[test]

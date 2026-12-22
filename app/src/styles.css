@@ -553,6 +553,46 @@ col.col-num {
   background: var(--md-sys-color-on-primary);
 }
 
+.apps col.col-spark-width { width: 112px; }
+.apps col.col-block { width: 112px; }
+.top-apps col.col-switch { width: 64px; }
+.block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  white-space: normal;
+}
+/* A flex box, so the wrapper adds no line height around the switch. */
+.block > span { display: flex; }
+.top-apps .block { align-items: flex-end; }
+.block__off {
+  color: var(--md-sys-color-error);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: var(--md-sys-typescale-label-medium-line-height);
+}
+.block__remove {
+  height: 28px;
+  margin-left: -12px;
+}
+.apps-problem {
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--md-sys-color-error);
+}
+/* No room for the graph beside the switches. Its column shrinks to nothing
+   but stays, so the columns after it keep their widths. */
+@container (max-width: 759px) {
+  .apps col.col-spark-width { width: 0; }
+  .apps .col-spark {
+    width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    visibility: hidden;
+    overflow: hidden;
+  }
+}
+
 /* The table answers to the width of its scroller; see the container queries below. */
 .conn-scroll {
   overflow-x: auto;
@@ -902,6 +942,7 @@ col.col-num {
   line-height: 24px;
   font-weight: 500;
 }
+.panel__note { color: var(--md-sys-color-on-surface-variant); }
 .panel__empty {
   margin: 0;
   padding: 24px 0;
@@ -1849,6 +1890,10 @@ label.setting-row__label { cursor: pointer; }
   border-top: 1px solid var(--md-sys-color-outline-variant);
 }
 .settings-actions__end { margin-left: auto; }
+.settings-note {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
 .settings-status__line {
   display: flex;
   align-items: center;

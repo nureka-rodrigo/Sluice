@@ -1,5 +1,6 @@
-//! Running `sluiced.exe` elevated for the banner and the Settings screen:
-//! one UAC prompt, started by a click, never by the app on its own.
+//! Running `sluiced.exe` elevated for the banner, the Settings screen and the
+//! block switches (limits.rs): one UAC prompt, started by a click, never by
+//! the app on its own.
 
 use std::path::{Path, PathBuf};
 
@@ -46,7 +47,11 @@ pub fn daemon_next_to(app_exe: &Path) -> PathBuf {
 }
 
 /// Run `exe` with `args` through `launch`, unless the file is not there.
-fn run(exe: &Path, args: &str, launch: impl FnOnce(&Path, &str) -> Result<u32, u32>) -> Elevated {
+pub(crate) fn run(
+    exe: &Path,
+    args: &str,
+    launch: impl FnOnce(&Path, &str) -> Result<u32, u32>,
+) -> Elevated {
     if !exe.is_file() {
         return Elevated::NoDaemonExe;
     }
@@ -113,7 +118,7 @@ pub async fn run_service_action(action: Action) -> Elevated {
 
 /// Run `exe` with `args` under the `runas` verb, hidden, and wait for it.
 #[cfg(windows)]
-fn launch_elevated(exe: &Path, args: &str) -> Result<u32, u32> {
+pub(crate) fn launch_elevated(exe: &Path, args: &str) -> Result<u32, u32> {
     use std::os::windows::ffi::OsStrExt;
 
     use windows_sys::Win32::Foundation::CloseHandle;
@@ -164,7 +169,7 @@ fn launch_elevated(exe: &Path, args: &str) -> Result<u32, u32> {
 }
 
 #[cfg(not(windows))]
-fn launch_elevated(_exe: &Path, _args: &str) -> Result<u32, u32> {
+pub(crate) fn launch_elevated(_exe: &Path, _args: &str) -> Result<u32, u32> {
     Err(1)
 }
 

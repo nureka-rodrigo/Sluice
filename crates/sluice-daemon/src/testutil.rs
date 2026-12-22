@@ -1,7 +1,11 @@
 //! Helpers shared by the daemon's tests.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use sluice_core::{AppId, Error, LimitRule, Limiter, LimiterCaps, Result};
 
 /// A fresh, empty folder under the system temp folder, removed on drop.
 pub struct TempDir(PathBuf);
@@ -44,4 +48,65 @@ pub fn elevated_or_skip() -> bool {
         eprintln!("skipped: needs an elevated terminal");
     }
     yes
+}
+
+#[derive(Default)]
+pub struct State {
+    pub applied: BTreeSet<AppId>,
+    pub problem: Option<String>,
+    pub fail: bool,
+    /// Apps with only half a block.
+    pub partial: BTreeSet<AppId>,
+}
+
+/// A firewall in memory. The test keeps the other handle on its state.
+#[derive(Clone, Default)]
+pub struct Fake(Arc<Mutex<State>>);
+
+impl Fake {
+    pub fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.0.lock().unwrap()
+    }
+
+    pub fn applied_paths(&self) -> Vec<String> {
+        self.state().applied.iter().map(|a| a.0.clone()).collect()
+    }
+}
+
+impl Limiter for Fake {
+    fn capabilities(&self) -> LimiterCaps {
+        LimiterCaps::default()
+    }
+
+    fn apply(&mut self, rule: &LimitRule) -> Result<()> {
+        let mut state = self.state();
+        if state.fail {
+            return Err(Error::Backend("no".into()));
+        }
+        state.applied.insert(rule.app.clone());
+        Ok(())
+    }
+
+    fn remove(&mut self, app: &AppId) -> Result<()> {
+        let mut state = self.state();
+        if state.fail {
+            return Err(Error::Backend("no".into()));
+        }
+        state.applied.remove(app);
+        state.partial.remove(app);
+        Ok(())
+    }
+
+    fn applied(&mut self) -> Result<Vec<AppId>> {
+        Ok(self.state().applied.iter().cloned().collect())
+    }
+
+    fn owned(&mut self) -> Result<Vec<AppId>> {
+        let state = self.state();
+        Ok(state.applied.union(&state.partial).cloned().collect())
+    }
+
+    fn problem(&mut self) -> Option<String> {
+        self.state().problem.clone()
+    }
 }

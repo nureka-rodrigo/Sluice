@@ -10,7 +10,7 @@ const MISMATCH: DaemonStatus = {
   daemon_version: "0.1.0",
   daemon_protocol: 4,
   client_version: "0.1.0",
-  client_protocol: 6,
+  client_protocol: 7,
 };
 
 function banner(service: ServiceState | null, extra: { busy?: Action | null; last?: { action: Action; result: Elevated } | null } = {}) {
@@ -29,7 +29,7 @@ test("a version mismatch keeps its text and offers nothing", () => {
   const b = bannerFor({ status: MISMATCH, service: "running", busy: null, last: null });
   assert.equal(
     b?.text,
-    "Sluice service 0.1.0 (protocol 4) does not match this app 0.1.0 (protocol 6). Run the same build of both.",
+    "Sluice service 0.1.0 (protocol 4) does not match this app 0.1.0 (protocol 7). Run the same build of both.",
   );
   assert.equal(b?.action, null);
 });

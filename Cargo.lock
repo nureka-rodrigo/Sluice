@@ -2892,6 +2892,7 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
+ "sluice-core",
  "sluice-ipc",
  "tauri",
  "tauri-build",
@@ -2942,10 +2943,12 @@ name = "sluice-daemon"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "rusqlite",
  "sluice-capture-linux",
  "sluice-capture-win",
  "sluice-core",
  "sluice-ipc",
+ "sluice-limit-win",
  "sluice-store",
  "tokio",
  "tracing",
@@ -2978,7 +2981,8 @@ name = "sluice-limit-win"
 version = "0.2.0"
 dependencies = [
  "sluice-core",
- "tracing",
+ "sluice-ipc",
+ "windows 0.62.2",
 ]
 
 [[package]]

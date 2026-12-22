@@ -14,6 +14,11 @@ export const DATA_FOLDER_TEXT = "%ProgramData%\\Sluice";
 /** Under the sign-in switch: there is no tray yet to open into. */
 export const STARTUP_NOTE = "Without a tray, the window opens when you sign in.";
 
+/** The question under "Remove the Sluice service?". */
+export function uninstallText(blocks: boolean): string {
+  return `Sluice will stop recording until you set it up again.${blocks ? " Blocks are lifted." : ""}`;
+}
+
 /** The service state in words, and the buttons that fit it. Pending and unknown states offer none. */
 export function serviceCard(state: ServiceState | null): { label: string; actions: ServiceAction[] } {
   switch (state) {
