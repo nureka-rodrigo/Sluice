@@ -165,10 +165,16 @@ where
         tokio::spawn(async move {
             let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut last = None;
             loop {
                 every.tick().await;
                 let history = history.clone();
-                let _ = tokio::task::spawn_blocking(move || history.watch_settings()).await;
+                last = tokio::task::spawn_blocking(move || {
+                    history.watch_settings(&mut last);
+                    last
+                })
+                .await
+                .unwrap_or(None);
             }
         });
     }

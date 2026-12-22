@@ -21,11 +21,11 @@ export function alertText(a: Alert, held = false): string {
   if (a.kind === "dns_changed") {
     return a.bytes ? `${a.bytes} new DNS servers were set.` : `A new DNS server was set: ${a.name}.`;
   }
-  if (a.kind === "proxy_changed") {
-    return a.bytes ? `${a.bytes} new proxy settings were made.` : `A new proxy was set: ${a.name}.`;
-  }
+  // A proxy is one user's, and every user reads the alerts, so its value is not sent.
+  if (a.kind === "proxy_changed") return "A user's proxy settings changed. Check them in Windows Settings.";
   if (a.kind === "hosts_changed") {
-    return a.bytes ? `${a.bytes} lines were added to the hosts file.` : `A line was added to the hosts file: ${a.name}.`;
+    if (a.bytes) return `${a.bytes} lines were added to the hosts file.`;
+    return a.name ? `A line was added to the hosts file: ${a.name}.` : "The hosts file changed.";
   }
   return a.kind === "new_app"
     ? `${a.name} used the internet for the first time.`

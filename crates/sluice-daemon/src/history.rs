@@ -311,14 +311,26 @@ impl History {
     }
 
     /// Read the watched system settings and raise alerts for what is new.
-    pub fn watch_settings(&self) {
+    /// `last` is what was read and stored before, and when: nothing is written
+    /// for a look that has not changed, but once a day.
+    pub fn watch_settings(&self, last: &mut Option<(i64, Vec<crate::sysconf::Look>)>) {
         let looks = crate::sysconf::read();
-        let store = self.lock();
-        for look in looks {
-            if let Err(e) = store.note_setting(look.kind, &look.scope, &look.values, unix_secs()) {
+        let now = unix_secs();
+        if matches!(last, Some((at, before)) if *before == looks && now - *at < 86_400) {
+            return;
+        }
+        let mut stored = true;
+        for look in &looks {
+            // Locked for one at a time, so that traffic is not kept waiting.
+            let done = self
+                .lock()
+                .note_setting(look.kind, &look.scope, &look.values, now);
+            if let Err(e) = done {
                 tracing::warn!(error = %e, "could not note a system setting");
+                stored = false;
             }
         }
+        *last = stored.then_some((now, looks));
     }
 
     /// The alerts numbered above `after`, or why they cannot be read.

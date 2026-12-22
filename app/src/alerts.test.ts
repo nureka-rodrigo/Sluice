@@ -47,4 +47,9 @@ test("a changed network setting is told by its value or a count", () => {
   assert.equal(alertTitle(alert), "Hosts file changed");
   assert.equal(alertText(alert), "A line was added to the hosts file: 1.2.3.4 bank.example.");
   assert.equal(alertText({ ...alert, name: "", bytes: 40 }), "40 lines were added to the hosts file.");
+  assert.equal(alertText({ ...alert, name: "" }), "The hosts file changed.");
+  assert.equal(
+    alertText({ ...alert, kind: "proxy_changed", name: "" }),
+    "A user's proxy settings changed. Check them in Windows Settings.",
+  );
 });

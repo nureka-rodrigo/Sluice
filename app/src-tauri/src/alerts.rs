@@ -276,14 +276,13 @@ fn words(alert: &Alert, blocked: bool) -> (String, String) {
         ),
         AlertKind::ProxyChanged => (
             "Proxy changed".into(),
-            match alert.bytes {
-                0 => format!("A new proxy was set: {}.", alert.name),
-                n => format!("{n} new proxy settings were made."),
-            },
+            // Its value is one user's, and every user reads the alerts.
+            "A user's proxy settings changed. Check them in Windows Settings.".into(),
         ),
         AlertKind::HostsChanged => (
             "Hosts file changed".into(),
             match alert.bytes {
+                0 if alert.name.is_empty() => "The hosts file changed.".into(),
                 0 => format!("A line was added to the hosts file: {}.", alert.name),
                 n => format!("{n} lines were added to the hosts file."),
             },
@@ -411,10 +410,13 @@ async fn poll(app: &AppHandle) -> Result<(), String> {
             .count();
         crate::notify::show(app, &title, &grouped(held))
     } else {
-        news.iter().try_for_each(|alert| {
-            let (title, body) = words(alert, held_back(alert, limits.as_ref()));
-            crate::notify::show(app, &title, &body)
-        })
+        // Each on its own: one that fails does not stop the rest.
+        news.iter()
+            .map(|alert| {
+                let (title, body) = words(alert, held_back(alert, limits.as_ref()));
+                crate::notify::show(app, &title, &body)
+            })
+            .fold(Ok(()), Result::and)
     };
     // The alerts stay in the list either way.
     if let Err(e) = shown {

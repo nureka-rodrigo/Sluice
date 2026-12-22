@@ -13,7 +13,8 @@ mod alerts;
 mod traffic;
 
 pub use alerts::{
-    program_key, Alert, AlertKind, ALERT_KEEP_DAYS, MAX_ALERTS, MAX_ALERT_ROWS, UPLOAD_HISTORY_DAYS,
+    program_key, Alert, AlertKind, SettingValue, ALERT_KEEP_DAYS, MAX_ALERTS, MAX_ALERT_ROWS,
+    UPLOAD_HISTORY_DAYS,
 };
 
 pub use traffic::{
@@ -151,6 +152,7 @@ CREATE TABLE IF NOT EXISTS seen_settings (
     kind  INTEGER NOT NULL,
     scope TEXT NOT NULL,
     value TEXT NOT NULL,
+    seen  INTEGER NOT NULL, -- last found there, to the day
     PRIMARY KEY (kind, scope, value)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS settings (
