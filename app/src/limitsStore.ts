@@ -26,7 +26,9 @@ export async function refreshLimits(): Promise<void> {
   }
 }
 
-export async function changeLimit(change: LimitChange, name: string): Promise<void> {
+/** Make one change. `also` is added to what is said when it went through, as
+ * only one message shows at a time. */
+export async function changeLimit(change: LimitChange, name: string, also?: string): Promise<void> {
   if (pending() !== null) return;
   setPending(change.kind === "prompt" ? "prompt" : change.app);
   try {
@@ -37,15 +39,19 @@ export async function changeLimit(change: LimitChange, name: string): Promise<vo
       change.kind === "prompt" ? promptFailed(result) : changeFailed(name, change.kind, result);
     if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
     await refreshLimits();
-    // Accepted and still not in effect: say why, wherever it was pressed.
-    if ((change.kind === "block" || change.kind === "cap") && result.result === "done") {
+    if (result.result !== "done") return;
+    // Accepted and still not in effect: say why, wherever it was pressed. A
+    // limit that waits for its hours or amount changes nothing now either.
+    let why: string | null = null;
+    let waits: string | null = null;
+    if (change.kind === "block" || change.kind === "cap") {
       const didNothing = change.kind === "block" ? blockDidNothing : capDidNothing;
-      const why = didNothing(limits(), change.app);
-      if (why) showToast(why, "error");
-      // Accepted and waiting for its hours: nothing changes now.
+      why = didNothing(limits(), change.app);
       const rule = limitOf(limits(), change.app);
-      if (rule?.waiting) showToast(waitingText(rule), "info");
+      if (rule?.waiting) waits = waitingText(rule);
     }
+    const said = [why ?? waits, also].filter(Boolean).join(" ");
+    if (said) showToast(said, why ? "error" : "info");
   } finally {
     setPending(null);
   }

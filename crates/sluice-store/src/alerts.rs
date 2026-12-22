@@ -189,22 +189,21 @@ impl Store {
         Ok(ids)
     }
 
-    /// Internet traffic of `program`, up and down, from the unix hour
-    /// `from_hour` on. Bytes with no address count, as against a data plan.
-    pub fn used_since(&self, program: &str, from_hour: i64) -> Result<u64> {
-        let ids = self.ids_of(program)?;
-        if ids.is_empty() {
-            return Ok(0);
-        }
-        let sql = format!(
-            "SELECT COALESCE(SUM(up + down), 0) FROM traffic_hour
-             WHERE hour >= ?1 AND scope != 1 AND app_id IN ({})",
-            ids.join(",")
-        );
-        let used: i64 = self
-            .conn
-            .query_row(&sql, params![from_hour], |r| r.get(0))?;
-        Ok(u64::try_from(used).unwrap_or(0))
+    /// Internet traffic, up and down, of each path on the local days from
+    /// `from_day` to `to_day`, both included (day numbers as history keys
+    /// them). Bytes with no address count, as against a data plan.
+    pub fn used_on(&self, from_day: i64, to_day: i64) -> Result<Vec<(String, u64)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT a.path, SUM(t.up + t.down) FROM traffic_day t
+             JOIN apps a ON a.id = t.app_id
+             WHERE t.day BETWEEN ?1 AND ?2 AND t.scope != 1
+             GROUP BY t.app_id",
+        )?;
+        let rows = stmt.query_map(params![from_day, to_day], |r| {
+            let used: i64 = r.get(1)?;
+            Ok((r.get(0)?, u64::try_from(used).unwrap_or(0)))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// The average upload off the local network of `program` in an hour it did

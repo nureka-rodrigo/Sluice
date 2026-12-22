@@ -8,7 +8,6 @@ import { changeLimit, limits, pending } from "./limitsStore";
 import ScheduleFields from "./ScheduleFields";
 import QuotaFields from "./QuotaFields";
 import { rateUnit } from "./rateUnitStore";
-import { showToast } from "./toastStore";
 import type { LimitChange } from "./types";
 
 const UNSAVED_OTHER = "Only that part was saved. Open the limits again to save the rest.";
@@ -49,12 +48,10 @@ export default function CapDialog() {
   let amountEdited = false;
   let capEdited = false;
   /** Send one part of the dialog, then say what of the others was not saved. */
-  const sendPart = (change: LimitChange, dropped: boolean, note: string) => {
+  const sendPart = (change: LimitChange, dropped: boolean) => {
     const name = capTarget()?.name ?? "";
     closeCap();
-    void changeLimit(change, name).then(() => {
-      if (dropped) showToast(note, "info");
-    });
+    void changeLimit(change, name, dropped ? UNSAVED_OTHER : undefined);
   };
 
   createEffect(() => {
@@ -76,10 +73,7 @@ export default function CapDialog() {
     // Closed first, so it is out of the way of the admin prompt.
     closeCap();
     const change = up_bps === null ? { kind: "uncap" as const, app: target.app } : { kind: "cap" as const, app: target.app, up_bps };
-    const dropped = timesEdited || amountEdited;
-    void changeLimit(change, target.name).then(() => {
-      if (dropped) showToast(UNSAVED_OTHER, "info");
-    });
+    void changeLimit(change, target.name, timesEdited || amountEdited ? UNSAVED_OTHER : undefined);
   }
 
   return (
@@ -153,14 +147,14 @@ export default function CapDialog() {
                 disabled={blocked()}
                 onEdited={(edited) => (timesEdited = edited)}
                 onSave={(schedule) =>
-                  sendPart({ kind: "schedule", app, schedule }, capEdited || amountEdited, UNSAVED_OTHER)
+                  sendPart({ kind: "schedule", app, schedule }, capEdited || amountEdited)
                 }
               />
               <QuotaFields
                 stored={untrack(() => limitOf(limits(), app)?.quota ?? null)}
                 disabled={blocked()}
                 onEdited={(edited) => (amountEdited = edited)}
-                onSave={(quota) => sendPart({ kind: "quota", app, quota }, capEdited || timesEdited, UNSAVED_OTHER)}
+                onSave={(quota) => sendPart({ kind: "quota", app, quota }, capEdited || timesEdited)}
               />
             </>
           )}

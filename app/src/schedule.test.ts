@@ -19,7 +19,8 @@ test("a schedule reads as a sentence", () => {
   const schedule = { from: 540, to: 1020, days: 127 };
   assert.equal(waitingText({ schedule }), "Off now. On from 09:00 to 17:00, every day.");
   const quota = { bytes: 5e9, period: "day" as const };
-  assert.equal(waitingText({ quota, used: 1.2e9 }), "Off now. On after 5.0 GB today (1.2 GB so far).");
+  assert.equal(waitingText({ quota, used: 1.2e9 }), "Off now. On after 5.0 GB today (3.8 GB to go).");
+  assert.equal(waitingText({ quota, used: 5e9 }), "Off now.");
   // A quota already used up leaves only the hours to wait for.
   assert.equal(waitingText({ schedule, quota, used: 6e9 }), "Off now. On from 09:00 to 17:00, every day.");
 });

@@ -18,7 +18,7 @@ use sluice_core::{
 use sluice_ipc::{LimitStatus, LimitsReply};
 use sluice_store::StoredLimit;
 
-use crate::history::History;
+use crate::history::{local_offset_secs, unix_secs, History};
 
 /// Most apps with a limit.
 const MAX_RULES: usize = 200;
@@ -38,9 +38,11 @@ const NO_LIMIT: &str = "Block or cap the app first.";
 const BAD_SCHEDULE: &str = "That schedule is not valid.";
 const BAD_QUOTA: &str = "That quota is out of range.";
 
-/// How long a figure of an app's usage is trusted. History is written by the
-/// minute, and adding up a month of it takes work.
+/// How long the figures of what apps have used are trusted. History is written
+/// by the minute, and adding up a month of it takes work.
 const USAGE_FOR: Duration = Duration::from_secs(60);
+/// How soon figures that could not be read are tried again.
+const USAGE_RETRY: Duration = Duration::from_secs(10);
 pub const UNAVAILABLE: &str = "limits unavailable";
 
 /// The firewall rule group of a service. One with its own data folder (a
@@ -97,9 +99,8 @@ pub struct Limits {
     /// service with its own data folder, which shares the OS with the real one.
     owns_rules: bool,
     clock: Clock,
-    /// What each program with a quota has used: when it was read, from which
-    /// hour it was counted, and the figure.
-    usage: Arc<Mutex<HashMap<String, Usage>>>,
+    /// What programs have used, while any limit has a quota.
+    usage: Arc<Mutex<Option<Usage>>>,
     schedules: Arc<Mutex<Schedules>>,
 }
 
@@ -122,9 +123,15 @@ const RETRY_AFTER: [Duration; 3] = [
     Duration::from_secs(300),
 ];
 
-/// A program's usage: when it was read, the hour it was counted from, and the
-/// figure.
-type Usage = (Instant, i64, u64);
+/// What every program has used today and this month, by version key, as last
+/// read.
+struct Usage {
+    at: Instant,
+    today: i64,
+    month_from: i64,
+    day: HashMap<String, u64>,
+    month: HashMap<String, u64>,
+}
 
 pub type Clock = Arc<dyn Fn() -> Now + Send + Sync>;
 
@@ -137,20 +144,12 @@ pub struct Now {
     pub minute: u16,
     /// Day of the month, from 1.
     pub day: u8,
-    /// Seconds since local midnight.
-    pub since_midnight: u32,
-    pub unix: i64,
+    /// The number of the local date, as history keys its days.
+    pub today: i64,
 }
 
-impl Now {
-    /// The unix hour the current day or month began in.
-    fn start_hour(&self, period: Period) -> i64 {
-        let days = match period {
-            Period::Day => 0,
-            Period::Month => i64::from(self.day.saturating_sub(1)),
-        };
-        (self.unix - i64::from(self.since_midnight) - days * 86_400).div_euclid(3600)
-    }
+fn local_date_number() -> i64 {
+    (unix_secs() + local_offset_secs()).div_euclid(86_400)
 }
 
 #[cfg(windows)]
@@ -167,10 +166,7 @@ fn local_time() -> Now {
         weekday: ((now.wDayOfWeek + 6) % 7) as u8,
         minute: now.wHour * 60 + now.wMinute,
         day: now.wDay as u8,
-        since_midnight: u32::from(now.wHour) * 3600
-            + u32::from(now.wMinute) * 60
-            + u32::from(now.wSecond),
-        unix: unix_secs(),
+        today: local_date_number(),
     }
 }
 
@@ -181,15 +177,8 @@ fn local_time() -> Now {
         weekday: 0,
         minute: 0,
         day: 1,
-        since_midnight: 0,
-        unix: unix_secs(),
+        today: local_date_number(),
     }
-}
-
-fn unix_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
 }
 
 /// The stored list, or why there is none. An unreadable list is not an empty
@@ -337,42 +326,97 @@ impl Limits {
         self
     }
 
-    /// What the app of `rule` has used of its quota's day or month. A read
-    /// that fails counts as nothing, so a limit is never put on by mistake.
+    /// Read the figures again if they are old or of another day. A failed
+    /// read keeps those of the same day, so a limit that is on stays on, and
+    /// otherwise counts nothing, so none goes on by mistake.
+    fn read_usage(&self, held: &mut Option<Usage>, now: Now, max_age: Duration) {
+        let month_from = now.today - i64::from(now.day.saturating_sub(1));
+        let same = |u: &Usage| u.today == now.today && u.month_from == month_from;
+        if held
+            .as_ref()
+            .is_some_and(|u| same(u) && u.at.elapsed() < max_age)
+        {
+            return;
+        }
+        let by_program = |rows: Vec<(String, u64)>| {
+            let mut all: HashMap<String, u64> = HashMap::new();
+            for (path, used) in rows {
+                let sum = all.entry(key_of(&path)).or_default();
+                *sum = sum.saturating_add(used);
+            }
+            all
+        };
+        let read = self.history.with_store(|s| {
+            Ok::<_, sluice_store::Error>((
+                s.used_on(now.today, now.today)?,
+                s.used_on(month_from, now.today)?,
+            ))
+        });
+        match read {
+            Ok((day, month)) => {
+                *held = Some(Usage {
+                    at: Instant::now(),
+                    today: now.today,
+                    month_from,
+                    day: by_program(day),
+                    month: by_program(month),
+                });
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "could not add up what apps have used");
+                let at = Instant::now()
+                    .checked_sub(USAGE_FOR - USAGE_RETRY)
+                    .unwrap_or_else(Instant::now);
+                match held {
+                    Some(u) if same(u) => u.at = at,
+                    _ => {
+                        *held = Some(Usage {
+                            at,
+                            today: now.today,
+                            month_from,
+                            day: HashMap::new(),
+                            month: HashMap::new(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the app of `rule` has used of its quota's day or month.
     fn used(&self, rule: &StoredLimit, now: Now) -> u64 {
         let Some(quota) = rule.quota else {
             return 0;
         };
-        let program = key_of(&rule.app);
-        let from = now.start_hour(quota.period);
-        if let Some(&(at, since, used)) = lock(&self.usage).get(&program) {
-            if since == from && at.elapsed() < USAGE_FOR {
-                return used;
-            }
-        }
-        let used = self
-            .history
-            .with_store(|s| s.used_since(&program, from))
-            .unwrap_or_else(|e| {
-                tracing::warn!(error = %e, "could not add up an app's usage");
-                0
-            });
-        lock(&self.usage).insert(program, (Instant::now(), from, used));
-        used
+        let mut held = lock(&self.usage);
+        // However old: only the tick pays for a fresh read, so that what is
+        // applied and what is told come from the same figures.
+        self.read_usage(&mut held, now, Duration::MAX);
+        let figures = held.as_ref().map(|u| match quota.period {
+            Period::Day => &u.day,
+            Period::Month => &u.month,
+        });
+        figures
+            .and_then(|f| f.get(&key_of(&rule.app)).copied())
+            .unwrap_or(0)
     }
 
-    /// Whether the schedule and the quota of `rule` have it in force now.
-    fn due(&self, rule: &StoredLimit) -> bool {
+    /// Whether the schedule and the quota of `rule` have it in force, and what
+    /// has been used of the quota.
+    fn standing(&self, rule: &StoredLimit) -> (bool, u64) {
         let now = (self.clock)();
-        rule.schedule
+        let used = self.used(rule, now);
+        let due = rule
+            .schedule
             .is_none_or(|s| s.covers(now.weekday, now.minute))
-            && rule.quota.is_none_or(|q| self.used(rule, now) >= q.bytes)
+            && rule.quota.is_none_or(|q| used >= q.bytes);
+        (due, used)
     }
 
     /// `rule` as the OS should hold it now: while it waits, nothing.
     fn effective(&self, rule: &StoredLimit) -> StoredLimit {
         let mut rule = rule.clone();
-        if !self.due(&rule) {
+        if !self.standing(&rule).0 {
             rule.blocked = false;
             rule.up_bps = None;
         }
@@ -385,10 +429,13 @@ impl Limits {
         let Ok(rules) = stored(&self.history) else {
             return;
         };
+        if rules.iter().any(|r| r.quota.is_some()) {
+            self.read_usage(&mut lock(&self.usage), (self.clock)(), USAGE_FOR);
+        }
         let state: Vec<(String, bool)> = rules
             .iter()
             .filter(|r| r.schedule.is_some() || r.quota.is_some())
-            .map(|r| (r.app.clone(), self.due(r)))
+            .map(|r| (r.app.clone(), self.standing(r).0))
             .collect();
         // Held across the attempt, so two callers do not both make it.
         let mut schedules = lock(&self.schedules);
@@ -708,9 +755,10 @@ impl Limits {
             .into_iter()
             .map(|r| {
                 let have = seen.applied.iter().find(|a| a.app.0 == r.app);
+                let (due, used) = self.standing(&r);
                 LimitStatus {
-                    waiting: !self.due(&r),
-                    used: self.used(&r, (self.clock)()),
+                    waiting: !due,
+                    used,
                     schedule: r.schedule,
                     quota: r.quota,
                     active: r.blocked && problem.is_none() && have.is_some_and(|a| a.blocked),
@@ -873,14 +921,16 @@ mod tests {
     /// The weekday and minute a test's clock shows.
     type Hand = Arc<Mutex<(u8, u16)>>;
 
+    /// The date number the tests' clocks show.
+    const TODAY: i64 = 20_000;
+
     /// Monday the 15th of some month, at the hand's time.
     fn at(weekday: u8, minute: u16) -> Now {
         Now {
             weekday,
             minute,
             day: 15,
-            since_midnight: u32::from(minute) * 60,
-            unix: 1_800_000_000 + i64::from(minute) * 60,
+            today: TODAY,
         }
     }
 
@@ -1054,11 +1104,11 @@ mod tests {
             period: Period::Day,
         };
         limits.set_quota(&id(OLD), Some(quota)).unwrap();
-        let noon = at(0, 720).unix;
+        let noon = TODAY * 86_400 + 43_200;
         used(&history, OLD, noon, 3_000_000);
         // Yesterday does not count.
         used(&history, OLD, noon - 86_400, 9_000_000);
-        lock(&limits.usage).clear();
+        *lock(&limits.usage) = None;
         limits.tick();
         assert_eq!(held(&fake, OLD), (false, None));
         let rule = limits.reply().unwrap().rules.remove(0);
@@ -1066,18 +1116,24 @@ mod tests {
 
         // A new version's traffic is the same program's.
         used(&history, NEW, noon, 2_000_000);
-        lock(&limits.usage).clear();
+        *lock(&limits.usage) = None;
         limits.tick();
         assert_eq!(held(&fake, OLD), (true, None));
         assert!(!limits.reply().unwrap().rules[0].waiting);
 
-        // Over a month, yesterday counts.
+        // Over a month, yesterday and the 1st count, not the month before
+        // and not a day still to come.
+        used(&history, OLD, noon - 14 * 86_400, 1_000_000);
+        used(&history, OLD, noon - 15 * 86_400, 50_000_000);
+        used(&history, OLD, noon + 86_400, 50_000_000);
+        *lock(&limits.usage) = None;
         let month = Quota {
-            bytes: 14_000_000,
+            bytes: 15_000_000,
             period: Period::Month,
         };
         limits.set_quota(&id(OLD), Some(month)).unwrap();
         assert_eq!(held(&fake, OLD), (true, None));
+        assert_eq!(limits.reply().unwrap().rules[0].used, 15_000_000);
         let small = Quota { bytes: 1, ..month };
         assert_eq!(
             limits.set_quota(&id(OLD), Some(small)),

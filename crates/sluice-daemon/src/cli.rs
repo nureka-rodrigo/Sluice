@@ -80,7 +80,7 @@ const USAGE: &str = "usage: sluiced [install [--allow-any-path] | uninstall [--p
                      setup [--allow-any-path [--dir <path>]] | start | stop | status [--json] | \
                      limit block <path> | limit unblock <path> |\n\
                      limit cap <path> <bytes-per-second> | limit uncap <path> |\n\
-                     limit schedule <path> off|<from-minute> <to-minute> <days> |\n\
+                     limit schedule <path> off|<from-minute> <to-minute> <days>, |\n\
                      limit quota <path> off|<bytes> day|month |\n\
                      limit prompt on|off]\n\
                      With no arguments, runs in this console until Ctrl+C.";

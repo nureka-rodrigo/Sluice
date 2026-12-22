@@ -39,10 +39,11 @@ export function waitingText(rule: Pick<LimitStatus, "schedule" | "quota" | "used
   const used = rule.used ?? 0;
   if (quota && used < quota.bytes) {
     const period = quota.period === "day" ? "today" : "this month";
-    parts.push(`after ${formatBytes(quota.bytes)} ${period} (${formatBytes(used)} so far)`);
+    // What is left: what has been used would round up to the quota itself.
+    parts.push(`after ${formatBytes(quota.bytes)} ${period} (${formatBytes(quota.bytes - used)} to go)`);
   }
   if (schedule) parts.push(`from ${scheduleText(schedule)}`);
-  return `Off now. On ${parts.join(", ")}.`;
+  return parts.length === 0 ? "Off now." : `Off now. On ${parts.join(", ")}.`;
 }
 
 /** A quota as its field shows it, in GB. */
