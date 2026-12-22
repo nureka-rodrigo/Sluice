@@ -54,10 +54,17 @@ fn unelevated_request(change: &Change) -> Option<Request> {
 }
 
 /// The `sluiced.exe` to run elevated: the installed service's, or else the one
-/// beside the app, as Set up does. The second case is a daemon run by hand
-/// (`pnpm dev:live`), where no service is registered.
-fn elevation_exe(registered: Option<PathBuf>, app_exe: Option<PathBuf>) -> Option<PathBuf> {
-    registered.or_else(|| app_exe.map(|app| elevate::daemon_next_to(&app)))
+/// beside the app, as Set up does. A dev build takes its own first, because the
+/// installed copy may be older than the daemon it talks to.
+fn elevation_exe(
+    dev_build: bool,
+    registered: Option<PathBuf>,
+    beside: Option<PathBuf>,
+) -> Option<PathBuf> {
+    match beside {
+        Some(own) if dev_build && own.is_file() => Some(own),
+        beside => registered.or(beside),
+    }
 }
 
 /// Every limit, for the switches and the settings.
@@ -87,7 +94,9 @@ pub async fn limits_change(change: Change) -> Elevated {
     }
     tauri::async_runtime::spawn_blocking(move || {
         let app = std::env::current_exe().ok();
-        match elevation_exe(crate::service::registered_exe(), app) {
+        let beside = app.map(|app| elevate::daemon_next_to(&app));
+        let registered = crate::service::registered_exe();
+        match elevation_exe(cfg!(debug_assertions), registered, beside) {
             Some(exe) => elevate::run(&exe, &args, elevate::launch_elevated),
             None => Elevated::NoDaemonExe,
         }
@@ -136,13 +145,29 @@ mod tests {
     #[test]
     fn without_an_installed_service_the_daemon_beside_the_app_asks() {
         let installed = Some(PathBuf::from(r"C:\Program Files\Sluice\sluiced.exe"));
-        let app = Some(PathBuf::from(r"C:\dev\target\debug\sluice-app.exe"));
-        assert_eq!(elevation_exe(installed.clone(), app.clone()), installed);
+        let beside = Some(PathBuf::from(r"C:\none\sluiced.exe"));
+        for dev in [false, true] {
+            // Nothing built beside the app: the installed one serves both builds.
+            assert_eq!(
+                elevation_exe(dev, installed.clone(), beside.clone()),
+                installed
+            );
+            assert_eq!(elevation_exe(dev, None, beside.clone()), beside);
+            assert_eq!(elevation_exe(dev, None, None), None);
+        }
+    }
+
+    #[test]
+    fn only_a_dev_build_prefers_its_own_daemon_to_the_installed_one() {
+        let installed = Some(PathBuf::from(r"C:\Program Files\Sluice\sluiced.exe"));
+        // Any file that exists stands for the sluiced.exe cargo built.
+        let beside = std::env::current_exe().ok();
         assert_eq!(
-            elevation_exe(None, app),
-            Some(PathBuf::from(r"C:\dev\target\debug\sluiced.exe"))
+            elevation_exe(true, installed.clone(), beside.clone()),
+            beside
         );
-        assert_eq!(elevation_exe(None, None), None);
+        // Never run a file in a user-writable folder elevated over an installed one.
+        assert_eq!(elevation_exe(false, installed.clone(), beside), installed);
     }
 
     #[test]

@@ -6,7 +6,9 @@
 # your normal user with `pnpm app:dev`. When the GUI exits, the daemon is
 # stopped. Daemon logs: target\dev\sluiced.log (and sluiced.err.log).
 #
-# If a sluiced is already running, it is used and left alone.
+# If a sluiced run by hand is already running, it is used and left alone. An
+# installed Sluice service is paused for the session, so you test this code and
+# not the installed copy, and it is started again when the GUI exits.
 
 $ErrorActionPreference = 'Stop'
 
@@ -17,6 +19,11 @@ $pipeName = '\\.\pipe\sluice'
 function Test-DaemonUp {
     [System.IO.Directory]::GetFiles('\\.\pipe\') -contains $pipeName
 }
+# The installed service, running or about to be. Reading this needs no admin.
+function Test-ServiceUp {
+    $service = Get-Service -Name Sluice -ErrorAction SilentlyContinue
+    $service -and $service.Status -ne 'Stopped'
+}
 
 $principal = New-Object Security.Principal.WindowsPrincipal(
     [Security.Principal.WindowsIdentity]::GetCurrent())
@@ -24,9 +31,12 @@ if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
     Write-Warning 'This terminal is already elevated, so the GUI will be too. Sluice''s GUI is meant to run as a normal user; open a normal terminal for a faithful test.'
 }
 
-if (Test-DaemonUp) {
+if ((Test-DaemonUp) -and -not (Test-ServiceUp)) {
     Write-Host 'sluiced is already running; using it.'
 } else {
+    if (Test-ServiceUp) {
+        Write-Host 'Pausing the installed Sluice service. It starts again when you quit.'
+    }
     Write-Host 'Building sluiced...'
     cargo build -p sluice-daemon
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
@@ -50,7 +60,8 @@ if (Test-DaemonUp) {
     }
 
     $deadline = (Get-Date).AddSeconds(60)
-    while (-not (Test-DaemonUp)) {
+    # While the service is up, the pipe is its own, not the one to wait for.
+    while ((Test-ServiceUp) -or -not (Test-DaemonUp)) {
         if ((Get-Date) -gt $deadline) {
             $log = Join-Path $logDir 'sluiced.err.log'
             if (Test-Path $log) { Get-Content $log -Tail 20 | Write-Host }
