@@ -3,7 +3,7 @@
 
 #![cfg(target_os = "linux")]
 
-use sluice_core::{AppId, Error, LimitRule, Limiter, LimiterCaps, Result};
+use sluice_core::{AppId, Applied, Error, LimitRule, Limiter, LimiterCaps, Problems, Result};
 
 #[derive(Debug, Default)]
 pub struct TcLimiter {
@@ -31,7 +31,7 @@ impl Limiter for TcLimiter {
         Ok(())
     }
 
-    fn applied(&mut self) -> Result<Vec<AppId>> {
+    fn applied(&mut self) -> Result<Vec<Applied>> {
         Ok(Vec::new())
     }
 
@@ -39,7 +39,7 @@ impl Limiter for TcLimiter {
         Ok(Vec::new())
     }
 
-    fn problem(&mut self) -> Option<String> {
-        None
+    fn problems(&mut self) -> Problems {
+        Problems::default()
     }
 }

@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sluice_core::{lower_path, AppId, Error, LimitRule, Limiter, LimiterCaps, Result};
+use sluice_core::{
+    lower_path, AppId, Applied, Error, LimitRule, Limiter, LimiterCaps, Problems, Result,
+};
 use windows::core::{Interface, BSTR};
 use windows::Win32::Foundation::VARIANT_BOOL;
 use windows::Win32::NetworkManagement::WindowsFirewall::{
@@ -275,7 +277,7 @@ impl Limiter for WindowsLimiter {
         if !rule.blocked {
             return self.remove(&rule.app);
         }
-        if self.applied()?.contains(&rule.app) {
+        if self.applied()?.iter().any(|a| a.app == rule.app) {
             return Ok(());
         }
         // Half a block, or a rule someone switched off: start again.
@@ -292,11 +294,18 @@ impl Limiter for WindowsLimiter {
         self.delete(|r| r.app == app.0).map(|_| ())
     }
 
-    fn applied(&mut self) -> Result<Vec<AppId>> {
+    fn applied(&mut self) -> Result<Vec<Applied>> {
         let _com = Com::new();
         // SAFETY: COM calls on live interfaces.
         let rules = || ours(&unsafe { policy()?.Rules()? }, &self.group);
-        rules().map(|found| complete(&found)).map_err(backend)
+        let blocked = |app| Applied {
+            app,
+            blocked: true,
+            up_bps: None,
+        };
+        rules()
+            .map(|found| complete(&found).into_iter().map(blocked).collect())
+            .map_err(backend)
     }
 
     fn owned(&mut self) -> Result<Vec<AppId>> {
@@ -308,7 +317,7 @@ impl Limiter for WindowsLimiter {
         Ok(apps.into_iter().map(AppId).collect())
     }
 
-    fn problem(&mut self) -> Option<String> {
+    fn problems(&mut self) -> Problems {
         let _com = Com::new();
         let read = || -> windows::core::Result<Option<&'static str>> {
             // SAFETY: COM property reads on a live interface.
@@ -332,7 +341,10 @@ impl Limiter for WindowsLimiter {
                 replaced()
             }
         };
-        read().unwrap_or(Some(UNREADABLE)).map(str::to_owned)
+        Problems {
+            block: read().unwrap_or(Some(UNREADABLE)).map(str::to_owned),
+            cap: None,
+        }
     }
 }
 
@@ -357,6 +369,11 @@ mod tests {
 
     fn app() -> AppId {
         AppId(r"c:\sluice-test\no such program.exe".into())
+    }
+
+    fn blocked(limiter: &mut WindowsLimiter) -> Vec<AppId> {
+        let applied = limiter.applied().unwrap();
+        applied.into_iter().map(|a| a.app).collect()
     }
 
     fn elevated_or_skip() -> bool {
@@ -421,7 +438,7 @@ mod tests {
         limiter
             .delete(|r| r.direction == NET_FW_RULE_DIR_IN)
             .unwrap();
-        assert!(limiter.applied().unwrap().is_empty());
+        assert!(blocked(&mut limiter).is_empty());
         assert_eq!(limiter.owned().unwrap(), vec![app.clone()]);
         limiter.remove(&app).unwrap();
         assert!(limiter.owned().unwrap().is_empty());
@@ -438,7 +455,7 @@ mod tests {
         real.apply(&block(&app)).unwrap();
         other.apply(&block(&app)).unwrap();
         other.remove(&app).unwrap();
-        assert_eq!(real.applied().unwrap(), vec![app]);
+        assert_eq!(blocked(&mut real), vec![app]);
         assert_eq!(real.remove_all().unwrap(), 2);
     }
 
@@ -453,9 +470,9 @@ mod tests {
     #[test]
     fn reading_the_rules_needs_no_admin() {
         let mut limiter = limiter("read");
-        assert_eq!(limiter.applied().unwrap(), Vec::new());
+        assert_eq!(blocked(&mut limiter), Vec::new());
         limiter.remove(&app()).unwrap(); // removing a missing rule is fine
-        let _ = limiter.problem();
+        let _ = limiter.problems();
     }
 
     #[test]
@@ -467,9 +484,9 @@ mod tests {
         let app = app();
         limiter.apply(&block(&app)).unwrap();
         limiter.apply(&block(&app)).unwrap(); // no duplicates
-        assert_eq!(limiter.applied().unwrap(), vec![app.clone()]);
+        assert_eq!(blocked(&mut limiter), vec![app.clone()]);
         assert_eq!(limiter.remove_all().unwrap(), 2);
-        assert!(limiter.applied().unwrap().is_empty());
+        assert!(blocked(&mut limiter).is_empty());
 
         limiter.apply(&block(&app)).unwrap();
         let mut unblock = block(&app);

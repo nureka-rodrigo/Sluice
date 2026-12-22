@@ -14,7 +14,7 @@ pub use net::{
     canonical, is_local_network, traffic_kind, FlowDelta, FlowKey, TableRow, TableState, OTHER_KIND,
 };
 pub use rate::{Counter, RateEngine};
-pub use traits::{AppResolver, Capture, ConnectionSource, Limiter, LimiterCaps};
+pub use traits::{AppResolver, Applied, Capture, ConnectionSource, Limiter, LimiterCaps, Problems};
 pub use types::{AppId, AppInfo, ByteDelta, Direction, LimitRule, Pid, Protocol, Rate};
 
 /// Errors shared by every backend.

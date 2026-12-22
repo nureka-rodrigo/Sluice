@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use sluice_core::{limitable, version_key, AppId, LimitRule, Limiter};
+use sluice_core::{limitable, version_key, AppId, Applied, LimitRule, Limiter, Problems};
 use sluice_ipc::{LimitStatus, LimitsReply};
 use sluice_store::StoredLimit;
 
@@ -56,8 +56,8 @@ pub fn may_change(prompt: bool, is_admin: bool) -> bool {
 /// What the OS holds, as last read.
 struct Seen {
     at: Instant,
-    applied: Vec<AppId>,
-    problem: Option<String>,
+    applied: Vec<Applied>,
+    problems: Problems,
 }
 
 struct Inner {
@@ -154,7 +154,7 @@ impl Limits {
             }
         };
         for rule in rules.iter().filter(|r| r.blocked) {
-            if !applied.iter().any(|a| a.0 == rule.app) {
+            if !applied.iter().any(|a| a.app.0 == rule.app && a.blocked) {
                 if let Err(e) = inner.limiter.apply(&blocking_rule(rule)) {
                     tracing::warn!(error = %e, "could not restore a limit");
                 }
@@ -273,19 +273,21 @@ impl Limits {
                 tracing::warn!(error = %e, "could not read the firewall rules");
                 Vec::new()
             });
-            let problem = inner.limiter.problem();
+            let problems = inner.limiter.problems();
             inner.seen = Some(Seen {
                 at: Instant::now(),
                 applied,
-                problem,
+                problems,
             });
         }
         let seen = inner.seen.as_ref().expect("read above");
-        let problem = seen.problem.clone();
+        let problem = seen.problems.block.clone();
         let rules = rules
             .into_iter()
             .map(|r| LimitStatus {
-                active: r.blocked && problem.is_none() && seen.applied.iter().any(|a| a.0 == r.app),
+                active: r.blocked
+                    && problem.is_none()
+                    && seen.applied.iter().any(|a| a.app.0 == r.app && a.blocked),
                 app: r.app,
                 name: r.name,
                 blocked: r.blocked,
@@ -514,7 +516,7 @@ mod tests {
     fn reconcile_adds_missing_rules_and_removes_leftovers() {
         let (limits, fake, history) = setup(true);
         history.with_store(|s| s.put_limit(&stored(APP)).unwrap());
-        fake.state().applied.insert(id(OTHER));
+        fake.hold(OTHER, true, None);
         limits.reconcile();
         assert_eq!(fake.applied_paths(), [APP]);
     }
@@ -545,7 +547,7 @@ mod tests {
     #[test]
     fn a_second_service_removes_nothing() {
         let (limits, fake, _) = setup(false);
-        fake.state().applied.insert(id(OTHER));
+        fake.hold(OTHER, true, None);
         limits.reconcile();
         assert_eq!(fake.applied_paths(), [OTHER]);
     }
@@ -556,7 +558,7 @@ mod tests {
         let path = dir.path().join("history.db");
         let history = History::from_store(Store::open(&path).unwrap());
         let fake = Fake::default();
-        fake.state().applied.insert(id(OTHER));
+        fake.hold(OTHER, true, None);
         let limits = Limits::new(history, Box::new(fake.clone()), true);
         rusqlite::Connection::open(&path)
             .unwrap()
@@ -609,7 +611,7 @@ mod tests {
     #[test]
     fn a_firewall_that_is_off_shows_nothing_active() {
         let (limits, fake, _) = setup(true);
-        fake.state().problem = Some("off".into());
+        fake.state().problems.block = Some("off".into());
         limits.set(block(APP)).unwrap();
         assert_eq!(listed(&limits), [(APP.to_owned(), false)]);
         assert_eq!(limits.reply().unwrap().problem.as_deref(), Some("off"));
