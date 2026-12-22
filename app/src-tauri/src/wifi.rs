@@ -298,6 +298,9 @@ fn read() -> (Access, Vec<Joined>) {
         WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST,
     };
 
+    use std::mem::MaybeUninit;
+    use std::ptr::NonNull;
+
     let mut joined = Vec::new();
     let Some(api) = wlan::api() else {
         return (Access::NoWifi, joined);
@@ -312,8 +315,13 @@ fn read() -> (Access, Vec<Joined>) {
         if (api.open)(2, std::ptr::null(), &mut version, &mut handle) != 0 {
             return (Access::NoWifi, joined);
         }
-        let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
-        if (api.enumerate)(handle, std::ptr::null(), &mut list) == 0 && !list.is_null() {
+        let mut list = MaybeUninit::<*mut WLAN_INTERFACE_INFO_LIST>::uninit();
+        // A call that succeeds has set the pointer.
+        let list = ((api.enumerate)(handle, std::ptr::null(), list.as_mut_ptr()) == 0)
+            .then(|| NonNull::new(list.assume_init()))
+            .flatten();
+        if let Some(list) = list {
+            let list = list.as_ptr();
             let interfaces = std::slice::from_raw_parts(
                 (&raw const (*list).InterfaceInfo).cast::<WLAN_INTERFACE_INFO>(),
                 (*list).dwNumberOfItems as usize,
@@ -324,21 +332,24 @@ fn read() -> (Access, Vec<Joined>) {
                     continue;
                 }
                 let mut size = 0;
-                let mut data: *mut core::ffi::c_void = std::ptr::null_mut();
+                let mut data = MaybeUninit::<*mut core::ffi::c_void>::uninit();
                 let code = (api.query)(
                     handle,
                     &interface.InterfaceGuid,
                     wlan_intf_opcode_current_connection,
                     std::ptr::null(),
                     &mut size,
-                    &mut data,
+                    data.as_mut_ptr(),
                     std::ptr::null_mut(),
                 );
-                if code != 0 || data.is_null() {
+                let data = (code == 0)
+                    .then(|| NonNull::new(data.assume_init()))
+                    .flatten();
+                let Some(data) = data.map(NonNull::as_ptr) else {
                     denied |= code == ERROR_ACCESS_DENIED;
                     failed = true;
                     continue;
-                }
+                };
                 if size as usize >= size_of::<WLAN_CONNECTION_ATTRIBUTES>() {
                     let now = &*data.cast::<WLAN_CONNECTION_ATTRIBUTES>();
                     let ssid = &now.wlanAssociationAttributes.dot11Ssid;
