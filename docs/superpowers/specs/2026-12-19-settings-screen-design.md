@@ -9,7 +9,7 @@ A gamer who has just run Set up wants one place to check on Sluice and to change
 
 ## Goals
 
-- A **Settings** destination in the drawer, with four cards.
+- A **Settings** destination in the drawer, with four cards. Cards stack in one column, each the full width *(user decision, 2026-12-22)*.
   - **Service:** the state, and the actions that fit it: Repair, Start, Stop, Uninstall, each with its own UAC prompt.
   - **Appearance:** theme as Follow Windows, Light or Dark, and speed units as bits per second (the default) or bytes per second.
   - **Startup:** "Open Sluice when I sign in", off by default.
