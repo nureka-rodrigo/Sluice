@@ -26,6 +26,8 @@ import { formatRate } from "../format";
 import { rateUnit } from "../rateUnitStore";
 import Loading from "../Loading";
 import PingCard from "./PingCard";
+import { countryName, countryOf } from "../lists";
+import { countryList } from "../listsStore";
 import { CheckIcon, ChevronIcon } from "../icons";
 import { avatarLetter } from "../live";
 import type { Connection, ConnectionsFrame } from "../types";
@@ -94,6 +96,7 @@ export default function Connections(props: Props) {
 
   // The stream runs only while this view is mounted and the window is shown.
   onMount(() => {
+    if (props.inTauri) void countryList.load();
     if (!props.inTauri) {
       accept(demoConnections());
       const id = setInterval(() => accept(demoConnections()), 1000);
@@ -164,8 +167,17 @@ export default function Connections(props: Props) {
     if (unknown && Date.now() - asked > 1_000) loadServices();
   });
   const named = createMemo(() => nameServices(shown()?.rows ?? [], services()));
+  // The country of each address on the internet, once the list is downloaded.
+  const located = createMemo(() => {
+    const countries = countryList.state().data;
+    if (!countries) return named();
+    return named().map((c) => {
+      const country = c.scope === "internet" && c.remote_ip !== null ? countryOf(countries, c.remote_ip) : null;
+      return country === null ? c : { ...c, country };
+    });
+  });
   const filtered = createMemo(() =>
-    filterConnections(named(), { text: props.query, tcp: tcp(), udp: udp(), internet: internet(), local: local() }),
+    filterConnections(located(), { text: props.query, tcp: tcp(), udp: udp(), internet: internet(), local: local() }),
   );
   const sorted = createMemo(() => sortConnections(filtered(), sortKey(), sortDir()));
 
@@ -309,7 +321,8 @@ export default function Connections(props: Props) {
     const hostTip = () => {
       const r = c();
       if (r.remote_ip === null) return "Listening for incoming connections";
-      return r.host !== null ? `${r.host}\n${r.remote_ip}` : r.remote_ip;
+      const lines = [r.host, r.remote_ip, r.country && countryName(r.country)];
+      return lines.filter(Boolean).join("\n");
     };
     return (
       <tr classList={{ "conn--closed": c().state === "closed" }}>
@@ -331,8 +344,10 @@ export default function Connections(props: Props) {
             fallback={<div class="conn__host conn__host--listen">— (listening)</div>}
           >
             <div class="conn__host">{c().host ?? c().remote_ip}</div>
-            <Show when={c().host !== null}>
-              <div class="conn__ip">{c().remote_ip}</div>
+            <Show when={c().host !== null || c().country}>
+              <div class="conn__ip">
+                {[c().host !== null ? c().remote_ip : null, c().country].filter(Boolean).join(" · ")}
+              </div>
             </Show>
           </Show>
         </td>

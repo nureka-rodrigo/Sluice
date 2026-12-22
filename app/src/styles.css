@@ -2359,6 +2359,7 @@ select.settings-input { cursor: pointer; }
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 2px;
 }
+.list-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .btn--tonal {
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);

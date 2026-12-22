@@ -84,6 +84,8 @@ export interface Connection {
   first_seen_ms: number;
   /** Already open when sluiced started, so `first_seen_ms` is a lower bound. */
   before_start: boolean;
+  /** Two letters, added by the app from the downloaded list. */
+  country?: string;
   /** Added by the app to a `svchost` row, never sent by the service. */
   services?: string[];
 }

@@ -1,0 +1,63 @@
+// The lists the user may download, in Settings. Nothing is fetched until a
+// button is clicked.
+import { For, onMount, Show } from "solid-js";
+import { countryList } from "../listsStore";
+import { GlobeIcon } from "../icons";
+import { SettingRow, SettingsCard } from "../SettingsParts";
+
+const day = (at: number) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+export default function ListsCard(props: { inTauri: boolean }) {
+  onMount(() => {
+    if (props.inTauri) void countryList.load();
+  });
+
+  const rows = [
+    {
+      id: "settings-list-countries",
+      label: "Countries",
+      helper: "Shows the country of each address in Connections. About 4 MB from the jsDelivr CDN, from public-domain IPtoASN data.",
+      list: countryList,
+    },
+  ];
+
+  return (
+    <SettingsCard
+      id="settings-lists"
+      title="Lists"
+      icon={<GlobeIcon size={24} />}
+      description="Used on this PC only. Nothing is downloaded until you ask."
+    >
+      <For each={rows}>
+        {(row) => (
+        <SettingRow
+          label={row.label}
+          helper={
+            row.list.state().at === null ? row.helper : `${row.helper} Downloaded ${day(row.list.state().at!)}.`
+          }
+          helperId={`${row.id}-note`}
+          note={row.list.state().error}
+          noteTone="error"
+        >
+          <div class="list-actions">
+            <button
+              type="button"
+              class="btn btn--tonal"
+              disabled={!props.inTauri || row.list.state().busy}
+              aria-describedby={`${row.id}-note`}
+              onClick={() => void row.list.download()}
+            >
+              {row.list.state().busy ? "Downloading…" : row.list.state().data ? "Update" : "Download"}
+            </button>
+            <Show when={row.list.state().data}>
+              <button type="button" class="btn btn--outlined" onClick={() => void row.list.remove()}>
+                Remove
+              </button>
+            </Show>
+          </div>
+        </SettingRow>
+        )}
+      </For>
+    </SettingsCard>
+  );
+}

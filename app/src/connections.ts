@@ -1,5 +1,6 @@
 // Pure helpers for the Connections screen. No Solid, Tauri or uPlot imports,
 // so Node's type stripping can run the tests without a bundler.
+import { countryName } from "./lists.ts";
 import type { ConnState, Connection } from "./types";
 
 export type SortKey = "app" | "host" | "port" | "proto" | "state" | "down" | "up" | "open";
@@ -113,8 +114,8 @@ export function filterConnections(rows: Connection[], q: Filter): Connection[] {
     if (c.scope === "internet" && !q.internet) return false;
     if (c.scope === "local" && !q.local) return false;
     if (text === "") return true;
-    return [c.name, c.app, c.host, c.remote_ip, ...(c.services ?? [])].some(
-      (s) => s !== null && s.toLowerCase().includes(text),
+    return [c.name, c.app, c.host, c.remote_ip, c.country && countryName(c.country), ...(c.services ?? [])].some(
+      (s) => !!s && s.toLowerCase().includes(text),
     );
   });
 }

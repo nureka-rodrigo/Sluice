@@ -280,3 +280,9 @@ test("svchost rows are named by their services and grouped by process", () => {
   assert.deepEqual(groupByApp(named).map((g) => g.key), groupByApp(rows).map((g) => g.key));
   assert.equal(new Set(groupByApp(named).map((g) => g.key)).size, 4);
 });
+
+test("the search finds a country by name", () => {
+  const rows = [conn({ remote_ip: "1.0.4.1", country: "AU" }), conn({ remote_ip: "8.8.8.8" })];
+  const found = filterConnections(rows, { text: "austral", tcp: true, udp: true, internet: true, local: true });
+  assert.deepEqual(found, [rows[0]]);
+});
