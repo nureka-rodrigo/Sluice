@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use sluice_core::{version_key, AppId};
 use sluice_ipc::{Alert, AlertKind, AlertsReply, Scope, TrafficFilter, TrafficQuery, TrafficReply};
 use tauri::{AppHandle, Manager};
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 
-use crate::plan::{bytes_text, from_local, to_local};
+use crate::plan::{bytes_text, from_local_with, offset_at};
 use crate::prefs::{load_json, save_json, Prefs, PrefsState};
 
 const EVERY: Duration = Duration::from_secs(30);
@@ -22,6 +22,8 @@ const FRESH_SECS: i64 = 10 * 60;
 const MANY: usize = 3;
 /// As long as the service keeps them.
 const KEEP_SECS: i64 = 31 * 86_400;
+/// Most alerts of each kind held, as many as the service keeps.
+const MAX_HELD: usize = 500;
 /// Most silenced programs kept.
 const MAX_MUTED: usize = 500;
 
@@ -85,6 +87,15 @@ impl Seen {
     }
 }
 
+/// An alert as the window gets it: with what tells its program apart, as the
+/// path changes with an update.
+#[derive(Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    alert: Alert,
+    program: String,
+}
+
 #[derive(Default)]
 struct Inner {
     seen: Seen,
@@ -110,7 +121,32 @@ impl Inner {
         let after = self.after();
         self.cache
             .extend(reply.alerts.into_iter().filter(|a| a.id > after));
+        self.bound();
+        if !more {
+            // Everything there is is here, so an ignored number that is not
+            // belongs to an alert that has gone.
+            let cache = &self.cache;
+            self.seen
+                .ignored
+                .retain(|id| cache.iter().any(|a| a.id == *id));
+        }
         more
+    }
+
+    /// Hold no more of each kind than the service does.
+    fn bound(&mut self) {
+        let mut held = [0usize; 2];
+        let mut keep: Vec<bool> = self
+            .cache
+            .iter()
+            .rev()
+            .map(|a| {
+                let n = &mut held[usize::from(a.kind == AlertKind::UnusualUpload)];
+                *n += 1;
+                *n <= MAX_HELD
+            })
+            .collect();
+        self.cache.retain(|_| keep.pop().unwrap_or(true));
     }
 }
 
@@ -142,22 +178,45 @@ impl AlertsState {
         inner.seen.tidy();
         let cleared = inner.seen.cleared;
         inner.cache.retain(|a| a.id > cleared);
-        if inner.seen != before {
-            if let Err(e) = save_json(&self.path, &inner.seen) {
+        self.save_if_changed(&inner.seen, &before);
+    }
+
+    /// Take in one page from the service. `true` when there is more.
+    fn take(&self, reply: AlertsReply, now: i64) -> bool {
+        let mut inner = self.lock();
+        let before = inner.seen.clone();
+        let more = inner.take(reply, now);
+        self.save_if_changed(&inner.seen, &before);
+        more
+    }
+
+    fn save_if_changed(&self, seen: &Seen, before: &Seen) {
+        if seen != before {
+            if let Err(e) = save_json(&self.path, seen) {
                 eprintln!("could not save what has been seen: {e}");
             }
         }
     }
 
+    /// Clear everything up to `shown`, the newest on screen: one that came in
+    /// since has not been seen.
+    fn clear(&self, shown: i64) {
+        let upto = shown.min(self.lock().after());
+        self.change(|seen| seen.cleared = seen.cleared.max(upto));
+    }
+
     /// The alerts to show, newest first.
-    fn list(&self, now: i64) -> Vec<Alert> {
+    fn list(&self, now: i64) -> Vec<Listed> {
         let inner = self.lock();
         inner
             .cache
             .iter()
             .rev()
             .filter(|a| inner.seen.lists(a, now))
-            .cloned()
+            .map(|a| Listed {
+                program: program(&a.app),
+                alert: a.clone(),
+            })
             .collect()
     }
 }
@@ -190,14 +249,19 @@ fn summary(reply: &TrafficReply) -> Option<(String, String)> {
     if up == 0 && down == 0 {
         return None;
     }
-    // The row that folds the smaller apps has no path.
-    let top: Vec<&str> = reply
-        .apps
-        .iter()
-        .filter(|a| !a.app.is_empty())
-        .take(3)
-        .map(|a| a.name.as_str())
-        .collect();
+    // Versions of one program are one row here. The row that folds the smaller
+    // apps has no path.
+    let mut programs: Vec<(String, &str, u64)> = Vec::new();
+    for a in reply.apps.iter().filter(|a| !a.app.is_empty()) {
+        let key = program(&a.app);
+        let total = bytes(a.up, a.down);
+        match programs.iter_mut().find(|p| p.0 == key) {
+            Some(p) => p.2 = p.2.saturating_add(total),
+            None => programs.push((key, &a.name, total)),
+        }
+    }
+    programs.sort_by_key(|p| std::cmp::Reverse(p.2));
+    let top: Vec<&str> = programs.iter().take(3).map(|p| p.1).collect();
     let mut body = format!("↓ {} and ↑ {}.", bytes_text(down), bytes_text(up));
     if let Some((last, rest)) = top.split_last() {
         let names = if rest.is_empty() {
@@ -212,20 +276,20 @@ fn summary(reply: &TrafficReply) -> Option<(String, String)> {
 
 /// The Monday of the week `now` is in, locally, as its Julian day, and the
 /// traffic to read for the week before it.
-fn last_week(now: i64) -> (i32, TrafficQuery) {
-    let today = to_local(now).date();
+fn last_week(now: i64, offset: impl Fn(OffsetDateTime) -> UtcOffset) -> (i32, TrafficQuery) {
+    let utc = OffsetDateTime::from_unix_timestamp(now).unwrap_or(OffsetDateTime::UNIX_EPOCH);
+    let today = utc.to_offset(offset(utc)).date();
     let monday = today.to_julian_day() - i32::from(today.weekday().number_days_from_monday());
-    let midnight = |julian| {
-        let date = time::Date::from_julian_day(julian).unwrap_or(today);
-        from_local(date.midnight())
-    };
-    let (start, end) = (midnight(monday - 7), midnight(monday));
-    let offset = to_local(start).assume_utc().unix_timestamp() - start;
+    let date = time::Date::from_julian_day(monday - 7).unwrap_or(today);
+    let start = from_local_with(date.midnight(), &offset);
+    let at_start = date.midnight().assume_utc().unix_timestamp() - start;
     let query = TrafficQuery {
         start,
-        end,
+        // Seven days of the offset at the start: in a week the clocks change,
+        // the next midnight is an hour off and would read an eighth day.
+        end: start + 7 * 86_400,
         bucket_secs: 86_400,
-        utc_offset_secs: offset,
+        utc_offset_secs: at_start,
         filter: TrafficFilter {
             scope: Some(Scope::Internet),
             ..TrafficFilter::default()
@@ -245,7 +309,7 @@ async fn poll(app: &AppHandle) -> Result<(), String> {
     for _ in 0..20 {
         let after = state.lock().after();
         let reply = crate::daemon::alerts_query(after).await?;
-        if !state.lock().take(reply, now()) {
+        if !state.take(reply, now()) {
             break;
         }
     }
@@ -280,8 +344,11 @@ async fn poll(app: &AppHandle) -> Result<(), String> {
 /// Once a week, on or after Monday: what last week came to.
 async fn weekly(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AlertsState>();
-    let (monday, query) = last_week(now());
-    if state.lock().seen.week == Some(monday) {
+    let (monday, query) = last_week(now(), offset_at);
+    // A later week already summed up counts too, as after a flight west. Far
+    // later means the clock was wrong then.
+    let told = state.lock().seen.week;
+    if told.is_some_and(|week| (monday..=monday + 7).contains(&week)) {
         return Ok(());
     }
     if app.state::<PrefsState>().get().notify_weekly {
@@ -314,7 +381,7 @@ pub fn spawn(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn alerts_list(state: tauri::State<'_, AlertsState>) -> Vec<Alert> {
+pub fn alerts_list(state: tauri::State<'_, AlertsState>) -> Vec<Listed> {
     state.list(now())
 }
 
@@ -328,9 +395,14 @@ pub fn alert_ignore(state: tauri::State<'_, AlertsState>, id: i64) {
 }
 
 #[tauri::command]
-pub fn alerts_clear(state: tauri::State<'_, AlertsState>) {
-    let newest = state.lock().after();
-    state.change(|seen| seen.cleared = seen.cleared.max(newest));
+pub fn alerts_clear(state: tauri::State<'_, AlertsState>, shown: i64) {
+    state.clear(shown);
+}
+
+/// The key of each path, to tell which limit is on the program of an alert.
+#[tauri::command]
+pub fn program_keys(apps: Vec<String>) -> Vec<String> {
+    apps.iter().map(|app| program(app)).collect()
 }
 
 /// Do not tell about unusual uploads by `app` again, in any version of it.
@@ -378,6 +450,10 @@ mod tests {
 
     fn ids(alerts: &[Alert]) -> Vec<i64> {
         alerts.iter().map(|a| a.id).collect()
+    }
+
+    fn listed(state: &AlertsState) -> Vec<i64> {
+        state.list(NOW).iter().map(|a| a.alert.id).collect()
     }
 
     fn state(name: &str) -> AlertsState {
@@ -432,7 +508,7 @@ mod tests {
     fn ignoring_clearing_and_silencing_are_remembered() {
         let state = state("remember");
         let new = |id, kind, app| alert(id, NOW, kind, app);
-        state.lock().take(
+        state.take(
             page(
                 vec![
                     new(1, AlertKind::NewApp, r"c:\a.exe"),
@@ -444,10 +520,13 @@ mod tests {
             NOW,
         );
         state.change(|s| s.ignored.push(1));
-        assert_eq!(ids(&state.list(NOW)), [3, 2]);
+        assert_eq!(listed(&state), [3, 2]);
         state.change(|s| s.muted.push(program(r"c:\up.exe")));
-        assert_eq!(ids(&state.list(NOW)), [3]);
-        state.change(|s| s.cleared = 3);
+        assert_eq!(listed(&state), [3]);
+        // Number 3 came in after the list on screen was read.
+        state.clear(2);
+        assert_eq!(listed(&state), [3]);
+        state.clear(99);
         assert!(state.list(NOW).is_empty());
 
         let again = AlertsState::new(state.path.clone());
@@ -456,6 +535,33 @@ mod tests {
         assert!(inner.seen.ignored.is_empty(), "nothing left to ignore");
         assert_eq!(inner.after(), 3);
         let _ = std::fs::remove_dir_all(state.path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_new_count_is_saved_and_old_numbers_are_dropped() {
+        let state = state("count");
+        let new = |id| alert(id, NOW, AlertKind::NewApp, r"c:\a.exe");
+        state.take(page(vec![new(1), new(2), new(3)], 3), NOW);
+        state.clear(2);
+        state.change(|s| s.ignored.push(9));
+        state.take(page(vec![], 3), NOW);
+        assert!(state.lock().seen.ignored.is_empty());
+        // The history was deleted: the file must not keep the old number.
+        assert!(state.take(page(vec![], 0), NOW));
+        assert_eq!(AlertsState::new(state.path.clone()).lock().after(), 0);
+        let _ = std::fs::remove_dir_all(state.path.parent().unwrap());
+    }
+
+    #[test]
+    fn no_more_of_a_kind_is_held_than_the_service_keeps() {
+        let mut inner = Inner::default();
+        let upload = alert(1, NOW, AlertKind::UnusualUpload, r"c:\up.exe");
+        let new = (2..=MAX_HELD as i64 + 4).map(|id| alert(id, NOW, AlertKind::NewApp, "a"));
+        let all: Vec<Alert> = std::iter::once(upload).chain(new).collect();
+        let latest = all.last().unwrap().id;
+        inner.take(page(all, latest), NOW);
+        assert_eq!(inner.cache.len(), MAX_HELD + 1);
+        assert_eq!((inner.cache[0].id, inner.cache[1].id), (1, 5));
     }
 
     #[test]
@@ -500,16 +606,40 @@ mod tests {
         );
         reply.apps.truncate(1);
         assert!(summary(&reply).unwrap().1.ends_with("Most used by Steam."));
+        // Two versions of one program are one, and their traffic adds up.
+        let used = |path: &str, name: &str, down| HistoryApp {
+            down,
+            ..app(path, name)
+        };
+        reply.apps = vec![
+            used(r"c:\x.exe", "X", 50),
+            used(r"c:\d\app-1.0\d.exe", "Discord", 30),
+            used(r"c:\d\app-1.1\d.exe", "Discord", 30),
+        ];
+        assert!(summary(&reply)
+            .unwrap()
+            .1
+            .ends_with("Most used by Discord and X."));
     }
 
     #[test]
-    fn last_week_is_seven_local_days() {
-        // Mid July: no clock change nearby.
-        let (monday, query) = last_week(1_784_116_800);
-        assert_eq!(to_local(query.end).weekday(), time::Weekday::Monday);
-        assert_eq!(to_local(query.end).date().to_julian_day(), monday);
-        assert_eq!(query.end - query.start, 7 * 86_400);
-        assert_eq!((query.end + query.utc_offset_secs) % 86_400, 0);
-        assert_eq!(query.filter.scope, Some(Scope::Internet));
+    fn last_week_is_seven_local_days_even_when_the_clocks_change() {
+        // Clocks two hours ahead until a Sunday inside the week, then one, and
+        // the other way round.
+        let monday_noon = OffsetDateTime::from_unix_timestamp(1_793_016_000).unwrap();
+        assert_eq!(monday_noon.weekday(), time::Weekday::Monday);
+        let change = monday_noon - time::Duration::hours(35);
+        for (before, after) in [(2, 1), (1, 2), (1, 1)] {
+            let offset = move |at: OffsetDateTime| {
+                let hours = if at < change { before } else { after };
+                UtcOffset::from_hms(hours, 0, 0).unwrap()
+            };
+            let (monday, query) = last_week(monday_noon.unix_timestamp(), offset);
+            assert_eq!(monday, monday_noon.date().to_julian_day());
+            assert_eq!(query.end - query.start, 7 * 86_400);
+            assert_eq!(query.utc_offset_secs, i64::from(before) * 3600);
+            assert_eq!((query.start + query.utc_offset_secs) % 86_400, 0);
+            assert_eq!(query.filter.scope, Some(Scope::Internet));
+        }
     }
 }

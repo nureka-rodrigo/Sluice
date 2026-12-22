@@ -20,6 +20,17 @@ export function alertWhen(atS: number, now = new Date()): string {
   return `${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${clock}`;
 }
 
+/** `next`, with each alert already on screen kept as the same object, so its
+ * row is not rebuilt under the pointer or the focus. */
+export function keepRows(prev: Alert[], next: Alert[]): Alert[] {
+  const old = new Map(prev.map((a) => [a.id, a]));
+  const rows = next.map((a) => {
+    const was = old.get(a.id);
+    return was && was.at === a.at && was.app === a.app ? was : a;
+  });
+  return rows.length === prev.length && rows.every((a, i) => a === prev[i]) ? prev : rows;
+}
+
 /** The file name of a silenced program, which is a path with its version folders starred. */
 export function mutedName(program: string): string {
   return program.slice(program.lastIndexOf("\\") + 1);

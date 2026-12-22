@@ -1,6 +1,7 @@
 // The alerts as Solid signals. The app's Rust side decides which there are.
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
+import { keepRows } from "./alerts";
 import { demoAlerts } from "./demo";
 import { showToast } from "./toastStore.ts";
 import type { Alert } from "./types";
@@ -17,7 +18,8 @@ export const [alertsOpen, setAlertsOpen] = createSignal(false);
 
 async function read(): Promise<void> {
   try {
-    setAlerts(await invoke<Alert[]>("alerts_list"));
+    const next = await invoke<Alert[]>("alerts_list");
+    setAlerts((prev) => keepRows(prev, next));
     setMuted(await invoke<string[]>("alerts_muted"));
   } catch {
     // The list stays as it was.
@@ -51,7 +53,8 @@ async function change(command: string, args: Record<string, unknown>, inDemo: ()
 export const ignoreAlert = (id: number) =>
   change("alert_ignore", { id }, () => setAlerts((all) => all.filter((a) => a.id !== id)));
 
-export const clearAlerts = () => change("alerts_clear", {}, () => setAlerts([]));
+export const clearAlerts = () =>
+  change("alerts_clear", { shown: alerts()[0]?.id ?? 0 }, () => setAlerts([]));
 
 export const muteApp = (app: string) =>
   change("alert_mute", { app }, () =>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alertText, alertTitle, alertWhen, mutedName } from "./alerts.ts";
+import { alertText, alertTitle, alertWhen, keepRows, mutedName } from "./alerts.ts";
 import type { Alert } from "./types";
 
 const alert = (kind: Alert["kind"]): Alert => ({ id: 1, at: 0, kind, app: "c:\\a\\sync.exe", name: "Sync", bytes: 250e6 });
@@ -17,6 +17,18 @@ test("a time today has no date", () => {
   const at = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m).getTime() / 1000;
   assert.equal(alertWhen(at(22, 9, 5), now), "09:05");
   assert.equal(alertWhen(at(21, 23, 59), now), "Dec 21, 23:59");
+});
+
+test("rows already shown keep their object", () => {
+  const old = [{ ...alert("new_app"), id: 2 }, alert("new_app")];
+  const read = () => old.map((a) => ({ ...a }));
+  assert.equal(keepRows(old, read()), old);
+  const more = keepRows(old, [{ ...alert("new_app"), id: 3 }, ...read()]);
+  assert.equal(more.length, 3);
+  assert.equal(more[1], old[0]);
+  // The count started over and the number names another alert.
+  const other = { ...alert("new_app"), app: "c:\\b.exe" };
+  assert.notEqual(keepRows([alert("new_app")], [other])[0].app, alert("new_app").app);
 });
 
 test("a silenced program is named by its file", () => {

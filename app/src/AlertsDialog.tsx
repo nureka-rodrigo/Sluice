@@ -25,14 +25,21 @@ export default function AlertsDialog() {
           <Show when={alerts().length > 0}>
             <button type="button" class="text-btn" onClick={() => void clearAlerts()}>Clear all</button>
           </Show>
-          <button type="button" class="icon-btn icon-btn--small" aria-label="Close" onClick={() => dialog.close()}>
+          {/* Focused first, so a second Enter on the bell does not clear anything. */}
+          <button
+            type="button"
+            class="icon-btn icon-btn--small"
+            aria-label="Close"
+            autofocus
+            onClick={() => dialog.close()}
+          >
             <CloseIcon size={20} />
           </button>
         </div>
         {/* Built only while open: there can be hundreds. */}
         <Show when={alertsOpen()}>
           <Show when={alerts().length > 0} fallback={<p class="panel__empty">No alerts.</p>}>
-            <AlertList alerts={alerts()} />
+            <AlertList alerts={alerts()} beforeBlock={() => dialog.close()} />
           </Show>
         </Show>
       </div>

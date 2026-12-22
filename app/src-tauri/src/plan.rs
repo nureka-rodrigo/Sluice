@@ -156,7 +156,7 @@ pub fn advance(told: Option<Told>, key: u64, used: u64, allowance: u64) -> (Told
     (told, before.filter(|&b| now > b).map(|_| now))
 }
 
-fn offset_at(at: OffsetDateTime) -> UtcOffset {
+pub(crate) fn offset_at(at: OffsetDateTime) -> UtcOffset {
     UtcOffset::local_offset_at(at).unwrap_or(UtcOffset::UTC)
 }
 
@@ -169,7 +169,10 @@ pub(crate) fn to_local(unix: i64) -> PrimitiveDateTime {
 /// The instant a local time names, given the offset in force at any instant.
 /// An hour the clocks repeat means its first pass, and one they skip means the
 /// moment of the change.
-fn from_local_with(local: PrimitiveDateTime, offset: impl Fn(OffsetDateTime) -> UtcOffset) -> i64 {
+pub(crate) fn from_local_with(
+    local: PrimitiveDateTime,
+    offset: impl Fn(OffsetDateTime) -> UtcOffset,
+) -> i64 {
     let guess = local.assume_utc();
     let before = offset(guess - time::Duration::DAY);
     let after = offset(guess + time::Duration::DAY);

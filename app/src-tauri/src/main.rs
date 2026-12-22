@@ -73,6 +73,7 @@ fn main() {
             alerts::alert_mute,
             alerts::alert_unmute,
             alerts::alerts_muted,
+            alerts::program_keys,
             prefs::prefs_set_notify,
             plan::plan_status,
             plan::prefs_set_plan,

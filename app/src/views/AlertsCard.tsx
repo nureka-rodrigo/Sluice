@@ -91,7 +91,12 @@ export default function AlertsCard(props: { inTauri: boolean }) {
       <For each={muted()}>
         {(program) => (
           <SettingRow label={mutedName(program)} helper={<span title={program}>No warnings about its uploads.</span>}>
-            <button type="button" class="btn btn--outlined" onClick={() => void unmuteProgram(program)}>
+            <button
+              type="button"
+              class="btn btn--outlined"
+              aria-label={`Warn again: ${mutedName(program)}`}
+              onClick={() => void unmuteProgram(program)}
+            >
               Warn again
             </button>
           </SettingRow>

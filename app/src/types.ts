@@ -279,6 +279,8 @@ export interface Alert {
   name: string;
   /** Bytes uploaded, for an unusual upload. */
   bytes: number;
+  /** What stays the same when an update moves the program. */
+  program?: string;
 }
 
 /** `plan.rs::Plan`. */
