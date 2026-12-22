@@ -16,6 +16,7 @@ import {
   type SortKey,
 } from "../connections";
 import { connectionStream } from "../connectionsStream";
+import { hostPingText } from "../ping";
 import { demoConnections } from "../demo";
 import { formatRate } from "../format";
 import { rateUnit } from "../rateUnitStore";
@@ -113,6 +114,18 @@ export default function Connections(props: Props) {
       stream.unmount();
     });
   });
+
+  // By address, so a result stays with its rows from frame to frame.
+  const [pings, setPings] = createSignal<ReadonlyMap<string, number | null | "wait">>(new Map());
+  const keepPing = (ip: string, result: number | null | "wait") => setPings((m) => new Map(m).set(ip, result));
+  const pingHost = (ip: string) => {
+    if (pings().get(ip) === "wait") return;
+    keepPing(ip, "wait");
+    invoke<number | null>("ping_host", { ip }).then(
+      (ms) => keepPing(ip, ms),
+      () => keepPing(ip, null),
+    );
+  };
 
   // Rows from before the service went away would look like a live list.
   createEffect(on(() => props.connected, (c) => !c && setFrame(null), { defer: true }));
@@ -252,6 +265,18 @@ export default function Connections(props: Props) {
             <div class="conn__host">{c().host ?? c().remote_ip}</div>
             <Show when={c().host !== null}>
               <div class="conn__ip">{c().remote_ip}</div>
+            </Show>
+            <Show when={props.inTauri && c().scope === "internet"}>
+              <button
+                type="button"
+                class="conn__ping"
+                classList={{ "conn__ping--done": pings().has(c().remote_ip!) }}
+                title="Send 3 pings to this address. Many servers do not answer them."
+                aria-label={`Ping ${c().host ?? c().remote_ip}: ${hostPingText(pings().get(c().remote_ip!))}`}
+                onClick={() => pingHost(c().remote_ip!)}
+              >
+                {hostPingText(pings().get(c().remote_ip!))}
+              </button>
             </Show>
           </Show>
         </td>

@@ -80,6 +80,7 @@ fn main() {
             signature::app_signature,
             ping::ping_status,
             ping::ping_set,
+            ping::ping_host,
             alerts::program_keys,
             prefs::prefs_set_notify,
             plan::plan_status,

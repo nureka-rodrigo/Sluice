@@ -3,7 +3,7 @@
 //! Sluice runs.
 
 use std::collections::VecDeque;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -371,6 +371,87 @@ fn ping(to: Ipv4Addr) -> Option<u32> {
     }
 }
 
+/// The same, over IPv6.
+#[cfg(windows)]
+fn ping6(to: Ipv6Addr) -> Option<u32> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        Icmp6CreateFile, Icmp6SendEcho2, IcmpCloseHandle, ICMPV6_ECHO_REPLY_LH,
+    };
+    use windows_sys::Win32::Networking::WinSock::{AF_INET6, SOCKADDR_IN6};
+
+    // Sent from whichever address Windows picks.
+    let source = SOCKADDR_IN6 {
+        sin6_family: AF_INET6,
+        ..SOCKADDR_IN6::default()
+    };
+    let mut destination = source;
+    destination.sin6_addr.u.Byte = to.octets();
+    let data = [0u8; 32];
+    let mut reply = [0u64; 32];
+    // SAFETY: the handle is closed below, both addresses outlive the call, and
+    // both sizes are those of the buffers passed. With no event and no routine
+    // the call returns when it is done.
+    unsafe {
+        let handle = Icmp6CreateFile();
+        if handle == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let count = Icmp6SendEcho2(
+            handle,
+            std::ptr::null_mut(),
+            None,
+            std::ptr::null(),
+            &source,
+            &destination,
+            data.as_ptr().cast(),
+            data.len() as u16,
+            std::ptr::null(),
+            reply.as_mut_ptr().cast(),
+            size_of_val(&reply) as u32,
+            1_000,
+        );
+        IcmpCloseHandle(handle);
+        let first = &*reply.as_ptr().cast::<ICMPV6_ECHO_REPLY_LH>();
+        (count > 0 && first.Status == 0).then_some(first.RoundTripTime)
+    }
+}
+
+#[cfg(not(windows))]
+fn ping6(_to: Ipv6Addr) -> Option<u32> {
+    None
+}
+
+/// The pings sent for one click.
+const TRIES: u32 = 3;
+
+/// The average round trip of those answered.
+fn average(one: impl Fn() -> Option<u32>) -> Option<u32> {
+    let answers: Vec<u32> = (0..TRIES).filter_map(|_| one()).collect();
+    let count = u32::try_from(answers.len()).ok().filter(|&n| n > 0)?;
+    Some(answers.iter().sum::<u32>() / count)
+}
+
+/// An address that stands for one machine.
+fn pingable(text: &str) -> Option<IpAddr> {
+    let ip: IpAddr = text.parse().ok()?;
+    let ip = ip.to_canonical();
+    let many = ip.is_multicast() || matches!(ip, IpAddr::V4(v4) if v4.is_broadcast());
+    (!many && !ip.is_unspecified()).then_some(ip)
+}
+
+/// Ping one connection's address, when the user asks for it.
+#[tauri::command]
+pub async fn ping_host(ip: String) -> Result<Option<u32>, String> {
+    let ip = pingable(&ip).ok_or("not an address that can be pinged")?;
+    tauri::async_runtime::spawn_blocking(move || match ip {
+        IpAddr::V4(to) => average(|| ping(to)),
+        IpAddr::V6(to) => average(|| ping6(to)),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(not(windows))]
 fn route() -> Route {
     Route::None
@@ -545,5 +626,35 @@ mod tests {
     #[test]
     fn this_pc_answers_its_own_ping() {
         assert!(ping(Ipv4Addr::LOCALHOST).is_some());
+        assert!(ping6(Ipv6Addr::LOCALHOST).is_some());
+    }
+
+    #[test]
+    fn only_one_machine_can_be_pinged() {
+        for bad in [
+            "",
+            "example.com",
+            "0.0.0.0",
+            "::",
+            "255.255.255.255",
+            "224.0.0.1",
+            "ff02::1",
+        ] {
+            assert_eq!(pingable(bad), None, "{bad}");
+        }
+        assert_eq!(pingable("1.1.1.1"), Some(Ipv4Addr::new(1, 1, 1, 1).into()));
+        assert_eq!(pingable("::ffff:1.1.1.1"), pingable("1.1.1.1"));
+        assert!(pingable("2606:4700::1111").is_some());
+    }
+
+    #[test]
+    fn a_click_averages_the_pings_answered() {
+        let rounds = std::cell::Cell::new(0);
+        let one = || {
+            rounds.set(rounds.get() + 1);
+            [None, Some(20), Some(31)][rounds.get() as usize - 1]
+        };
+        assert_eq!(average(one), Some(25));
+        assert_eq!(average(|| None), None);
     }
 }

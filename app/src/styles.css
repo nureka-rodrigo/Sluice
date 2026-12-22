@@ -869,6 +869,25 @@ col.col-num {
   white-space: nowrap;
 }
 .conn__host--listen { color: var(--md-sys-color-on-surface-variant); }
+/* Over the end of the host cell, shown when the row is pointed at or once used. */
+.conn__cell { position: relative; }
+.conn__ping {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-primary);
+  font: inherit;
+  font-size: var(--md-sys-typescale-label-medium-size);
+  cursor: pointer;
+  opacity: 0;
+}
+tr:hover .conn__ping,
+.conn__ping:focus-visible,
+.conn__ping--done { opacity: 1; }
 .conn__ip {
   overflow: hidden;
   text-overflow: ellipsis;
