@@ -142,7 +142,8 @@ CREATE TABLE IF NOT EXISTS alerts (
     bytes   INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS known_programs (
-    program TEXT PRIMARY KEY
+    program TEXT PRIMARY KEY,
+    seen    INTEGER NOT NULL -- unix seconds, to within a day
 ) WITHOUT ROWID;
 ";
 
@@ -261,8 +262,10 @@ impl Store {
         }
         conn.execute_batch(SCHEMA)?;
         let store = Self { conn };
-        if found < 6 {
-            store.start_alerts(found)?;
+        if found < 6 && store.start_alerts(found).is_err() {
+            // Alerts are not worth losing history and limits over: forget
+            // what could not be learned, quietly.
+            let _ = store.quiet_for_a_day();
         }
         store
             .conn

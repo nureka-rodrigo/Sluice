@@ -257,9 +257,7 @@ impl History {
             return;
         }
         let mut watch = self.watch.lock().unwrap_or_else(|e| e.into_inner());
-        if let Err(e) = watch.look(&store, closed, unix_secs()) {
-            tracing::warn!(error = %e, "could not check for alerts");
-        }
+        watch.look(&store, closed, unix_secs());
     }
 
     /// Load the live chart's saved buckets, so a restart does not empty it.

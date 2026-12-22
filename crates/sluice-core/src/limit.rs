@@ -65,7 +65,18 @@ pub fn version_key(app: &AppId) -> String {
         return path.to_owned();
     };
     let mut key = String::with_capacity(path.len());
-    for folder in folders.split('\\') {
+    // The server of `\\server\share` may be an address, not a version.
+    let server = if folders.starts_with(r"\\") {
+        2
+    } else {
+        usize::MAX
+    };
+    for (depth, folder) in folders.split('\\').enumerate() {
+        if depth == server {
+            key.push_str(folder);
+            key.push('\\');
+            continue;
+        }
         // `name_1.2.3_x64` carries the version between underscores.
         for (i, piece) in folder.split('_').enumerate() {
             if i > 0 {
@@ -82,6 +93,18 @@ pub fn version_key(app: &AppId) -> String {
 /// Append `piece`, with a dotted number at its end turned into `*` when it
 /// stands alone or follows `-` or `v`.
 fn push_without_version(key: &mut String, piece: &str) {
+    // A build number after the version, as in Defender's `4.18.24090.11-0`.
+    let piece = match piece.rsplit_once('-') {
+        Some((version, build))
+            if version.contains('.')
+                && version.ends_with(|c: char| c.is_ascii_digit())
+                && !build.is_empty()
+                && build.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            version
+        }
+        _ => piece,
+    };
     let start = piece
         .rfind(|c: char| !c.is_ascii_digit() && c != '.')
         .map_or(0, |i| {
@@ -151,6 +174,18 @@ mod tests {
         ] {
             assert!(!limitable(&id(no)), "{no:?}");
         }
+    }
+
+    #[test]
+    fn a_build_number_goes_with_the_version_and_a_server_stays() {
+        assert_eq!(
+            version_key(&id(r"c:\p\platform\4.18.24090.11-0\a.exe")),
+            r"c:\p\platform\*\a.exe"
+        );
+        assert_eq!(
+            version_key(&id(r"\\10.0.0.5\share\1.2\a.exe")),
+            r"\\10.0.0.5\share\*\a.exe"
+        );
     }
 
     #[test]

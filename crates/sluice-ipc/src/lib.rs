@@ -216,10 +216,11 @@ pub struct Alert {
 /// The answer to [`Request::Alerts`].
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct AlertsReply {
-    /// The newest of those asked for, at most 100, oldest first.
+    /// The oldest of those asked for, at most 100, oldest first.
     pub alerts: Vec<Alert>,
-    /// The number of the newest alert there is, or 0 with none. Below the
-    /// number asked after means the count started over.
+    /// The number of the newest alert there is, or 0 with none. Ask again
+    /// after the last one until its number is this. Below the number asked
+    /// after means the count started over.
     pub latest: i64,
 }
 

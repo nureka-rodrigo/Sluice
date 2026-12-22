@@ -3230,6 +3230,7 @@ name = "sluice-store"
 version = "0.5.0"
 dependencies = [
  "rusqlite",
+ "sluice-core",
  "thiserror 2.0.21",
 ]
 
