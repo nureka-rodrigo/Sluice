@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -237,6 +237,12 @@ pub enum AlertKind {
     NewApp,
     /// Far more upload than the app usually does.
     UnusualUpload,
+    /// A DNS server nobody had set here before.
+    DnsChanged,
+    /// A proxy a user had not had before.
+    ProxyChanged,
+    /// A new line in the hosts file.
+    HostsChanged,
 }
 
 /// Something worth telling the user about.
@@ -722,7 +728,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":13,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":14,"daemon_version":"1.2.3"}"#
         );
     }
 

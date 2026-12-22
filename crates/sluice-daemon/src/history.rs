@@ -310,6 +310,29 @@ impl History {
             .reply(u64::try_from(now_ms).unwrap_or(0))
     }
 
+    /// Read the watched system settings and raise alerts for what is new.
+    /// `last` is what was read and stored before, and when: nothing is written
+    /// for a look that has not changed, but once a day.
+    pub fn watch_settings(&self, last: &mut Option<(i64, Vec<crate::sysconf::Look>)>) {
+        let looks = crate::sysconf::read();
+        let now = unix_secs();
+        if matches!(last, Some((at, before)) if *before == looks && now - *at < 86_400) {
+            return;
+        }
+        let mut stored = true;
+        for look in &looks {
+            // Locked for one at a time, so that traffic is not kept waiting.
+            let done = self
+                .lock()
+                .note_setting(look.kind, &look.scope, &look.values, now);
+            if let Err(e) = done {
+                tracing::warn!(error = %e, "could not note a system setting");
+                stored = false;
+            }
+        }
+        *last = stored.then_some((now, looks));
+    }
+
     /// The alerts numbered above `after`, or why they cannot be read.
     pub async fn alerts(&self, after: i64) -> Result<AlertsReply, &'static str> {
         let history = self.clone();
@@ -324,6 +347,9 @@ impl History {
                         kind: match a.kind {
                             sluice_store::AlertKind::NewApp => AlertKind::NewApp,
                             sluice_store::AlertKind::UnusualUpload => AlertKind::UnusualUpload,
+                            sluice_store::AlertKind::DnsChanged => AlertKind::DnsChanged,
+                            sluice_store::AlertKind::ProxyChanged => AlertKind::ProxyChanged,
+                            sluice_store::AlertKind::HostsChanged => AlertKind::HostsChanged,
                         },
                         app: a.app,
                         name: a.name,

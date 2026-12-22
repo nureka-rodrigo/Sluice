@@ -2,13 +2,31 @@
 import { formatBytes, formatClock } from "./format.ts";
 import type { Alert } from "./types";
 
+const TITLES: Record<Alert["kind"], string> = {
+  new_app: "New app online",
+  unusual_upload: "Unusual upload",
+  dns_changed: "DNS server changed",
+  proxy_changed: "Proxy changed",
+  hosts_changed: "Hosts file changed",
+};
+
 export function alertTitle(a: Alert): string {
-  return a.kind === "new_app" ? "New app online" : "Unusual upload";
+  return TITLES[a.kind];
 }
 
 /** `held` when Sluice blocked the program for being new. */
 export function alertText(a: Alert, held = false): string {
   if (a.kind === "new_app" && held) return `${a.name} was new, so Sluice blocked it.`;
+  // A count instead of a name when many came at once.
+  if (a.kind === "dns_changed") {
+    return a.bytes ? `${a.bytes} new DNS servers were set.` : `A new DNS server was set: ${a.name}.`;
+  }
+  // A proxy is one user's, and every user reads the alerts, so its value is not sent.
+  if (a.kind === "proxy_changed") return "A user's proxy settings changed. Check them in Windows Settings.";
+  if (a.kind === "hosts_changed") {
+    if (a.bytes) return `${a.bytes} lines were added to the hosts file.`;
+    return a.name ? `A line was added to the hosts file: ${a.name}.` : "The hosts file changed.";
+  }
   return a.kind === "new_app"
     ? `${a.name} used the internet for the first time.`
     : `${a.name} uploaded ${formatBytes(a.bytes)} in 10 minutes.`;

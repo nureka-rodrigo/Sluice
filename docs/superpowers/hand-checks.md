@@ -112,3 +112,11 @@ Do these on a PC you can reach in person.
 - [ ] Defender updates, Windows Update, the Store and Edge keep working with the setting on for a few days.
 - [ ] A program seen before, an update of one, and a Windows program are not blocked.
 - [ ] With the setting off nothing is blocked.
+
+
+
+## Network settings alerts
+
+- [ ] Setting a DNS server by hand, turning on a proxy and adding a hosts line each raise one alert within a minute. Setting the same again raises none.
+- [ ] Joining another network and connecting a VPN for the second time raise none.
+- [ ] A first start raises none for what is already set.

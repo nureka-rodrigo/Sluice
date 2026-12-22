@@ -29,6 +29,8 @@ pub struct Prefs {
     pub notify_new_app: bool,
     pub notify_upload: bool,
     pub notify_weekly: bool,
+    /// Changes to DNS, the proxy and the hosts file.
+    pub notify_system: bool,
 }
 
 impl Default for Prefs {
@@ -41,6 +43,7 @@ impl Default for Prefs {
             notify_new_app: true,
             notify_upload: true,
             notify_weekly: true,
+            notify_system: true,
         }
     }
 }
@@ -139,12 +142,14 @@ pub fn prefs_set_notify(
     new_app: bool,
     upload: bool,
     weekly: bool,
+    system: bool,
 ) -> Result<(), String> {
     state
         .update(|p| {
             p.notify_new_app = new_app;
             p.notify_upload = upload;
             p.notify_weekly = weekly;
+            p.notify_system = system;
         })
         .map(|_| ())
 }

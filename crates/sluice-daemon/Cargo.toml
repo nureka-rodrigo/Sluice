@@ -26,6 +26,8 @@ tracing-subscriber.workspace = true
 sluice-capture-win.workspace = true
 # Blocking apps (limits.rs).
 sluice-limit-win.workspace = true
+# Reading the DNS and proxy settings (sysconf.rs).
+winreg = "0.56"
 # Registering and running the Windows service (service.rs).
 windows-service.workspace = true
 # ACL of the data folder in datadir.rs; GetLocalTime in peak.rs; GetTimeZoneInformation in history.rs; process memory and times in selfstats.rs; naming the running exe in service.rs (setup).
@@ -36,6 +38,7 @@ windows-sys = { workspace = true, features = [
     "Win32_Storage_FileSystem",
     "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Time",

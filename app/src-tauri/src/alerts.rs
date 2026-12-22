@@ -72,6 +72,9 @@ impl Seen {
                     && match a.kind {
                         AlertKind::NewApp => prefs.notify_new_app,
                         AlertKind::UnusualUpload => prefs.notify_upload,
+                        AlertKind::DnsChanged
+                        | AlertKind::ProxyChanged
+                        | AlertKind::HostsChanged => prefs.notify_system,
                     }
             })
             .collect()
@@ -139,13 +142,19 @@ impl Inner {
 
     /// Hold no more of each kind than the service does.
     fn bound(&mut self) {
-        let mut held = [0usize; 2];
+        let mut held = [0usize; 5];
         let mut keep: Vec<bool> = self
             .cache
             .iter()
             .rev()
             .map(|a| {
-                let n = &mut held[usize::from(a.kind == AlertKind::UnusualUpload)];
+                let n = &mut held[match a.kind {
+                    AlertKind::NewApp => 0,
+                    AlertKind::UnusualUpload => 1,
+                    AlertKind::DnsChanged => 2,
+                    AlertKind::ProxyChanged => 3,
+                    AlertKind::HostsChanged => 4,
+                }];
                 *n += 1;
                 *n <= MAX_HELD
             })
@@ -256,6 +265,26 @@ fn words(alert: &Alert, blocked: bool) -> (String, String) {
                 )
             } else {
                 format!("{} used the internet for the first time.", alert.name)
+            },
+        ),
+        AlertKind::DnsChanged => (
+            "DNS server changed".into(),
+            match alert.bytes {
+                0 => format!("A new DNS server was set: {}.", alert.name),
+                n => format!("{n} new DNS servers were set."),
+            },
+        ),
+        AlertKind::ProxyChanged => (
+            "Proxy changed".into(),
+            // Its value is one user's, and every user reads the alerts.
+            "A user's proxy settings changed. Check them in Windows Settings.".into(),
+        ),
+        AlertKind::HostsChanged => (
+            "Hosts file changed".into(),
+            match alert.bytes {
+                0 if alert.name.is_empty() => "The hosts file changed.".into(),
+                0 => format!("A line was added to the hosts file: {}.", alert.name),
+                n => format!("{n} lines were added to the hosts file."),
             },
         ),
         AlertKind::UnusualUpload => (
@@ -381,10 +410,13 @@ async fn poll(app: &AppHandle) -> Result<(), String> {
             .count();
         crate::notify::show(app, &title, &grouped(held))
     } else {
-        news.iter().try_for_each(|alert| {
-            let (title, body) = words(alert, held_back(alert, limits.as_ref()));
-            crate::notify::show(app, &title, &body)
-        })
+        // Each on its own: one that fails does not stop the rest.
+        news.iter()
+            .map(|alert| {
+                let (title, body) = words(alert, held_back(alert, limits.as_ref()));
+                crate::notify::show(app, &title, &body)
+            })
+            .fold(Ok(()), Result::and)
     };
     // The alerts stay in the list either way.
     if let Err(e) = shown {

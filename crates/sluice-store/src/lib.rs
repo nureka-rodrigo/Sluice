@@ -13,7 +13,8 @@ mod alerts;
 mod traffic;
 
 pub use alerts::{
-    program_key, Alert, AlertKind, ALERT_KEEP_DAYS, MAX_ALERTS, MAX_ALERT_ROWS, UPLOAD_HISTORY_DAYS,
+    program_key, Alert, AlertKind, SettingValue, ALERT_KEEP_DAYS, MAX_ALERTS, MAX_ALERT_ROWS,
+    UPLOAD_HISTORY_DAYS,
 };
 
 pub use traffic::{
@@ -27,7 +28,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use sluice_core::{Period, Quota, Schedule};
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -146,6 +147,14 @@ CREATE TABLE IF NOT EXISTS new_blocks (
     app  TEXT PRIMARY KEY,
     done INTEGER NOT NULL -- 1 once the block is saved
 );
+-- Schema v10: every value the watched system settings have held.
+CREATE TABLE IF NOT EXISTS seen_settings (
+    kind  INTEGER NOT NULL,
+    scope TEXT NOT NULL,
+    value TEXT NOT NULL,
+    seen  INTEGER NOT NULL, -- last found there, to the day
+    PRIMARY KEY (kind, scope, value)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

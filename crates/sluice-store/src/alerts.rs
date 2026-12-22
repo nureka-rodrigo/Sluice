@@ -13,6 +13,13 @@ pub const ALERT_KEEP_DAYS: i64 = 31;
 pub const MAX_ALERTS: i64 = 500;
 /// The most one query returns.
 pub const MAX_ALERT_ROWS: i64 = 100;
+/// Most new values of a setting that get an alert each. More are told as one.
+const TOLD_EACH: usize = 3;
+/// Most values of one setting remembered. The longest unseen go first.
+const MAX_SEEN_VALUES: i64 = 8_000;
+/// Most alerts a day about one setting of one owner, so that a value someone
+/// keeps changing cannot push the other alerts out.
+const MAX_SETTING_ALERTS_A_DAY: i64 = 5;
 /// How far back an app's usual upload is measured.
 pub const UPLOAD_HISTORY_DAYS: i64 = 14;
 
@@ -33,13 +40,33 @@ pub enum AlertKind {
     NewApp,
     /// Far more upload than the app usually does.
     UnusualUpload,
+    /// A DNS server nobody had set here before.
+    DnsChanged,
+    /// A proxy a user had not had before.
+    ProxyChanged,
+    /// A new line in the hosts file.
+    HostsChanged,
 }
 
 impl AlertKind {
+    /// Only codes written by [`AlertKind::code`] are stored.
+    fn from_code(code: i64) -> Self {
+        match code {
+            0 => Self::NewApp,
+            2 => Self::DnsChanged,
+            3 => Self::ProxyChanged,
+            4 => Self::HostsChanged,
+            _ => Self::UnusualUpload,
+        }
+    }
+
     fn code(self) -> i64 {
         match self {
             Self::NewApp => 0,
             Self::UnusualUpload => 1,
+            Self::DnsChanged => 2,
+            Self::ProxyChanged => 3,
+            Self::HostsChanged => 4,
         }
     }
 }
@@ -56,6 +83,15 @@ pub struct Alert {
     pub name: String,
     /// Bytes uploaded, for an unusual upload.
     pub bytes: u64,
+}
+
+/// One value of a watched setting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingValue {
+    /// What it is told apart by.
+    pub key: String,
+    /// What an alert shows of it. Empty when nothing may be shown.
+    pub shown: String,
 }
 
 fn cut(s: &str, max: usize) -> &str {
@@ -249,6 +285,75 @@ impl Store {
         Ok(())
     }
 
+    /// Note what a setting holds now, and raise an alert for each value never
+    /// seen in it before. The first look only remembers. `scope` says whose
+    /// setting it is, and is not told. An alert names the value, or with many
+    /// at once carries their number as its bytes.
+    pub fn note_setting(
+        &self,
+        kind: AlertKind,
+        scope: &str,
+        values: &[SettingValue],
+        now_secs: i64,
+    ) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let code = kind.code();
+        let mut new = Vec::new();
+        let first;
+        {
+            let mut add = tx.prepare_cached(
+                "INSERT OR IGNORE INTO seen_settings (kind, scope, value, seen)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            // Written once a day at most, to tell what is long gone.
+            let mut still = tx.prepare_cached(
+                "UPDATE seen_settings SET seen = ?4
+                 WHERE kind = ?1 AND scope = ?2 AND value = ?3 AND seen <= ?4 - ?5",
+            )?;
+            // The empty value marks that a first look was made.
+            first = add.execute(params![code, scope, "", now_secs])? == 1;
+            still.execute(params![code, scope, "", now_secs, DAY])?;
+            for value in values {
+                if add.execute(params![code, scope, value.key, now_secs])? == 1 {
+                    new.push(value.shown.as_str());
+                } else {
+                    still.execute(params![code, scope, value.key, now_secs, DAY])?;
+                }
+            }
+        }
+        if !new.is_empty() {
+            tx.execute(
+                "DELETE FROM seen_settings WHERE kind = ?1 AND scope = ?2 AND value IN (
+                     SELECT value FROM seen_settings
+                     WHERE kind = ?1 AND scope = ?2 AND value != ''
+                     ORDER BY seen DESC LIMIT -1 OFFSET ?3)",
+                params![code, scope, MAX_SEEN_VALUES],
+            )?;
+        }
+        if !first && !new.is_empty() {
+            let told: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM alerts
+                 WHERE kind = ?1 AND program = ?2 AND at > ?3 - ?4 AND at <= ?3",
+                params![code, scope, now_secs, DAY],
+                |r| r.get(0),
+            )?;
+            let (name, count) = match new.len() {
+                n if n > TOLD_EACH => (vec![""], n as u64),
+                _ => (new, 0),
+            };
+            let room = usize::try_from(MAX_SETTING_ALERTS_A_DAY - told).unwrap_or(0);
+            for name in name.into_iter().take(room) {
+                insert_alert(&tx, now_secs, kind, "", name, count)?;
+                tx.execute(
+                    "UPDATE alerts SET program = ?1 WHERE id = last_insert_rowid()",
+                    [scope],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Take the program at `app` as seen already: the user has chosen for it,
     /// so its first traffic is not news.
     pub fn mark_known(&self, app: &str, now_secs: i64) -> Result<()> {
@@ -350,11 +455,7 @@ impl Store {
                 Ok(Alert {
                     id: r.get(0)?,
                     at: r.get(1)?,
-                    kind: if r.get::<_, i64>(2)? == AlertKind::NewApp.code() {
-                        AlertKind::NewApp
-                    } else {
-                        AlertKind::UnusualUpload
-                    },
+                    kind: AlertKind::from_code(r.get(2)?),
                     app: r.get(3)?,
                     name: r.get(4)?,
                     bytes: u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
@@ -368,6 +469,10 @@ impl Store {
         self.conn.execute(
             "DELETE FROM alerts WHERE at < ?1",
             params![now_secs - ALERT_KEEP_DAYS * DAY],
+        )?;
+        self.conn.execute(
+            "DELETE FROM seen_settings WHERE seen < ?1",
+            params![now_secs - DAY_RETENTION_DAYS * DAY],
         )?;
         // As long as the history of the apps themselves.
         self.conn.execute(
@@ -405,6 +510,49 @@ mod tests {
     fn apps_alerted(s: &Store) -> Vec<String> {
         let (alerts, _) = s.alerts_after(0).unwrap();
         alerts.into_iter().map(|a| a.app).collect()
+    }
+
+    fn told(s: &Store) -> Vec<(AlertKind, String, u64)> {
+        let (alerts, _) = s.alerts_after(0).unwrap();
+        alerts
+            .into_iter()
+            .map(|a| (a.kind, a.name, a.bytes))
+            .collect()
+    }
+
+    #[test]
+    fn a_setting_is_told_only_for_what_was_never_in_it() {
+        let s = Store::open_in_memory().unwrap();
+        let note = |scope: &str, at: i64, values: &[&str]| {
+            let values: Vec<SettingValue> = values
+                .iter()
+                .map(|v| SettingValue {
+                    key: (*v).to_owned(),
+                    shown: (*v).to_owned(),
+                })
+                .collect();
+            s.note_setting(AlertKind::DnsChanged, scope, &values, at)
+                .unwrap();
+        };
+        // The first look, even an empty one, only remembers.
+        note("", NOW, &[]);
+        note("u", NOW, &["9.9.9.9"]);
+        assert!(told(&s).is_empty());
+        note("", NOW, &["1.1.1.1"]);
+        // Gone and back, as with a VPN.
+        note("", NOW, &[]);
+        note("", NOW, &["1.1.1.1"]);
+        assert_eq!(told(&s), [(AlertKind::DnsChanged, "1.1.1.1".to_owned(), 0)]);
+        // Many at once are one alert.
+        note("", NOW, &["a", "b", "c", "d"]);
+        assert_eq!(told(&s)[1], (AlertKind::DnsChanged, String::new(), 4));
+        // One that keeps changing is told a few times a day, and again later.
+        for i in 0..20 {
+            note("u", NOW, &[&format!("10.0.0.{i}")]);
+        }
+        assert_eq!(told(&s).len(), 2 + MAX_SETTING_ALERTS_A_DAY as usize);
+        note("u", NOW + DAY, &["10.0.1.1"]);
+        assert_eq!(told(&s).len(), 3 + MAX_SETTING_ALERTS_A_DAY as usize);
     }
 
     #[test]

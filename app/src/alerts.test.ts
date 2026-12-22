@@ -41,3 +41,15 @@ test("a program blocked for being new says so", () => {
   assert.equal(alertText(alert, true), "A was new, so Sluice blocked it.");
   assert.equal(alertText(alert), "A used the internet for the first time.");
 });
+
+test("a changed network setting is told by its value or a count", () => {
+  const alert = { id: 1, at: 0, kind: "hosts_changed", app: "", name: "1.2.3.4 bank.example", bytes: 0 } as const;
+  assert.equal(alertTitle(alert), "Hosts file changed");
+  assert.equal(alertText(alert), "A line was added to the hosts file: 1.2.3.4 bank.example.");
+  assert.equal(alertText({ ...alert, name: "", bytes: 40 }), "40 lines were added to the hosts file.");
+  assert.equal(alertText({ ...alert, name: "" }), "The hosts file changed.");
+  assert.equal(
+    alertText({ ...alert, kind: "proxy_changed", name: "" }),
+    "A user's proxy settings changed. Check them in Windows Settings.",
+  );
+});
