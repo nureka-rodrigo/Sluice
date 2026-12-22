@@ -2,6 +2,9 @@
 //! servers set by hand, each user's proxy, and the hosts file. All of them are
 //! read from this PC, nothing is asked of the network.
 
+// Only Windows is read so far. Elsewhere the tests alone use what is here.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::net::IpAddr;
 
 use sluice_store::{AlertKind, SettingValue};
