@@ -303,8 +303,11 @@ fn words(alert: &Alert, blocked: bool) -> (String, String) {
         AlertKind::NewDevice => (
             "New device on your network".into(),
             match alert.bytes {
-                0 => format!("A device not seen before joined: {}.", alert.name),
-                n => format!("{n} new devices joined your network."),
+                0 => format!(
+                    "Sluice has not seen this device here before: {}.",
+                    alert.name
+                ),
+                n => format!("{n} devices not seen here before."),
             },
         ),
         AlertKind::UnusualUpload => (

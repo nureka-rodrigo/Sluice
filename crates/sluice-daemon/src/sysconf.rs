@@ -343,25 +343,24 @@ fn hosts() -> Option<Look> {
 /// as empty.
 #[cfg(windows)]
 pub fn read() -> Vec<Look> {
-    dns()
-        .into_iter()
-        .chain(proxies())
-        .chain(hosts())
-        .chain(devices())
-        .collect()
+    dns().into_iter().chain(proxies()).chain(hosts()).collect()
 }
 
 /// The devices on each private network, told apart by their MAC.
 #[cfg(windows)]
-fn devices() -> Vec<Look> {
+pub fn devices() -> Vec<(String, Vec<SettingValue>)> {
     sluice_limit_win::private_devices()
         .into_iter()
-        .map(|(network, devices)| Look {
-            kind: AlertKind::NewDevice,
-            scope: network,
-            values: devices.iter().map(|d| device_value(d.mac, d.ip)).collect(),
+        .map(|(network, devices)| {
+            let values = devices.iter().map(|d| device_value(d.mac, d.ip)).collect();
+            (network, values)
         })
         .collect()
+}
+
+#[cfg(not(windows))]
+pub fn devices() -> Vec<(String, Vec<SettingValue>)> {
+    Vec::new()
 }
 
 fn device_value(mac: [u8; 6], ip: std::net::IpAddr) -> SettingValue {

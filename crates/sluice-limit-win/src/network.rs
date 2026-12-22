@@ -5,7 +5,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use windows::core::GUID;
 use windows::Win32::NetworkManagement::IpHelper::{
-    ConvertInterfaceLuidToGuid, FreeMibTable, GetIpNetTable2, MIB_IPNET_ROW2, MIB_IPNET_TABLE2,
+    ConvertInterfaceLuidToGuid, FreeMibTable, GetIfTable2, GetIpNetTable2, MIB_IF_ROW2,
+    MIB_IF_TABLE2, MIB_IPNET_ROW2, MIB_IPNET_TABLE2,
 };
 use windows::Win32::Networking::NetworkListManager::{
     INetwork, INetworkConnection, INetworkListManager, NetworkListManager,
@@ -85,9 +86,12 @@ pub fn private_devices() -> Vec<(String, Vec<Device>)> {
     if adapters.is_empty() {
         return Vec::new();
     }
-    let Some(neighbors) = neighbors() else {
+    let Some(mut neighbors) = neighbors() else {
         return Vec::new();
     };
+    // Its own adapters can hear one another on the same network.
+    let own = own_addresses();
+    neighbors.retain(|(_, device)| !own.contains(&device.mac));
     let mut found: Vec<(String, Vec<Device>)> = Vec::new();
     for (network, adapter) in adapters {
         let here = neighbors.iter().filter(|n| n.0 == adapter).map(|n| n.1);
@@ -149,6 +153,29 @@ fn private_adapters() -> windows::core::Result<Vec<(String, GUID)>> {
         }
     }
     Ok(found)
+}
+
+/// The MAC addresses of this PC's own adapters.
+fn own_addresses() -> Vec<[u8; 6]> {
+    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+    // SAFETY: the call allocates the table, which is freed below. Its rows
+    // follow each other from `Table`, `NumEntries` of them.
+    unsafe {
+        if GetIfTable2(&mut table).is_err() || table.is_null() {
+            return Vec::new();
+        }
+        let rows = std::slice::from_raw_parts(
+            (&raw const (*table).Table).cast::<MIB_IF_ROW2>(),
+            (*table).NumEntries as usize,
+        );
+        let own = rows
+            .iter()
+            .filter(|row| row.PhysicalAddressLength == 6)
+            .filter_map(|row| row.PhysicalAddress[..6].try_into().ok())
+            .collect();
+        FreeMibTable(table.cast());
+        own
+    }
 }
 
 /// The neighbor table: each device with the adapter it was heard on.
@@ -213,6 +240,7 @@ mod tests {
     fn reading_the_devices_does_not_fail() {
         private_adapters().unwrap();
         assert!(neighbors().is_some());
+        assert!(!own_addresses().is_empty());
     }
 
     #[test]

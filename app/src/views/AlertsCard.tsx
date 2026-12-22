@@ -32,7 +32,7 @@ const SWITCHES: { key: keyof Notify; id: string; label: string; helper: string }
     key: "notify_device",
     id: "settings-alert-device",
     label: "New device on your network",
-    helper: "On a network Windows marks as private, after a day of learning what is on it.",
+    helper: "On a network Windows marks as private, once Sluice has learnt what is on it.",
   },
   {
     key: "notify_weekly",

@@ -20,6 +20,8 @@ const MAX_SEEN_VALUES: i64 = 8_000;
 /// Most alerts a day about one setting of one owner, so that a value someone
 /// keeps changing cannot push the other alerts out.
 const MAX_SETTING_ALERTS_A_DAY: i64 = 5;
+/// The separate hours a private network is watched before a device is news.
+const DEVICE_LEARN_HOURS: i64 = 8;
 /// How far back an app's usual upload is measured.
 pub const UPLOAD_HISTORY_DAYS: i64 = 14;
 
@@ -290,8 +292,7 @@ impl Store {
     }
 
     /// Note what a setting holds now, and raise an alert for each value never
-    /// seen in it before. The first look only remembers, and for devices, which
-    /// come and go, so does the whole first day on a network. `scope` says whose
+    /// seen in it before. The first look only remembers. `scope` says whose
     /// setting it is, and is not told. An alert names the value, or with many
     /// at once carries their number as its bytes.
     pub fn note_setting(
@@ -305,7 +306,6 @@ impl Store {
         let code = kind.code();
         let mut new = Vec::new();
         let first;
-        let learning = kind == AlertKind::NewDevice;
         {
             let mut add = tx.prepare_cached(
                 "INSERT OR IGNORE INTO seen_settings (kind, scope, value, seen)
@@ -318,10 +318,7 @@ impl Store {
             )?;
             // The empty value marks that a first look was made.
             first = add.execute(params![code, scope, "", now_secs])? == 1;
-            // Left as first written for devices: it says when the learning began.
-            if !learning {
-                still.execute(params![code, scope, "", now_secs, DAY])?;
-            }
+            still.execute(params![code, scope, "", now_secs, DAY])?;
             for value in values {
                 if add.execute(params![code, scope, value.key, now_secs])? == 1 {
                     new.push(value.shown.as_str());
@@ -339,17 +336,7 @@ impl Store {
                 params![code, scope, MAX_SEEN_VALUES],
             )?;
         }
-        let quiet = first
-            || (learning && {
-                let since: i64 = tx.query_row(
-                    "SELECT seen FROM seen_settings
-                     WHERE kind = ?1 AND scope = ?2 AND value = ''",
-                    params![code, scope],
-                    |r| r.get(0),
-                )?;
-                now_secs - since < DAY
-            });
-        if !quiet && !new.is_empty() {
+        if !first && !new.is_empty() {
             let told: i64 = tx.query_row(
                 "SELECT COUNT(*) FROM alerts
                  WHERE kind = ?1 AND program = ?2 AND at > ?3 - ?4 AND at <= ?3",
@@ -368,6 +355,103 @@ impl Store {
                     [scope],
                 )?;
             }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Note the devices heard on a private network, and raise an alert for
+    /// each MAC not seen there before. A network is only listened to until it
+    /// has been watched in `DEVICE_LEARN_HOURS` separate hours, however far
+    /// apart, as devices come and go. One there is no room to tell of today is
+    /// not remembered, so that it is told later.
+    pub fn note_devices(
+        &self,
+        network: &str,
+        devices: &[SettingValue],
+        now_secs: i64,
+    ) -> Result<()> {
+        // Nothing heard is nothing learnt, as just after joining.
+        if devices.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let code = AlertKind::NewDevice.code();
+        // The hours watched are kept as values that no MAC can be: a tab first.
+        let watched: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM seen_settings
+             WHERE kind = ?1 AND scope = ?2 AND value >= char(9) AND value < char(10)",
+            params![code, network],
+            |r| r.get(0),
+        )?;
+        let learning = watched < DEVICE_LEARN_HOURS;
+        let mut new = Vec::new();
+        {
+            let mut add = tx.prepare_cached(
+                "INSERT OR IGNORE INTO seen_settings (kind, scope, value, seen)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            // Written once a day at most, so that a network in use is not
+            // forgotten, nor the devices on it.
+            let mut still = tx.prepare_cached(
+                "UPDATE seen_settings SET seen = ?4
+                 WHERE kind = ?1 AND scope = ?2 AND value = ?3 AND seen <= ?4 - ?5",
+            )?;
+            tx.execute(
+                "UPDATE seen_settings SET seen = ?3
+                 WHERE kind = ?1 AND scope = ?2 AND value >= char(9) AND value < char(10)
+                   AND seen <= ?3 - ?4",
+                params![code, network, now_secs, DAY],
+            )?;
+            if learning {
+                let hour = format!("\t{}", now_secs.div_euclid(3_600));
+                add.execute(params![code, network, hour, now_secs])?;
+            }
+            for device in devices {
+                if still.execute(params![code, network, device.key, now_secs, DAY])? == 1 {
+                    continue;
+                }
+                let known: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM seen_settings
+                     WHERE kind = ?1 AND scope = ?2 AND value = ?3)",
+                    params![code, network, device.key],
+                    |r| r.get(0),
+                )?;
+                if !known {
+                    new.push(device);
+                }
+            }
+        }
+        if !learning && !new.is_empty() {
+            let told: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM alerts
+                 WHERE kind = ?1 AND program = ?2 AND at > ?3 - ?4 AND at <= ?3",
+                params![code, network, now_secs, DAY],
+                |r| r.get(0),
+            )?;
+            let room = usize::try_from(MAX_SETTING_ALERTS_A_DAY - told).unwrap_or(0);
+            // One alert with their number speaks for all of many.
+            let alerts = match new.len() {
+                n if n > TOLD_EACH && room > 0 => vec![("", n as u64)],
+                n => {
+                    new.truncate(n.min(room));
+                    new.iter().map(|d| (d.shown.as_str(), 0)).collect()
+                }
+            };
+            for (name, count) in alerts {
+                insert_alert(&tx, now_secs, AlertKind::NewDevice, "", name, count)?;
+                tx.execute(
+                    "UPDATE alerts SET program = ?1 WHERE id = last_insert_rowid()",
+                    [network],
+                )?;
+            }
+        }
+        for device in &new {
+            tx.execute(
+                "INSERT OR IGNORE INTO seen_settings (kind, scope, value, seen)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![code, network, device.key, now_secs],
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -574,29 +658,66 @@ mod tests {
         assert_eq!(told(&s).len(), 3 + MAX_SETTING_ALERTS_A_DAY as usize);
     }
 
+    /// Look at a network's devices at `at`.
+    fn look(s: &Store, at: i64, macs: &[&str]) {
+        let devices: Vec<SettingValue> = macs
+            .iter()
+            .map(|m| SettingValue {
+                key: (*m).to_owned(),
+                shown: (*m).to_owned(),
+            })
+            .collect();
+        s.note_devices("home", &devices, at).unwrap();
+    }
+
+    fn new_devices(s: &Store) -> Vec<String> {
+        told(s).into_iter().map(|(_, name, _)| name).collect()
+    }
+
     #[test]
-    fn a_networks_first_day_only_learns_its_devices() {
+    fn a_network_is_learnt_by_the_hours_it_is_watched() {
         let s = Store::open_in_memory().unwrap();
-        let note = |at: i64, macs: &[&str]| {
-            let values: Vec<SettingValue> = macs
-                .iter()
-                .map(|m| SettingValue {
-                    key: (*m).to_owned(),
-                    shown: (*m).to_owned(),
-                })
-                .collect();
-            s.note_setting(AlertKind::NewDevice, "home", &values, at)
-                .unwrap();
-        };
-        note(NOW, &["router"]);
-        note(NOW + 3_600, &["router", "phone"]);
-        // Looks during the day do not put off its end.
-        note(NOW + DAY - 1, &["router", "console"]);
-        assert!(told(&s).is_empty());
-        note(NOW + DAY, &["router", "phone", "stranger"]);
-        assert_eq!(told(&s), [(AlertKind::NewDevice, "stranger".to_owned(), 0)]);
-        note(NOW + 3 * DAY, &["stranger", "console"]);
-        assert_eq!(told(&s).len(), 1);
+        // Two hours one evening, and nothing for a week.
+        look(&s, NOW, &["router"]);
+        look(&s, NOW + 60, &["router", "phone"]);
+        look(&s, NOW + 3_600, &["router"]);
+        look(&s, NOW + 7 * DAY, &["router", "console"]);
+        assert!(new_devices(&s).is_empty(), "three hours are not enough");
+        // Looks that heard nothing do not count.
+        for hour in 0..20 {
+            look(&s, NOW + 7 * DAY + hour * 3_600 + 1, &[]);
+        }
+        for hour in 1..=5 {
+            look(&s, NOW + 7 * DAY + hour * 3_600, &["router"]);
+        }
+        assert!(new_devices(&s).is_empty());
+        look(&s, NOW + 8 * DAY, &["router", "stranger"]);
+        assert_eq!(new_devices(&s), ["stranger"]);
+        // Once only, and a clock set back does not start the learning again.
+        look(&s, NOW - 400 * DAY, &["stranger", "other"]);
+        assert_eq!(new_devices(&s), ["stranger", "other"]);
+    }
+
+    #[test]
+    fn a_device_there_is_no_room_to_tell_of_is_told_later() {
+        let s = Store::open_in_memory().unwrap();
+        for hour in 0..DEVICE_LEARN_HOURS {
+            look(&s, NOW + hour * 3_600, &["router"]);
+        }
+        let later = NOW + 10 * DAY;
+        for i in 0..MAX_SETTING_ALERTS_A_DAY {
+            look(&s, later, &[&format!("d{i}")]);
+        }
+        look(&s, later, &["stranger"]);
+        assert_eq!(new_devices(&s).len(), MAX_SETTING_ALERTS_A_DAY as usize);
+        look(&s, later + DAY, &["stranger"]);
+        assert_eq!(new_devices(&s).last().unwrap(), "stranger");
+        // Many at once are one alert, and all of them are then known.
+        look(&s, later + 3 * DAY, &["a", "b", "c", "d"]);
+        let count = told(&s).len();
+        assert_eq!(told(&s)[count - 1].2, 4);
+        look(&s, later + 5 * DAY, &["a", "b", "c", "d"]);
+        assert_eq!(told(&s).len(), count);
     }
 
     #[test]

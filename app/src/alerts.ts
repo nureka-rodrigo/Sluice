@@ -29,7 +29,7 @@ export function alertText(a: Alert, held = false): string {
     return a.name ? `A line was added to the hosts file: ${a.name}.` : "The hosts file changed.";
   }
   if (a.kind === "new_device") {
-    return a.bytes ? `${a.bytes} new devices joined your network.` : `A device not seen before joined: ${a.name}.`;
+    return a.bytes ? `${a.bytes} devices not seen here before.` : `Sluice has not seen this device here before: ${a.name}.`;
   }
   return a.kind === "new_app"
     ? `${a.name} used the internet for the first time.`

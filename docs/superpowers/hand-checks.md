@@ -164,7 +164,8 @@ Do these on a PC you can reach in person.
 
 ## New devices
 
-- [ ] On a private network, a device that joins after the first day is listed within a few minutes of talking on the network, once.
+- [ ] On a private network watched for more than 8 separate hours, a device that then talks on it is listed within a few minutes, once.
+- [ ] Moving from a public network straight to a private one lists nothing from the public one.
 - [ ] Nothing is listed on a network marked public.
 - [ ] With the switch on, a notification shows. With it off (the default), only the list.
 - [ ] A capture shows no traffic from the service for this.

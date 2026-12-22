@@ -57,6 +57,6 @@ test("a changed network setting is told by its value or a count", () => {
 test("a new device, and many at once", () => {
   const a = { id: 1, at: 0, kind: "new_device" as const, app: "", name: "a4:83:e7:00:00:01 at 192.168.1.9", bytes: 0, program: "" };
   assert.equal(alertTitle(a), "New device on your network");
-  assert.equal(alertText(a), "A device not seen before joined: a4:83:e7:00:00:01 at 192.168.1.9.");
-  assert.equal(alertText({ ...a, name: "", bytes: 6 }), "6 new devices joined your network.");
+  assert.equal(alertText(a), "Sluice has not seen this device here before: a4:83:e7:00:00:01 at 192.168.1.9.");
+  assert.equal(alertText({ ...a, name: "", bytes: 6 }), "6 devices not seen here before.");
 });

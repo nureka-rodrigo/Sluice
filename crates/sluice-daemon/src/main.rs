@@ -162,6 +162,7 @@ where
     let limits = limits_for(history.as_ref());
     if let Some(history) = history.clone() {
         // Changes to DNS, proxy and hosts, a minute apart at most.
+        let devices = history.clone();
         tokio::spawn(async move {
             let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -175,6 +176,16 @@ where
                 })
                 .await
                 .unwrap_or(None);
+            }
+        });
+        // On its own, as it asks the network service, which can hang.
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                every.tick().await;
+                let history = devices.clone();
+                let _ = tokio::task::spawn_blocking(move || history.watch_devices()).await;
             }
         });
     }

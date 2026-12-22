@@ -12,9 +12,10 @@ A player wants to know when something they do not recognise is on their home net
 
 ## Behaviour
 
-- The service reads the neighbor table Windows keeps, every minute. Nothing is sent, so a device that never talks to this PC or broadcasts is not seen.
-- Only networks whose category is Private are read. A network's first day is only remembered.
-- After that, a MAC address not seen on that network raises an alert with its address. At most 5 a day for a network, and more than 3 at once are told as a number.
+- The service reads the neighbor table Windows keeps, every minute, in a task of its own. Nothing is sent, so a device that never talks to this PC or broadcasts is not seen.
+- Only networks whose category is Private are read, and this PC's own adapters are left out.
+- A network is only remembered until it has been watched, with devices heard, in 8 separate hours. Hours are counted, not time passed, so a PC that is mostly off, or a clock set right later, does not end or stall the learning.
+- After that, a MAC address not seen on that network raises an alert with its address. At most 5 a day for a network, and more than 3 at once are told as a number. One there is no room for is told on a later day.
 - The alert is in the list for everyone, as the other alerts are. The notification is off until switched on.
 
 ## Approaches
