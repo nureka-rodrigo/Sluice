@@ -159,3 +159,12 @@ Do these on a PC you can reach in person.
 ## Services behind svchost
 
 - [ ] Connections shows service names for `svchost` rows that match Task Manager's Services tab, and grouping splits them.
+
+
+
+## New devices
+
+- [ ] On a private network, a device that joins after the first day is listed within a few minutes of talking on the network, once.
+- [ ] Nothing is listed on a network marked public.
+- [ ] With the switch on, a notification shows. With it off (the default), only the list.
+- [ ] A capture shows no traffic from the service for this.

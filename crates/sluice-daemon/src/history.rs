@@ -350,6 +350,7 @@ impl History {
                             sluice_store::AlertKind::DnsChanged => AlertKind::DnsChanged,
                             sluice_store::AlertKind::ProxyChanged => AlertKind::ProxyChanged,
                             sluice_store::AlertKind::HostsChanged => AlertKind::HostsChanged,
+                            sluice_store::AlertKind::NewDevice => AlertKind::NewDevice,
                         },
                         app: a.app,
                         name: a.name,

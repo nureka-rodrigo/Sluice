@@ -46,6 +46,8 @@ pub enum AlertKind {
     ProxyChanged,
     /// A new line in the hosts file.
     HostsChanged,
+    /// A device not seen on a private network before.
+    NewDevice,
 }
 
 impl AlertKind {
@@ -56,6 +58,7 @@ impl AlertKind {
             2 => Self::DnsChanged,
             3 => Self::ProxyChanged,
             4 => Self::HostsChanged,
+            5 => Self::NewDevice,
             _ => Self::UnusualUpload,
         }
     }
@@ -67,6 +70,7 @@ impl AlertKind {
             Self::DnsChanged => 2,
             Self::ProxyChanged => 3,
             Self::HostsChanged => 4,
+            Self::NewDevice => 5,
         }
     }
 }
@@ -286,7 +290,8 @@ impl Store {
     }
 
     /// Note what a setting holds now, and raise an alert for each value never
-    /// seen in it before. The first look only remembers. `scope` says whose
+    /// seen in it before. The first look only remembers, and for devices, which
+    /// come and go, so does the whole first day on a network. `scope` says whose
     /// setting it is, and is not told. An alert names the value, or with many
     /// at once carries their number as its bytes.
     pub fn note_setting(
@@ -300,6 +305,7 @@ impl Store {
         let code = kind.code();
         let mut new = Vec::new();
         let first;
+        let learning = kind == AlertKind::NewDevice;
         {
             let mut add = tx.prepare_cached(
                 "INSERT OR IGNORE INTO seen_settings (kind, scope, value, seen)
@@ -312,7 +318,10 @@ impl Store {
             )?;
             // The empty value marks that a first look was made.
             first = add.execute(params![code, scope, "", now_secs])? == 1;
-            still.execute(params![code, scope, "", now_secs, DAY])?;
+            // Left as first written for devices: it says when the learning began.
+            if !learning {
+                still.execute(params![code, scope, "", now_secs, DAY])?;
+            }
             for value in values {
                 if add.execute(params![code, scope, value.key, now_secs])? == 1 {
                     new.push(value.shown.as_str());
@@ -330,7 +339,17 @@ impl Store {
                 params![code, scope, MAX_SEEN_VALUES],
             )?;
         }
-        if !first && !new.is_empty() {
+        let quiet = first
+            || (learning && {
+                let since: i64 = tx.query_row(
+                    "SELECT seen FROM seen_settings
+                     WHERE kind = ?1 AND scope = ?2 AND value = ''",
+                    params![code, scope],
+                    |r| r.get(0),
+                )?;
+                now_secs - since < DAY
+            });
+        if !quiet && !new.is_empty() {
             let told: i64 = tx.query_row(
                 "SELECT COUNT(*) FROM alerts
                  WHERE kind = ?1 AND program = ?2 AND at > ?3 - ?4 AND at <= ?3",
@@ -553,6 +572,31 @@ mod tests {
         assert_eq!(told(&s).len(), 2 + MAX_SETTING_ALERTS_A_DAY as usize);
         note("u", NOW + DAY, &["10.0.1.1"]);
         assert_eq!(told(&s).len(), 3 + MAX_SETTING_ALERTS_A_DAY as usize);
+    }
+
+    #[test]
+    fn a_networks_first_day_only_learns_its_devices() {
+        let s = Store::open_in_memory().unwrap();
+        let note = |at: i64, macs: &[&str]| {
+            let values: Vec<SettingValue> = macs
+                .iter()
+                .map(|m| SettingValue {
+                    key: (*m).to_owned(),
+                    shown: (*m).to_owned(),
+                })
+                .collect();
+            s.note_setting(AlertKind::NewDevice, "home", &values, at)
+                .unwrap();
+        };
+        note(NOW, &["router"]);
+        note(NOW + 3_600, &["router", "phone"]);
+        // Looks during the day do not put off its end.
+        note(NOW + DAY - 1, &["router", "console"]);
+        assert!(told(&s).is_empty());
+        note(NOW + DAY, &["router", "phone", "stranger"]);
+        assert_eq!(told(&s), [(AlertKind::NewDevice, "stranger".to_owned(), 0)]);
+        note(NOW + 3 * DAY, &["stranger", "console"]);
+        assert_eq!(told(&s).len(), 1);
     }
 
     #[test]

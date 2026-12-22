@@ -78,6 +78,7 @@ impl Seen {
                         AlertKind::DnsChanged
                         | AlertKind::ProxyChanged
                         | AlertKind::HostsChanged => prefs.notify_system,
+                        AlertKind::NewDevice => prefs.notify_device,
                     }
             })
             .collect()
@@ -145,7 +146,7 @@ impl Inner {
 
     /// Hold no more of each kind than the service does.
     fn bound(&mut self) {
-        let mut held = [0usize; 5];
+        let mut held = [0usize; 6];
         let mut keep: Vec<bool> = self
             .cache
             .iter()
@@ -157,6 +158,7 @@ impl Inner {
                     AlertKind::DnsChanged => 2,
                     AlertKind::ProxyChanged => 3,
                     AlertKind::HostsChanged => 4,
+                    AlertKind::NewDevice => 5,
                 }];
                 *n += 1;
                 *n <= MAX_HELD
@@ -296,6 +298,13 @@ fn words(alert: &Alert, blocked: bool) -> (String, String) {
                 0 if alert.name.is_empty() => "The hosts file changed.".into(),
                 0 => format!("A line was added to the hosts file: {}.", alert.name),
                 n => format!("{n} lines were added to the hosts file."),
+            },
+        ),
+        AlertKind::NewDevice => (
+            "New device on your network".into(),
+            match alert.bytes {
+                0 => format!("A device not seen before joined: {}.", alert.name),
+                n => format!("{n} new devices joined your network."),
             },
         ),
         AlertKind::UnusualUpload => (

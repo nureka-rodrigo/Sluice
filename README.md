@@ -29,6 +29,7 @@
 - **What caused a spike.** Click a moment on the Traffic graph and the lists below show the apps, hosts and traffic types of just then.
 - **Connections.** Every open TCP connection and UDP flow, grouped by app, with its state and remote address. Search, sort, and filter by protocol or by internet versus local traffic.
 - **Traffic history.** Usage by app, by remote host and by type of traffic over the last 5 minutes up to a year, with an internet-versus-local split. Drag the time scrubber to zoom, click an app, host or type to filter, and export what you see to CSV.
+- **New devices.** On a network you have marked as private in Windows, Sluice lists a device it has not seen there before, after a day of learning the network. It reads what Windows has already heard and sends nothing. The notification is off until you switch it on.
 - **Data plan.** Set a monthly allowance, the day it resets and the hour. Sluice counts your internet use for the cycle, says when it will run out, and notifies you at 50%, 80% and 100%. Off until you switch it on. Notifications may not show from the portable ZIP.
 - **Alerts.** A notification the first time a program uses the internet, and when an app sends far more than it usually does, with **Block** beside it. A weekly summary of your internet use and the apps behind it. Each can be switched off, and an app can be silenced.
 - **Long memory.** Per-minute detail is kept for 31 days and per-day totals for 2 years, in a local database.

@@ -31,6 +31,8 @@ pub struct Prefs {
     pub notify_weekly: bool,
     /// Changes to DNS, the proxy and the hosts file.
     pub notify_system: bool,
+    /// A notification for a new device. Off until asked for.
+    pub notify_device: bool,
     /// Ping the router and the internet, and keep a log. Off until asked for.
     pub ping_watch: bool,
 }
@@ -46,6 +48,7 @@ impl Default for Prefs {
             notify_upload: true,
             notify_weekly: true,
             notify_system: true,
+            notify_device: false,
             ping_watch: false,
         }
     }
@@ -150,6 +153,7 @@ pub fn prefs_set_notify(
     upload: bool,
     weekly: bool,
     system: bool,
+    device: bool,
 ) -> Result<(), String> {
     state
         .update(|p| {
@@ -157,6 +161,7 @@ pub fn prefs_set_notify(
             p.notify_upload = upload;
             p.notify_weekly = weekly;
             p.notify_system = system;
+            p.notify_device = device;
         })
         .map(|_| ())
 }

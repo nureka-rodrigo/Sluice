@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -274,6 +274,8 @@ pub enum AlertKind {
     ProxyChanged,
     /// A new line in the hosts file.
     HostsChanged,
+    /// A device not seen on a private network before.
+    NewDevice,
 }
 
 /// Something worth telling the user about.
@@ -761,7 +763,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":15,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":16,"daemon_version":"1.2.3"}"#
         );
     }
 
