@@ -89,6 +89,7 @@ fn main() {
             services::service_names,
             lists::list_fetch,
             wifi::wifi_status,
+            wifi::wifi_check,
             wifi::wifi_set,
             wifi::wifi_trust,
             wifi::open_location_settings,

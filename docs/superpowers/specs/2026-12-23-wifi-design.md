@@ -14,7 +14,7 @@ An "evil twin" is an open network given the name of one you trust. Tell the user
 
 - Off by default, in Settings. While on, and while the app runs, the joined Wi-Fi is read every 30 seconds.
 - The names of networks joined with a password or certificate are remembered (the last 500), in `wifi.json` in the app's own folder.
-- Joining one of those names with no security shows a notification and a row in the card, once for each time it is joined. **This is expected** forgets the name.
+- Joining one of those names with no security shows a notification and a row in the card, once for each time it is joined. **This is expected** keeps that name quiet from then on. Turning the watch off forgets all the names.
 - Windows 11 gives the joined network only to apps with location access. Without it the card says so and links to the Windows page. Sluice does not change that setting.
 
 ## Approaches
