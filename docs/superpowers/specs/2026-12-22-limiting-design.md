@@ -111,6 +111,7 @@ This PC has 109 such registry policies from other software, matching by file nam
 ## 8. Checked by hand
 
 - 2026-12-22, PR 1: a block survives a restart of Windows.
+- PR 2 (upload caps): not yet checked by hand.
 
 ## Left to the builder
 
