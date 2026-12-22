@@ -20,6 +20,7 @@ import { demoConnections } from "../demo";
 import { formatRate } from "../format";
 import { rateUnit } from "../rateUnitStore";
 import Loading from "../Loading";
+import PingCard from "./PingCard";
 import { CheckIcon, ChevronIcon } from "../icons";
 import { avatarLetter } from "../live";
 import type { Connection, ConnectionsFrame } from "../types";
@@ -274,6 +275,7 @@ export default function Connections(props: Props) {
 
   return (
     <>
+      <PingCard inTauri={props.inTauri} />
       <div class="conn-controls">
         <div class="chip-group" role="group" aria-label="Protocol">
           <Chip label="TCP" on={tcp()} onToggle={() => setTcp(!tcp())} />

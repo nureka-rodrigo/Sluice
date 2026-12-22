@@ -31,6 +31,8 @@ pub struct Prefs {
     pub notify_weekly: bool,
     /// Changes to DNS, the proxy and the hosts file.
     pub notify_system: bool,
+    /// Ping the router and the internet, and keep a log. Off until asked for.
+    pub ping_watch: bool,
 }
 
 impl Default for Prefs {
@@ -44,6 +46,7 @@ impl Default for Prefs {
             notify_upload: true,
             notify_weekly: true,
             notify_system: true,
+            ping_watch: false,
         }
     }
 }
@@ -72,7 +75,11 @@ pub fn save_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let part = path.with_extension("json.part");
-    std::fs::write(&part, serde_json::to_vec(value)?)?;
+    // On disk before it takes the old one's place, so a power cut leaves one of them.
+    let mut file = std::fs::File::create(&part)?;
+    std::io::Write::write_all(&mut file, &serde_json::to_vec(value)?)?;
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(&part, path)
 }
 
