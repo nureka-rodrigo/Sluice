@@ -6,6 +6,7 @@ mod daemon;
 mod elevate;
 mod export;
 mod icons;
+mod limits;
 mod service;
 mod update;
 
@@ -51,6 +52,8 @@ fn main() {
             update::open_release_page,
             service::service_state,
             elevate::run_service_action,
+            limits::limits_list,
+            limits::limits_change,
             autostart::autostart_state,
             autostart::autostart_set
         ])
