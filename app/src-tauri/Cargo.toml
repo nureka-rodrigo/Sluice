@@ -38,6 +38,9 @@ tauri-winrt-notification = "0.8"
 # registry key type (Registry), and waiting for the elevated process (Threading).
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
   "Win32_Security_Cryptography_Catalog",
   "Win32_Security_WinTrust",
   "Win32_UI_Shell",

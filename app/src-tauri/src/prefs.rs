@@ -31,6 +31,8 @@ pub struct Prefs {
     pub notify_weekly: bool,
     /// Changes to DNS, the proxy and the hosts file.
     pub notify_system: bool,
+    /// Ping the router and the internet, and keep a log. Off until asked for.
+    pub ping_watch: bool,
 }
 
 impl Default for Prefs {
@@ -44,6 +46,7 @@ impl Default for Prefs {
             notify_upload: true,
             notify_weekly: true,
             notify_system: true,
+            ping_watch: false,
         }
     }
 }

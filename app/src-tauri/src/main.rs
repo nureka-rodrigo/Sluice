@@ -9,6 +9,7 @@ mod export;
 mod icons;
 mod limits;
 mod notify;
+mod ping;
 mod plan;
 mod popup;
 mod prefs;
@@ -46,6 +47,8 @@ fn main() {
             daemon::spawn(app.handle().clone());
             plan::spawn(app.handle().clone());
             alerts::spawn(app.handle().clone());
+            app.manage(ping::PingState::new(config.join("ping.json")));
+            tauri::async_runtime::spawn(ping::run(app.handle().clone()));
             // No icon is no reason not to start: a second launch still opens the window.
             let icon = tray::build(app.handle())
                 .inspect_err(|e| eprintln!("could not add the tray icon: {e}"))
@@ -75,6 +78,8 @@ fn main() {
             alerts::alert_unmute,
             alerts::alerts_muted,
             signature::app_signature,
+            ping::ping_status,
+            ping::ping_set,
             alerts::program_keys,
             prefs::prefs_set_notify,
             plan::plan_status,

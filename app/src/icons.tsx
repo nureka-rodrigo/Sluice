@@ -111,6 +111,7 @@ export const BlockIcon = icon(() => (
     <path d="M6.4 6.4l11.2 11.2" />
   </>
 ));
+export const PulseIcon = icon(() => <path d="M3 12h4l2-6 4 12 2-6h6" />);
 export const ProfileIcon = icon(() => (
   <>
     <path d="M12 4l8 4-8 4-8-4 8-4z" />

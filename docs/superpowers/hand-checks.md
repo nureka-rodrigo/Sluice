@@ -137,3 +137,12 @@ Do these on a PC you can reach in person.
 - [ ] A VPN or virtual adapter does not keep switching profiles.
 - [ ] Turning Wi-Fi off and on again within a minute does not switch again.
 - [ ] `sluiced limit profile save "Phone hotspot"` from an elevated prompt works.
+
+
+
+## Ping and dropout log
+
+- [ ] Off after installing, and a network capture shows no pings from Sluice.
+- [ ] On: the router and internet times agree with `ping` within a few ms, and they keep being noted with the window closed.
+- [ ] Pulling the router's internet cable shows a dropout with "Your router answered". Turning Wi-Fi off shows one without.
+- [ ] Sleep does not show as an hours-long dropout.
