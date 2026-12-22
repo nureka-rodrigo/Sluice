@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.12.0...v0.13.0) (2026-12-22)
+
+
+### Features
+
+* save limit profiles and switch between them by network ([#72](https://github.com/nureka-rodrigo/Sluice/issues/72)) ([79d8d7a](https://github.com/nureka-rodrigo/Sluice/commit/79d8d7adca8e943963ee1ef8b08175924f8a5907))
+
 ## [0.12.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.11.0...v0.12.0) (2026-12-22)
 
 
