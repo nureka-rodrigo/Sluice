@@ -114,5 +114,5 @@ test("after the run settles, a later change of state clears the result and no ch
 
 test("uninstalling says what happens to blocks only when there are some", () => {
   assert.equal(uninstallText(false), "Sluice will stop recording until you set it up again.");
-  assert.equal(uninstallText(true), "Sluice will stop recording until you set it up again. Blocks are lifted.");
+  assert.equal(uninstallText(true), "Sluice will stop recording until you set it up again. Blocks and caps are lifted.");
 });

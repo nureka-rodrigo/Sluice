@@ -16,7 +16,7 @@ export const STARTUP_NOTE = "Without a tray, the window opens when you sign in."
 
 /** The question under "Remove the Sluice service?". */
 export function uninstallText(blocks: boolean): string {
-  return `Sluice will stop recording until you set it up again.${blocks ? " Blocks are lifted." : ""}`;
+  return `Sluice will stop recording until you set it up again.${blocks ? " Blocks and caps are lifted." : ""}`;
 }
 
 /** The service state in words, and the buttons that fit it. Pending and unknown states offer none. */

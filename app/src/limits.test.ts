@@ -3,23 +3,30 @@ import { test } from "node:test";
 import {
   BLOCK_HINT,
   blockDidNothing,
-  blockedNote,
+  CAP_PRESETS,
+  capDidNothing,
+  capFromField,
+  capFromSlider,
+  capLabel,
+  capToField,
   changeFailed,
   limitable,
   limitOf,
+  limitsNote,
   promptFailed,
   promptHelper,
+  sliderFromCap,
   STOPPED_NOTE,
   withLimited,
 } from "./limits.ts";
 import type { AppStat, LimitsReply, LimitStatus } from "./types";
 
 function rule(app: string, extra: Partial<LimitStatus> = {}): LimitStatus {
-  return { app, name: "A", blocked: true, up_bps: null, active: true, ...extra };
+  return { app, name: "A", blocked: true, up_bps: null, active: true, cap_active: false, ...extra };
 }
 
 function reply(...rules: LimitStatus[]): LimitsReply {
-  return { rules, prompt: true, problem: null };
+  return { rules, prompt: true, problem: null, cap_problem: null };
 }
 
 const steam: AppStat = {
@@ -78,21 +85,72 @@ test("the limit of one app", () => {
   assert.equal(limitOf(null, steam.app), undefined);
 });
 
-test("the card counts blocks and never calls one that is off blocked", () => {
-  assert.equal(blockedNote(null), null);
-  assert.equal(blockedNote(reply()), null);
-  assert.equal(blockedNote(reply(rule("a"), rule("b"))), "2 blocked");
-  assert.equal(blockedNote(reply(rule("a", { active: false }))), "1 not in effect");
-  assert.equal(blockedNote(reply(rule("a"), rule("b", { active: false }))), "1 blocked · 1 not in effect");
+const capped = { blocked: false, active: false, up_bps: 250_000, cap_active: true };
+
+test("the header counts limits and never counts one that is off", () => {
+  assert.equal(limitsNote(null), null);
+  assert.equal(limitsNote(reply()), null);
+  assert.equal(limitsNote(reply(rule("a"), rule("b"), rule("c", capped))), "2 blocked · 1 capped");
+  assert.equal(limitsNote(reply(rule("a", { active: false }))), "1 not in effect");
+  assert.equal(limitsNote(reply(rule("a", { ...capped, cap_active: false }))), "1 not in effect");
+  assert.equal(limitsNote(reply(rule("a", { up_bps: 8_000, cap_active: true }))), "1 blocked · 1 capped");
+  // Both kinds off is one app that is not in effect.
+  assert.equal(limitsNote(reply(rule("a", { active: false, up_bps: 8_000 }))), "1 not in effect");
+});
+
+test("what a cap chip says", () => {
+  assert.equal(capLabel(null, "bits"), "No cap");
+  assert.equal(capLabel(250_000, "bits"), "↑ 2 Mbps");
+  assert.equal(capLabel(8_000, "bits"), "↑ 64 Kbps");
+  assert.equal(capLabel(312_500, "bits"), "↑ 2.5 Mbps");
+  assert.equal(capLabel(250_000, "bytes"), "↑ 250 KB/s");
+});
+
+test("the number field takes Mbps or MB/s", () => {
+  assert.equal(capFromField("2", "bits"), 250_000);
+  assert.equal(capFromField(" 0.064 ", "bits"), 8_000);
+  assert.equal(capFromField("0.25", "bytes"), 250_000);
+  for (const bad of ["", "abc", "0", "-1", "0.01", "1e9", "20000"]) {
+    assert.equal(capFromField(bad, "bits"), null, bad);
+  }
+  assert.equal(capToField(250_000, "bits"), "2");
+  assert.equal(capToField(8_000, "bits"), "0.064");
+  for (const preset of CAP_PRESETS) {
+    for (const unit of ["bits", "bytes"] as const) {
+      assert.equal(capFromField(capToField(preset, unit), unit), preset);
+    }
+  }
+});
+
+test("the slider runs from the lowest cap to 1 Gbps", () => {
+  assert.equal(capFromSlider(0), 8_000);
+  assert.equal(capFromSlider(1000), 125_000_000);
+  assert.equal(sliderFromCap(capFromSlider(500)), 500);
+  assert.equal(sliderFromCap(1_250_000_000), 1000);
+  assert.equal(sliderFromCap(0), 0);
+});
+
+test("a cap that did not take says why", () => {
+  const app = "c:\\a.exe";
+  const off = rule(app, { ...capped, cap_active: false });
+  assert.equal(capDidNothing(reply(rule(app, capped)), app), null);
+  assert.equal(capDidNothing(reply(off), app), "Cap is not in effect.");
+  assert.equal(capDidNothing({ ...reply(off), cap_problem: "off" }, app), "off");
+  assert.equal(capDidNothing(reply(rule(app)), app), null);
+  assert.equal(capDidNothing(null, app), null);
 });
 
 test("what a failed change says", () => {
-  assert.equal(changeFailed("Steam", true, { result: "done" }), null);
-  assert.equal(changeFailed("Steam", true, { result: "cancelled" }), "Block was cancelled.");
-  assert.equal(changeFailed("Steam", false, { result: "cancelled" }), "Unblock was cancelled.");
-  assert.equal(changeFailed("Steam", true, { result: "failed", code: 2 }), "Could not block Steam (code 2).");
-  assert.equal(changeFailed("Steam", false, { result: "failed", code: 1 }), "Could not unblock Steam (code 1).");
-  assert.equal(changeFailed("Steam", true, { result: "no_daemon_exe" }), "Sluice cannot find sluiced.exe.");
+  assert.equal(changeFailed("Steam", "block", { result: "done" }), null);
+  assert.equal(changeFailed("Steam", "block", { result: "cancelled" }), "Block was cancelled.");
+  assert.equal(changeFailed("Steam", "unblock", { result: "cancelled" }), "Unblock was cancelled.");
+  assert.equal(changeFailed("Steam", "cap", { result: "cancelled" }), "Cap was cancelled.");
+  assert.equal(changeFailed("Steam", "uncap", { result: "cancelled" }), "Removing the cap was cancelled.");
+  assert.equal(changeFailed("Steam", "block", { result: "failed", code: 2 }), "Could not block Steam (code 2).");
+  assert.equal(changeFailed("Steam", "unblock", { result: "failed", code: 1 }), "Could not unblock Steam (code 1).");
+  assert.equal(changeFailed("a", "cap", { result: "failed", code: 1 }), "Could not cap a (code 1).");
+  assert.equal(changeFailed("a", "uncap", { result: "failed", code: 1 }), "Could not remove the cap on a (code 1).");
+  assert.equal(changeFailed("Steam", "cap", { result: "no_daemon_exe" }), "Sluice cannot find sluiced.exe.");
 
   assert.equal(promptFailed({ result: "done" }), null);
   assert.equal(promptFailed({ result: "cancelled" }), "The change was cancelled.");
@@ -112,9 +170,9 @@ test("a block that did not take says why", () => {
 
 test("the fixed texts", () => {
   assert.equal(BLOCK_HINT, "Cuts this program off. Windows still does name lookups and background downloads for it.");
-  assert.equal(STOPPED_NOTE, "Blocked apps stay blocked while the service is stopped.");
-  assert.equal(promptHelper(true), "Windows asks before any block is added or removed.");
-  assert.equal(promptHelper(false), "Any program you run can block or unblock apps.");
+  assert.equal(STOPPED_NOTE, "Blocked and capped apps stay limited while the service is stopped.");
+  assert.equal(promptHelper(true), "Windows asks before any block or cap is added or removed.");
+  assert.equal(promptHelper(false), "Any program you run can change blocks and caps.");
   for (const text of [BLOCK_HINT, STOPPED_NOTE, promptHelper(true), promptHelper(false)]) {
     assert.ok(!text.includes(";"), text);
   }

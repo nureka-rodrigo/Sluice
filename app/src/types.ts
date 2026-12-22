@@ -235,20 +235,26 @@ export interface LimitStatus {
   blocked: boolean;
   /** Upload cap in bytes per second. */
   up_bps: number | null;
-  /** The limit is in effect now. A stored limit can fail to be. */
+  /** The block is in effect now. A stored block can fail to be. */
   active: boolean;
+  /** The cap is in effect now. */
+  cap_active: boolean;
 }
 
 export interface LimitsReply {
   rules: LimitStatus[];
   /** Changes need admin approval. */
   prompt: boolean;
-  /** Why no limit works on this PC now. */
+  /** Why no block works on this PC now. */
   problem: string | null;
+  /** Why no upload cap works on this PC now. */
+  cap_problem: string | null;
 }
 
 // Mirrors the Change the `limits_change` command accepts.
 export type LimitChange =
   | { kind: "block"; app: string }
   | { kind: "unblock"; app: string }
+  | { kind: "cap"; app: string; up_bps: number }
+  | { kind: "uncap"; app: string }
   | { kind: "prompt"; on: boolean };
