@@ -105,3 +105,10 @@ Do these on a PC you can reach in person.
 
 - [ ] Clicking a peak on the Traffic graph picks that moment on every range, the lists show what moved then, and the reset button returns.
 - [ ] Clicks still land where pointed after the graph has scrolled, resized and changed theme.
+
+## Block new programs
+
+- [ ] With the setting on, a program never run before is blocked within a minute, a toast says so, and Unblock in Alerts lets it through and it stays let through.
+- [ ] Defender updates, Windows Update, the Store and Edge keep working with the setting on for a few days.
+- [ ] A program seen before, an update of one, and a Windows program are not blocked.
+- [ ] With the setting off nothing is blocked.

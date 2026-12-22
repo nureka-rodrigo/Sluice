@@ -35,3 +35,9 @@ test("a silenced program is named by its file", () => {
   assert.equal(mutedName("c:\\u\\app-*\\sync.exe"), "sync.exe");
   assert.equal(mutedName("system"), "system");
 });
+
+test("a program blocked for being new says so", () => {
+  const alert = { id: 1, at: 0, kind: "new_app", app: "a", name: "A", bytes: 0 } as const;
+  assert.equal(alertText(alert, true), "A was new, so Sluice blocked it.");
+  assert.equal(alertText(alert), "A used the internet for the first time.");
+});

@@ -6,7 +6,9 @@ export function alertTitle(a: Alert): string {
   return a.kind === "new_app" ? "New app online" : "Unusual upload";
 }
 
-export function alertText(a: Alert): string {
+/** `held` when Sluice blocked the program for being new. */
+export function alertText(a: Alert, held = false): string {
+  if (a.kind === "new_app" && held) return `${a.name} was new, so Sluice blocked it.`;
   return a.kind === "new_app"
     ? `${a.name} used the internet for the first time.`
     : `${a.name} uploaded ${formatBytes(a.bytes)} in 10 minutes.`;

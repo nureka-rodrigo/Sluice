@@ -41,6 +41,9 @@ pub enum Change {
     Lockdown {
         on: bool,
     },
+    BlockNew {
+        on: bool,
+    },
     Prompt {
         on: bool,
     },
@@ -95,6 +98,9 @@ fn arguments(change: &Change) -> Option<String> {
         Change::Lockdown { on } => {
             Some(format!("limit lockdown {}", if *on { "on" } else { "off" }))
         }
+        Change::BlockNew { on } => {
+            Some(format!("limit new {}", if *on { "block" } else { "allow" }))
+        }
         Change::Prompt { on } => Some(format!("limit prompt {}", if *on { "on" } else { "off" })),
     }
 }
@@ -128,6 +134,7 @@ fn unelevated_request(change: &Change) -> Option<Request> {
             quota: *quota,
         }),
         Change::Lockdown { on } => Some(Request::SetLockdown { on: *on }),
+        Change::BlockNew { on } => Some(Request::SetBlockNew { on: *on }),
         Change::Prompt { .. } => None,
     }
 }
@@ -234,6 +241,10 @@ mod tests {
         assert_eq!(
             arguments(&Change::Lockdown { on: true }).unwrap(),
             "limit lockdown on"
+        );
+        assert_eq!(
+            arguments(&Change::BlockNew { on: true }).unwrap(),
+            "limit new block"
         );
         assert_eq!(
             arguments(&Change::Prompt { on: true }).unwrap(),

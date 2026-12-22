@@ -247,6 +247,8 @@ export interface LimitStatus {
   quota?: Quota | null;
   /** What it has used of the quota's day or month, in bytes. */
   used?: number;
+  /** Sluice blocked it for being new, and nothing was chosen since. */
+  for_new?: boolean;
 }
 
 /** How much of the network the lockdown rules block: `partial` is one direction. */
@@ -254,6 +256,10 @@ export type LockdownRules = "off" | "partial" | "on";
 
 export interface LimitsReply {
   rules: LimitStatus[];
+  /** Programs are blocked when they first go online. */
+  block_new?: boolean;
+  /** Unix seconds from which they are, during the first day. */
+  block_new_from?: number | null;
   /** The user has cut everything off. */
   lockdown?: boolean;
   /** What is cut off now. */
@@ -290,6 +296,7 @@ export type LimitChange =
   | { kind: "schedule"; app: string; schedule: Schedule | null }
   | { kind: "quota"; app: string; quota: Quota | null }
   | { kind: "lockdown"; on: boolean }
+  | { kind: "block_new"; on: boolean }
   | { kind: "prompt"; on: boolean };
 
 /** What the Rust side keeps in `prefs.json`. */

@@ -27,7 +27,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use sluice_core::{Period, Quota, Schedule};
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -141,6 +141,11 @@ CREATE TABLE IF NOT EXISTS limit_quotas (
     bytes  INTEGER NOT NULL,
     period INTEGER NOT NULL -- 0 a day, 1 a month
 );
+-- Schema v9: programs blocked, or still to be blocked, for being new.
+CREATE TABLE IF NOT EXISTS new_blocks (
+    app  TEXT PRIMARY KEY,
+    done INTEGER NOT NULL -- 1 once the block is saved
+);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -164,6 +169,7 @@ CREATE TABLE IF NOT EXISTS known_programs (
 /// The `settings` key for asking for admin approval to change limits.
 const LIMIT_PROMPT: &str = "limit_prompt";
 const LOCKDOWN: &str = "lockdown";
+pub(crate) const BLOCK_NEW: &str = "block_new";
 
 /// A limit as stored. `app` is the executable path.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -418,6 +424,31 @@ impl Store {
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
             params![LOCKDOWN, if on { "on" } else { "off" }],
         )?;
+        Ok(())
+    }
+
+    /// Whether programs are blocked when they first go online.
+    pub fn block_new(&self) -> Result<bool> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![BLOCK_NEW],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(value.as_deref() == Some("on"))
+    }
+
+    pub fn set_block_new(&self, on: bool) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            params![BLOCK_NEW, if on { "on" } else { "off" }],
+        )?;
+        if !on {
+            self.conn
+                .execute("DELETE FROM new_blocks WHERE done = 0", [])?;
+        }
         Ok(())
     }
 

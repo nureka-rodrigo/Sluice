@@ -1,5 +1,6 @@
 // Per-app limits: which apps may have one and what the screens say about them.
 // No Solid or Tauri imports, so Node's type stripping can run the tests.
+import { alertWhen } from "./alerts.ts";
 import type { RateUnit } from "./format.ts";
 import type { AppStat, Elevated, LimitStatus, LimitsReply, LockdownRules } from "./types";
 
@@ -191,6 +192,15 @@ export function lockdownText({ chosen, rules, problem }: LockdownView): string |
       : "You cut off the network, but it may not be in effect.";
   }
   return chosen === false ? "The network is still cut off." : "All network access is cut off.";
+}
+
+/** Under the switch that blocks new programs. `from` is when it starts, during
+ * the first day after installing. */
+export function blockNewHelper(from: number | null | undefined, now = new Date()): string {
+  const what =
+    "A program that goes online for the first time is blocked within a minute, until you press Unblock in Alerts. Programs that come with Windows or sit on a network share are not blocked. An update installed in a new folder can count as new.";
+  if (!from) return what;
+  return `${what} Starts ${alertWhen(from, now)}. Programs seen before then are allowed.`;
 }
 
 /** What to say when a block was accepted and is still not in effect. */

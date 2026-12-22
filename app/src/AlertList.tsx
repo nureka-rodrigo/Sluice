@@ -38,6 +38,12 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
     void changeLimit({ kind: "block", app: a.app }, a.name);
   };
 
+  const unblock = (a: Alert) => {
+    const app = ruleOf(a)?.app ?? a.app;
+    props.beforeBlock?.();
+    void changeLimit({ kind: "unblock", app }, a.name);
+  };
+
   return (
     <ul class="alerts">
       <For each={props.alerts}>
@@ -53,7 +59,7 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
                 <span class="alert__title">{alertTitle(a)}</span>
                 <span class="alert__when">{alertWhen(a.at)}</span>
               </span>
-              <span class="alert__what" title={a.app}>{alertText(a)}</span>
+              <span class="alert__what" title={a.app}>{alertText(a, ruleOf(a)?.for_new === true && ruleOf(a)?.active === true)}</span>
             </div>
             <div class="alert__actions">
               <Show when={a.kind === "unusual_upload"}>
@@ -82,6 +88,15 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
                   }
                 >
                   <span class="alert__done">{ruleOf(a)?.active ? "Blocked" : ruleOf(a)?.waiting ? "Block waiting" : "Block not in effect"}</span>
+                  <button
+                    type="button"
+                    class="text-btn"
+                    aria-label={`Unblock ${a.name}`}
+                    disabled={limits() === null || pending() !== null}
+                    onClick={() => unblock(a)}
+                  >
+                    Unblock
+                  </button>
                 </Show>
               </Show>
               <button

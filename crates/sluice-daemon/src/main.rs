@@ -233,12 +233,20 @@ where
                     let closed_traffic = rec.traffic.advance(minute, closed.as_ref());
                     if closed.is_some() || closed_traffic.is_some() {
                         let history = history.clone();
+                        let limits = limits.clone();
                         writing = Some(tokio::spawn(async move {
                             if let Some(closed) = closed {
                                 history.write(closed).await;
                             }
                             if let Some(closed) = closed_traffic {
                                 history.write_traffic(closed).await;
+                                // At once, not at the next tick.
+                                if let Some(limits) = limits {
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        limits.block_pending();
+                                    })
+                                    .await;
+                                }
                             }
                         }));
                     }

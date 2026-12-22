@@ -40,13 +40,13 @@ export async function refreshLimits(): Promise<void> {
  * only one message shows at a time. */
 export async function changeLimit(change: LimitChange, name: string, also?: string): Promise<void> {
   if (pending() !== null) return;
-  setPending(change.kind === "prompt" || change.kind === "lockdown" ? change.kind : change.app);
+  setPending("app" in change ? change.app : change.kind);
   try {
     const result = await invoke<Elevated>("limits_change", { change }).catch(
       (): Elevated => ({ result: "failed", code: 0 }),
     );
     const message =
-      change.kind === "prompt"
+      change.kind === "prompt" || change.kind === "block_new"
         ? promptFailed(result)
         : change.kind === "lockdown"
           ? lockdownFailed(change.on, result)

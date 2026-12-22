@@ -687,6 +687,8 @@ mod tests {
     async fn the_limits_are_read() {
         let reply = LimitsReply {
             rules: Vec::new(),
+            block_new: false,
+            block_new_from: None,
             lockdown: false,
             lockdown_state: sluice_core::Lockdown::Off,
             prompt: false,

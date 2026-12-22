@@ -64,6 +64,8 @@ pub enum LimitCommand {
     Quota(String, Option<Quota>),
     /// Cut every program off from the network, or restore it.
     Lockdown(bool),
+    /// Block programs when they first go online, or stop.
+    BlockNew(bool),
     /// Switch admin approval for limit changes on or off.
     Prompt(bool),
 }
@@ -84,7 +86,7 @@ const USAGE: &str = "usage: sluiced [install [--allow-any-path] | uninstall [--p
                      limit cap <path> <bytes-per-second> | limit uncap <path> |\n\
                      limit schedule <path> off|<from-minute> <to-minute> <days>, |\n\
                      limit quota <path> off|<bytes> day|month |\n\
-                     limit lockdown on|off | limit prompt on|off]\n\
+                     limit lockdown on|off | limit new block|allow | limit prompt on|off]\n\
                      With no arguments, runs in this console until Ctrl+C.";
 
 fn usage(problem: &str) -> UsageError {
@@ -178,6 +180,8 @@ fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
         }
         ["lockdown", "on"] => LimitCommand::Lockdown(true),
         ["lockdown", "off"] => LimitCommand::Lockdown(false),
+        ["new", "block"] => LimitCommand::BlockNew(true),
+        ["new", "allow"] => LimitCommand::BlockNew(false),
         ["prompt", "on"] => LimitCommand::Prompt(true),
         ["prompt", "off"] => LimitCommand::Prompt(false),
         _ => {
