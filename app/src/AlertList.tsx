@@ -47,7 +47,13 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
   return (
     <ul class="alerts">
       <For each={props.alerts}>
-        {(a) => (
+        {(a) => {
+          // Only a new program's file is worth a look: the rest are known.
+          const [signature] = createResource(
+            () => (a.kind === "new_app" ? a.app : false),
+            (app) => invoke<string | null>("app_signature", { app }).catch(() => null),
+          );
+          return (
           <li class="alert">
             <span class={`chip-icon chip-icon--${a.kind === "unusual_upload" ? "up" : "primary"}`} aria-hidden="true">
               <Show when={a.kind !== "unusual_upload"} fallback={<UpIcon size={24} />}>
@@ -60,6 +66,9 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
                 <span class="alert__when">{alertWhen(a.at)}</span>
               </span>
               <span class="alert__what" title={a.app || a.name}>{alertText(a, ruleOf(a)?.for_new === true && ruleOf(a)?.active === true)}</span>
+              <Show when={signature()}>
+                <span class="alert__what alert__warn">{signature()}</span>
+              </Show>
             </div>
             <div class="alert__actions">
               <Show when={a.kind === "unusual_upload"}>
@@ -109,7 +118,8 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
               </button>
             </div>
           </li>
-        )}
+          );
+        }}
       </For>
     </ul>
   );

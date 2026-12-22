@@ -411,12 +411,17 @@ async fn poll(app: &AppHandle) -> Result<(), String> {
         crate::notify::show(app, &title, &grouped(held))
     } else {
         // Each on its own: one that fails does not stop the rest.
-        news.iter()
-            .map(|alert| {
-                let (title, body) = words(alert, held_back(alert, limits.as_ref()));
-                crate::notify::show(app, &title, &body)
-            })
-            .fold(Ok(()), Result::and)
+        let mut all = Ok(());
+        for alert in &news {
+            let (title, mut body) = words(alert, held_back(alert, limits.as_ref()));
+            if alert.kind == AlertKind::NewApp {
+                if let Some(note) = crate::signature::app_signature(alert.app.clone()).await {
+                    body = format!("{body} {note}");
+                }
+            }
+            all = all.and(crate::notify::show(app, &title, &body));
+        }
+        all
     };
     // The alerts stay in the list either way.
     if let Err(e) = shown {

@@ -120,3 +120,9 @@ Do these on a PC you can reach in person.
 - [ ] Setting a DNS server by hand, turning on a proxy and adding a hosts line each raise one alert within a minute. Setting the same again raises none.
 - [ ] Joining another network and connecting a VPN for the second time raise none.
 - [ ] A first start raises none for what is already set.
+
+
+
+## Unsigned program warning
+
+- [ ] A new-app alert for an unsigned program says so, in the toast and in the list. One for a signed program (a browser, a Windows tool) says nothing more.

@@ -1131,6 +1131,9 @@ col.col-num {
   overflow-wrap: anywhere;
   color: var(--md-sys-color-on-surface-variant);
 }
+.alert__what.alert__warn {
+  color: var(--md-sys-color-error);
+}
 .alert__actions {
   display: flex;
   flex-wrap: wrap;
