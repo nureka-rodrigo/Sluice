@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::net::IpAddr;
 
 use crate::net::{FlowDelta, TableRow};
-use crate::types::{AppId, AppInfo, ByteDelta, LimitRule, Pid};
+use crate::types::{AppId, AppInfo, ByteDelta, Pid};
 use crate::Result;
 
 /// A source of per-process byte counts (ETW on Windows, eBPF on Linux).
@@ -19,20 +19,40 @@ pub struct LimiterCaps {
     pub block: bool,
 }
 
+/// What one app has in the OS now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Applied {
+    pub app: AppId,
+    pub blocked: bool,
+    /// Upload cap in bytes per second.
+    pub up_bps: Option<u64>,
+}
+
+/// Why limits of each kind would have no effect on this PC now, as text for
+/// the user.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Problems {
+    pub block: Option<String>,
+    pub cap: Option<String>,
+}
+
 /// Applies per-app rate caps and blocks (QoS/WinDivert/WFP on Windows,
 /// tc/nftables on Linux).
 pub trait Limiter: Send {
     fn capabilities(&self) -> LimiterCaps;
-    /// Create or replace the rule for `rule.app`.
-    fn apply(&mut self, rule: &LimitRule) -> Result<()>;
-    /// Remove any rule for `app`. Removing a missing rule is not an error.
+    /// Block `app`, or lift its block. Its cap is left as it is.
+    fn set_block(&mut self, app: &AppId, blocked: bool) -> Result<()>;
+    /// Cap `app`'s upload in bytes per second, or lift its cap. Its block is
+    /// left as it is.
+    fn set_cap(&mut self, app: &AppId, up_bps: Option<u64>) -> Result<()>;
+    /// Remove every rule for `app`. Removing a missing rule is not an error.
     fn remove(&mut self, app: &AppId) -> Result<()>;
-    /// Apps whose rules from Sluice are complete in the OS now.
-    fn applied(&mut self) -> Result<Vec<AppId>>;
+    /// What each app has from Sluice and in effect in the OS. A block with
+    /// only some of its rules is not listed.
+    fn applied(&mut self) -> Result<Vec<Applied>>;
     /// Every app Sluice has any rule for in the OS, working or not.
     fn owned(&mut self) -> Result<Vec<AppId>>;
-    /// Why rules would have no effect on this PC now, as text for the user.
-    fn problem(&mut self) -> Option<String>;
+    fn problems(&mut self) -> Problems;
 }
 
 /// Maps a PID to the app it belongs to.

@@ -3,7 +3,9 @@
 
 #![cfg(target_os = "linux")]
 
-use sluice_core::{AppId, Error, LimitRule, Limiter, LimiterCaps, Result};
+use sluice_core::{AppId, Applied, Error, Limiter, LimiterCaps, Problems, Result};
+
+const LATER: &str = "Linux limiting comes after the Windows v1 release";
 
 #[derive(Debug, Default)]
 pub struct TcLimiter {
@@ -21,17 +23,19 @@ impl Limiter for TcLimiter {
         LimiterCaps::default()
     }
 
-    fn apply(&mut self, _rule: &LimitRule) -> Result<()> {
-        Err(Error::Unsupported(
-            "Linux limiting comes after the Windows v1 release",
-        ))
+    fn set_block(&mut self, _app: &AppId, _blocked: bool) -> Result<()> {
+        Err(Error::Unsupported(LATER))
+    }
+
+    fn set_cap(&mut self, _app: &AppId, _up_bps: Option<u64>) -> Result<()> {
+        Err(Error::Unsupported(LATER))
     }
 
     fn remove(&mut self, _app: &AppId) -> Result<()> {
         Ok(())
     }
 
-    fn applied(&mut self) -> Result<Vec<AppId>> {
+    fn applied(&mut self) -> Result<Vec<Applied>> {
         Ok(Vec::new())
     }
 
@@ -39,7 +43,7 @@ impl Limiter for TcLimiter {
         Ok(Vec::new())
     }
 
-    fn problem(&mut self) -> Option<String> {
-        None
+    fn problems(&mut self) -> Problems {
+        Problems::default()
     }
 }

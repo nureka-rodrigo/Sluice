@@ -8,13 +8,13 @@ use std::net::IpAddr;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sluice_core::{AppId, Counter, LimitRule, Pid, Rate};
+use sluice_core::{AppId, Counter, Pid, Rate};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -73,12 +73,20 @@ pub enum Request {
     /// memory. One request, one [`Response::Recent`]; the connection stays
     /// usable afterwards.
     Recent,
-    /// Add or change an app's limit. Answered with [`Response::Ok`] or
-    /// [`Response::Error`]. Needs an elevated caller while the prompt is on.
-    SetLimit {
-        rule: LimitRule,
+    /// Block an app, or lift its block. Its cap is left as it is. Answered
+    /// with [`Response::Ok`] or [`Response::Error`]. Needs an elevated caller
+    /// while the prompt is on.
+    SetBlocked {
+        app: AppId,
+        blocked: bool,
     },
-    /// Lift an app's limit. Answered like [`Request::SetLimit`].
+    /// Cap an app's upload in bytes per second, or lift its cap. Its block is
+    /// left as it is. Answered like [`Request::SetBlocked`].
+    SetCap {
+        app: AppId,
+        up_bps: Option<u64>,
+    },
+    /// Lift an app's block and cap. Answered like [`Request::SetBlocked`].
     RemoveLimit {
         app: AppId,
     },
@@ -138,8 +146,10 @@ pub struct LimitStatus {
     pub blocked: bool,
     /// Upload cap in bytes per second.
     pub up_bps: Option<u64>,
-    /// The limit is in effect now. A stored limit can fail to be.
+    /// The block is in effect now. A stored block can fail to be.
     pub active: bool,
+    /// The cap is in effect now, at this rate.
+    pub cap_active: bool,
 }
 
 /// The answer to [`Request::Limits`].
@@ -148,8 +158,10 @@ pub struct LimitsReply {
     pub rules: Vec<LimitStatus>,
     /// Changes need admin approval.
     pub prompt: bool,
-    /// Why no limit works on this PC now, as text for the user.
+    /// Why no block works on this PC now, as text for the user.
     pub problem: Option<String>,
+    /// Why no upload cap works on this PC now.
+    pub cap_problem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -505,13 +517,9 @@ mod tests {
     #[tokio::test]
     async fn request_round_trips_through_a_frame() {
         let (mut a, mut b) = tokio::io::duplex(1024);
-        let sent = Request::SetLimit {
-            rule: LimitRule {
-                app: AppId(r"C:\Program Files\Steam\steam.exe".into()),
-                up_bps: Some(125_000),
-                down_bps: None,
-                blocked: false,
-            },
+        let sent = Request::SetCap {
+            app: AppId(r"C:\Program Files\Steam\steam.exe".into()),
+            up_bps: Some(125_000),
         };
 
         write_frame(&mut a, &sent).await.unwrap();
@@ -526,6 +534,14 @@ mod tests {
         for sent in [
             Request::Limits,
             Request::SetLimitPrompt { on: false },
+            Request::SetBlocked {
+                app: AppId(r"c:\a.exe".into()),
+                blocked: true,
+            },
+            Request::SetCap {
+                app: AppId(r"c:\a.exe".into()),
+                up_bps: None,
+            },
             Request::RemoveLimit {
                 app: AppId(r"c:\a.exe".into()),
             },
@@ -540,11 +556,13 @@ mod tests {
                     app: r"c:\a.exe".into(),
                     name: "a".into(),
                     blocked: true,
-                    up_bps: None,
+                    up_bps: Some(125_000),
                     active: false,
+                    cap_active: true,
                 }],
                 prompt: true,
                 problem: Some("off".into()),
+                cap_problem: Some("no scheduler".into()),
             },
         };
         write_frame(&mut a, &sent).await.unwrap();
@@ -578,7 +596,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":7,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":8,"daemon_version":"1.2.3"}"#
         );
     }
 

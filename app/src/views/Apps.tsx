@@ -1,6 +1,7 @@
 import { Index, Show } from "solid-js";
 import { formatBytes, formatRate } from "../format";
 import BlockSwitch from "../BlockSwitch";
+import CapChip from "../CapChip";
 import { limits } from "../limitsStore";
 import { rateUnit } from "../rateUnitStore";
 import { createSteadyRows } from "../steadyRows";
@@ -39,6 +40,7 @@ export default function Apps(props: Props) {
   return (
     <section class="card">
       <Show when={limits()?.problem}>{(problem) => <p class="apps-problem" role="status">{problem()}</p>}</Show>
+      <Show when={limits()?.cap_problem}>{(problem) => <p class="apps-problem" role="status">{problem()}</p>}</Show>
       <table class="apps">
         <colgroup>
           <col />
@@ -47,6 +49,7 @@ export default function Apps(props: Props) {
           <col class="col-num" />
           <col class="col-num" />
           <col class="col-spark-width" />
+          <col class="col-cap" />
           <col class="col-block" />
         </colgroup>
         <thead>
@@ -57,6 +60,7 @@ export default function Apps(props: Props) {
             <th class="num">Upload</th>
             <th class="num">Total</th>
             <th class="col-spark">Last 60 s</th>
+            <th>Upload cap</th>
             <th>Block</th>
           </tr>
         </thead>
@@ -65,7 +69,7 @@ export default function Apps(props: Props) {
             each={steady.rows()}
             fallback={
               <tr class="empty">
-                <td colSpan={7}>{emptyText()}</td>
+                <td colSpan={8}>{emptyText()}</td>
               </tr>
             }
           >
@@ -90,6 +94,9 @@ export default function Apps(props: Props) {
                   >
                     <polyline points={sparklinePoints(props.spark.get(a().app) ?? [], SPARK_W, SPARK_H)} />
                   </svg>
+                </td>
+                <td class="col-cap">
+                  <CapChip app={a().app} name={a().name} connected={props.connected} />
                 </td>
                 <td class="col-block">
                   <BlockSwitch app={a().app} name={a().name} connected={props.connected} />

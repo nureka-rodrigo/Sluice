@@ -2,12 +2,13 @@ import type { JSX } from "solid-js";
 import { createMemo, createSignal, For, Index, Show } from "solid-js";
 import ActivityChart from "../ActivityChart";
 import BlockSwitch from "../BlockSwitch";
+import CapChip from "../CapChip";
 import { filterApps } from "../filter";
 import { formatBytes, formatRate } from "../format";
 import { rateUnit } from "../rateUnitStore";
 import { monthQuery, monthStartLabel, rangeLabel, rangeQuery, replySeries, totals, type RangeId } from "../historyData";
 import { CloseIcon, ConnectionsIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
-import { blockedNote } from "../limits";
+import { limitsNote } from "../limits";
 import { limits } from "../limitsStore";
 import { avatarLetter, connectionsCard, peakLine, topApps } from "../live";
 import Loading from "../Loading";
@@ -249,7 +250,7 @@ export default function Live(props: Props) {
         <div class="card panel">
           <div class="panel__head">
             <h2 class="panel__title">Top apps</h2>
-            <Show when={blockedNote(limits())}>{(note) => <span class="panel__note">{note()}</span>}</Show>
+            <Show when={limitsNote(limits())}>{(note) => <span class="panel__note">{note()}</span>}</Show>
             <button type="button" class="text-btn" onClick={props.onSeeAll}>See all apps</button>
           </div>
           <div class="top-apps-wrap">
@@ -258,6 +259,7 @@ export default function Live(props: Props) {
                 <col />
                 <col class="col-num" />
                 <col class="col-num" />
+                <col class="col-cap" />
                 <col class="col-switch" />
               </colgroup>
               <thead>
@@ -265,6 +267,7 @@ export default function Live(props: Props) {
                   <th>App</th>
                   <th class="num">↓ Down</th>
                   <th class="num">↑ Up</th>
+                  <th class="num">Upload cap</th>
                   <th class="num">Block</th>
                 </tr>
               </thead>
@@ -285,6 +288,9 @@ export default function Live(props: Props) {
                       <td class="num down">{formatRate(a().rate.down_bps, rateUnit())}</td>
                       <td class="num up">{formatRate(a().rate.up_bps, rateUnit())}</td>
                       <td class="num">
+                        <CapChip app={a().app} name={a().name} connected={props.connected} compact />
+                      </td>
+                      <td class="num">
                         <BlockSwitch app={a().app} name={a().name} connected={props.connected} compact />
                       </td>
                     </tr>
@@ -296,6 +302,7 @@ export default function Live(props: Props) {
                       <td><span class="top-apps__spacer" /></td>
                       <td class="num" />
                       <td class="num" />
+                      <td />
                       <td />
                     </tr>
                   )}

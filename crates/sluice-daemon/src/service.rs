@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use sluice_capture_win::process::normalise_path;
-use sluice_core::{AppId, LimitRule};
+use sluice_core::AppId;
 use sluice_ipc::{client, Request};
 use sluice_limit_win::WindowsLimiter;
 use windows_service::define_windows_service;
@@ -542,16 +542,21 @@ pub fn run(command: Command) -> u8 {
 /// capture names apps, so the block meets the app the user sees.
 fn limit_request(limit: LimitCommand) -> Request {
     match limit {
-        LimitCommand::Block(path) => Request::SetLimit {
-            rule: LimitRule {
-                app: AppId(normalise_path(&path)),
-                up_bps: None,
-                down_bps: None,
-                blocked: true,
-            },
-        },
-        LimitCommand::Unblock(path) => Request::RemoveLimit {
+        LimitCommand::Block(path) => Request::SetBlocked {
             app: AppId(normalise_path(&path)),
+            blocked: true,
+        },
+        LimitCommand::Unblock(path) => Request::SetBlocked {
+            app: AppId(normalise_path(&path)),
+            blocked: false,
+        },
+        LimitCommand::Cap(path, rate) => Request::SetCap {
+            app: AppId(normalise_path(&path)),
+            up_bps: Some(rate),
+        },
+        LimitCommand::Uncap(path) => Request::SetCap {
+            app: AppId(normalise_path(&path)),
+            up_bps: None,
         },
         LimitCommand::Prompt(on) => Request::SetLimitPrompt { on },
     }
@@ -761,8 +766,8 @@ fn uninstall_command(name: &str, purge_data: bool) -> Result<()> {
     if let Some(group) = group_to_clear(name == SERVICE_NAME, datadir::is_default()) {
         match WindowsLimiter::with_group(group).remove_all() {
             Ok(0) => {}
-            Ok(_) => println!("Removed Sluice's firewall rules."),
-            Err(e) => eprintln!("sluiced: warning: could not remove the firewall rules: {e}"),
+            Ok(_) => println!("Removed Sluice's firewall rules and upload caps."),
+            Err(e) => eprintln!("sluiced: warning: could not remove the rules from Windows: {e}"),
         }
     }
     if purge_data {
@@ -793,18 +798,28 @@ mod tests {
         let typed = r"C:/Program Files/A/B.exe".to_owned();
         assert_eq!(
             limit_request(LimitCommand::Block(typed.clone())),
-            Request::SetLimit {
-                rule: LimitRule {
-                    app: app.clone(),
-                    up_bps: None,
-                    down_bps: None,
-                    blocked: true,
-                }
+            Request::SetBlocked {
+                app: app.clone(),
+                blocked: true,
             }
         );
         assert_eq!(
-            limit_request(LimitCommand::Unblock(typed)),
-            Request::RemoveLimit { app }
+            limit_request(LimitCommand::Unblock(typed.clone())),
+            Request::SetBlocked {
+                app: app.clone(),
+                blocked: false,
+            }
+        );
+        assert_eq!(
+            limit_request(LimitCommand::Cap(typed.clone(), 125_000)),
+            Request::SetCap {
+                app: app.clone(),
+                up_bps: Some(125_000),
+            }
+        );
+        assert_eq!(
+            limit_request(LimitCommand::Uncap(typed)),
+            Request::SetCap { app, up_bps: None }
         );
         assert_eq!(
             limit_request(LimitCommand::Prompt(false)),

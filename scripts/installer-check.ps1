@@ -138,9 +138,9 @@ Check 'install' {
 
 # A block on curl.exe, to follow Sluice's firewall rules through the rest.
 $Curl = Join-Path $env:SystemRoot 'System32\curl.exe'
-function Invoke-Limit([string]$Verb) {
+function Invoke-Limit([string]$Verb, [string]$Path = $Curl, [string[]]$More = @()) {
     # Out-Host: a check's output is its failure reason.
-    & (Join-Path $InstallDir 'sluiced.exe') limit $Verb $Curl | Out-Host
+    & (Join-Path $InstallDir 'sluiced.exe') limit $Verb $Path @More | Out-Host
     return $LASTEXITCODE
 }
 # Wait for $Count Sluice rules for curl.exe: one out and one in when blocked.
@@ -167,6 +167,43 @@ Check 'a block adds two firewall rules and cuts curl.exe off' {
     return $null
 }
 
+# An upload cap on a copy of curl.exe, so the block above stays out of its way.
+# Not under TEMP, whose path Windows may spell the short way.
+$CapDir = Join-Path $env:SystemDrive 'SluiceInstallerCheckCap'
+$Capped = Join-Path $CapDir 'slcurl.exe'
+$Blank = Join-Path $CapDir 'blank.bin'
+New-Item -ItemType Directory -Force -Path $CapDir | Out-Null
+Copy-Item -LiteralPath $Curl -Destination $Capped -Force
+[IO.File]::WriteAllBytes($Blank, (New-Object byte[] 1MB))
+
+# Seconds it takes the copy to upload 1 MB of zero bytes.
+function Measure-Upload {
+    $seconds = & $Capped --silent --output NUL --max-time 60 --write-out '%{time_total}' --data-binary "@$Blank" https://speed.cloudflare.com/__up
+    if ($LASTEXITCODE -ne 0) { throw "the upload failed with code $LASTEXITCODE" }
+    return [double]::Parse($seconds, [Globalization.CultureInfo]::InvariantCulture)
+}
+
+# Wait for $Count Sluice caps on the copy.
+function Wait-Caps([int]$Count) {
+    Wait-Until {
+        @(Get-NetQosPolicy -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -like 'Sluice cap *' -and $_.AppPathNameMatchCondition -like '*\slcurl.exe' }).Count -eq $Count
+    } 30
+}
+
+# At 1 Mbps the upload takes about 8 s. The service spells the path in lower
+# case, so this also shows that such a cap matches.
+Check 'a cap slows an upload' {
+    if (-not $installed) { return 'skipped, the install failed' }
+    $before = Measure-Upload
+    if ($before -ge 5) { return "the upload already took $before s before any cap" }
+    $code = Invoke-Limit 'cap' $Capped '125000'
+    if ($code -ne 0) { return "sluiced limit cap exited $code" }
+    if (-not (Wait-Caps 1)) { return 'there is no policy for the cap' }
+    if (-not (Wait-Until { (Measure-Upload) -ge 5 } 40)) { return 'the upload is not slowed' }
+    return $null
+}
+
 # 3. Upgrade to the new version: the service runs again and history stays.
 $pidBefore = $null
 $sizeBefore = 0
@@ -189,6 +226,7 @@ Check 'upgrade keeps the history and runs the service again' {
     $shown = (Get-ItemProperty -LiteralPath $UninstallKey -ErrorAction SilentlyContinue).DisplayVersion
     if ($shown -ne $newVersion) { return "the Installed apps entry says version $shown, not $newVersion" }
     if (-not (Wait-CurlRules 2)) { return 'the block on curl.exe did not survive the upgrade' }
+    if (-not (Wait-Caps 1)) { return 'the cap did not survive the upgrade' }
     return $null
 }
 
@@ -217,12 +255,13 @@ Check 'uninstall removes the service and keeps the history' {
     if (-not (Wait-Until { -not (Test-Path -LiteralPath $UninstallKey) } 30)) { return 'the Installed apps entry is still there' }
     if (-not (Test-Path -LiteralPath $History)) { return 'history.db was deleted' }
     if (-not (Wait-CurlRules 0)) { return 'firewall rules are still there' }
+    if (-not (Wait-Caps 0)) { return 'the upload cap is still there' }
     return $null
 }
 
-# 6. A reinstall brings the block back from the history. Unblocking it leaves
-# the history as it was found.
-Check 'a reinstall restores the block and uninstall leaves no rules' {
+# 6. A reinstall brings the block and the cap back from the history. Lifting
+# them leaves the history as it was found.
+Check 'a reinstall restores the limits and uninstall leaves no rules' {
     if (-not $installed) { return 'skipped, the install failed' }
     $code = Invoke-Setup $NewSetup
     if ($code -ne 0) { return "the setup exited $code" }
@@ -232,11 +271,18 @@ Check 'a reinstall restores the block and uninstall leaves no rules' {
     if ($code -ne 0) { return "sluiced limit unblock exited $code" }
     if (-not (Wait-CurlRules 0)) { return 'curl.exe still has rules after unblocking' }
     if (-not (Test-CurlOnline)) { return 'curl.exe is still offline after unblocking' }
+    if (-not (Wait-Caps 1)) { return 'the cap did not come back' }
+    $code = Invoke-Limit 'uncap' $Capped
+    if ($code -ne 0) { return "sluiced limit uncap exited $code" }
+    if (-not (Wait-Caps 0)) { return 'the policy is still there after lifting the cap' }
+    if (-not (Wait-Until { (Measure-Upload) -lt 5 } 30)) { return 'the upload is still slow after lifting the cap' }
     Start-Process -FilePath (Join-Path $InstallDir 'uninstall.exe') -ArgumentList '/S' -Wait | Out-Null
     if (-not (Wait-Until { -not (Get-Sluice) } 60)) { return 'the service is still registered' }
     if (-not (Wait-Until { -not (Test-Path -LiteralPath (Join-Path $InstallDir 'sluiced.exe')) } 30)) { return 'sluiced.exe is still there' }
     return $null
 }
+
+Remove-Item -LiteralPath $CapDir -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures -gt 0) {
     Write-Host ''

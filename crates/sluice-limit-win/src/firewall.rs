@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sluice_core::{lower_path, AppId, Error, LimitRule, Limiter, LimiterCaps, Result};
+use sluice_core::{lower_path, AppId, Error, Result};
 use windows::core::{Interface, BSTR};
 use windows::Win32::Foundation::VARIANT_BOOL;
 use windows::Win32::NetworkManagement::WindowsFirewall::{
@@ -15,10 +15,7 @@ use windows::Win32::NetworkManagement::WindowsFirewall::{
     NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC,
     NET_FW_RULE_CATEGORY_FIREWALL, NET_FW_RULE_DIRECTION, NET_FW_RULE_DIR_IN, NET_FW_RULE_DIR_OUT,
 };
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, IDispatch, CLSCTX_INPROC_SERVER,
-    COINIT_MULTITHREADED,
-};
+use windows::Win32::System::Com::{CoCreateInstance, IDispatch, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Ole::{
     IEnumVARIANT, SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound,
 };
@@ -26,44 +23,17 @@ use windows::Win32::System::Variant::{
     VARENUM, VARIANT, VT_ARRAY, VT_DISPATCH, VT_EMPTY, VT_I4, VT_VARIANT,
 };
 
-/// The rule group of the installed service.
-const GROUP: &str = "Sluice";
+use crate::com::Com;
 
 const OFF: &str = "Windows Firewall is off, so blocks do not work.";
 const MANAGED: &str =
     "A policy or another product controls Windows Firewall, so blocks do not work.";
 const UNREADABLE: &str = "Sluice cannot read Windows Firewall, so blocks may not work.";
 
-/// Blocks apps with Windows Firewall rules.
+/// The block rules of one group.
 #[derive(Debug)]
-pub struct WindowsLimiter {
+pub(crate) struct Firewall {
     group: String,
-}
-
-/// COM, for as long as this lives. Declare it before any COM pointer, so the
-/// pointers are released first.
-struct Com {
-    uninitialize: bool,
-}
-
-impl Com {
-    fn new() -> Self {
-        // SAFETY: no reserved pointer; balanced by `drop` when it succeeds. A
-        // thread already set up another way is used as it is.
-        let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        Self {
-            uninitialize: result.is_ok(),
-        }
-    }
-}
-
-impl Drop for Com {
-    fn drop(&mut self) {
-        if self.uninitialize {
-            // SAFETY: pairs with the successful CoInitializeEx in `new`.
-            unsafe { CoUninitialize() }
-        }
-    }
 }
 
 /// One rule of our group.
@@ -193,21 +163,54 @@ fn replaced() -> windows::core::Result<Option<&'static str>> {
     Ok(None)
 }
 
-impl WindowsLimiter {
-    pub fn new() -> Self {
-        Self::with_group(GROUP)
-    }
-
-    /// Keep rules in another group. Tests use this to stay away from real ones.
-    pub fn with_group(group: &str) -> Self {
+impl Firewall {
+    pub fn new(group: &str) -> Self {
         Self {
             group: group.to_owned(),
         }
     }
 
     /// Delete every rule in the group, and say how many there were.
-    pub fn remove_all(&mut self) -> Result<usize> {
+    pub fn remove_all(&self) -> Result<usize> {
         self.delete(|_| true)
+    }
+
+    /// Block `app` in both directions, or leave it as it was.
+    pub fn block(&self, app: &AppId) -> Result<()> {
+        if self.blocked()?.contains(app) {
+            return Ok(());
+        }
+        // Half a block, or a rule someone switched off: start again.
+        self.unblock(app)?;
+        let added = self.add(app);
+        if added.is_err() {
+            // Do not leave one direction blocked behind a failed change.
+            let _ = self.unblock(app);
+        }
+        added
+    }
+
+    /// Lift the block on `app`. A missing one is not an error.
+    pub fn unblock(&self, app: &AppId) -> Result<()> {
+        self.delete(|r| r.app == app.0).map(|_| ())
+    }
+
+    /// Apps with a working block in both directions.
+    pub fn blocked(&self) -> Result<Vec<AppId>> {
+        let _com = Com::new();
+        // SAFETY: COM calls on live interfaces.
+        let rules = || ours(&unsafe { policy()?.Rules()? }, &self.group);
+        rules().map(|found| complete(&found)).map_err(backend)
+    }
+
+    /// Every app with a rule of ours, working or not.
+    pub fn owned(&self) -> Result<Vec<AppId>> {
+        let _com = Com::new();
+        // SAFETY: COM calls on live interfaces.
+        let rules = || ours(&unsafe { policy()?.Rules()? }, &self.group);
+        let found = rules().map_err(backend)?;
+        let apps: BTreeSet<String> = found.into_iter().map(|r| r.app).collect();
+        Ok(apps.into_iter().map(AppId).collect())
     }
 
     fn delete(&self, wanted: impl Fn(&Ours) -> bool) -> Result<usize> {
@@ -251,64 +254,9 @@ impl WindowsLimiter {
         };
         go().map_err(backend)
     }
-}
 
-impl Default for WindowsLimiter {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Limiter for WindowsLimiter {
-    fn capabilities(&self) -> LimiterCaps {
-        LimiterCaps {
-            upload: false,
-            download: false,
-            block: true,
-        }
-    }
-
-    fn apply(&mut self, rule: &LimitRule) -> Result<()> {
-        if rule.up_bps.is_some() || rule.down_bps.is_some() {
-            return Err(Error::Unsupported("upload caps are not supported yet"));
-        }
-        if !rule.blocked {
-            return self.remove(&rule.app);
-        }
-        if self.applied()?.contains(&rule.app) {
-            return Ok(());
-        }
-        // Half a block, or a rule someone switched off: start again.
-        self.remove(&rule.app)?;
-        let added = self.add(&rule.app);
-        if added.is_err() {
-            // Do not leave one direction blocked behind a failed change.
-            let _ = self.remove(&rule.app);
-        }
-        added
-    }
-
-    fn remove(&mut self, app: &AppId) -> Result<()> {
-        self.delete(|r| r.app == app.0).map(|_| ())
-    }
-
-    fn applied(&mut self) -> Result<Vec<AppId>> {
-        let _com = Com::new();
-        // SAFETY: COM calls on live interfaces.
-        let rules = || ours(&unsafe { policy()?.Rules()? }, &self.group);
-        rules().map(|found| complete(&found)).map_err(backend)
-    }
-
-    fn owned(&mut self) -> Result<Vec<AppId>> {
-        let _com = Com::new();
-        // SAFETY: COM calls on live interfaces.
-        let rules = || ours(&unsafe { policy()?.Rules()? }, &self.group);
-        let found = rules().map_err(backend)?;
-        let apps: BTreeSet<String> = found.into_iter().map(|r| r.app).collect();
-        Ok(apps.into_iter().map(AppId).collect())
-    }
-
-    fn problem(&mut self) -> Option<String> {
+    /// Why a block would have no effect on this PC now.
+    pub fn problem(&self) -> Option<String> {
         let _com = Com::new();
         let read = || -> windows::core::Result<Option<&'static str>> {
             // SAFETY: COM property reads on a live interface.
@@ -339,36 +287,12 @@ impl Limiter for WindowsLimiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{app, elevated_or_skip, group};
     use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
 
-    fn block(app: &AppId) -> LimitRule {
-        LimitRule {
-            app: app.clone(),
-            up_bps: None,
-            down_bps: None,
-            blocked: true,
-        }
-    }
-
     /// A group of this test's own, so real rules are never touched.
-    fn limiter(label: &str) -> WindowsLimiter {
-        WindowsLimiter::with_group(&format!("SluiceTest-{label}-{}", std::process::id()))
-    }
-
-    fn app() -> AppId {
-        AppId(r"c:\sluice-test\no such program.exe".into())
-    }
-
-    fn elevated_or_skip() -> bool {
-        let yes = sluice_ipc::transport::is_elevated().unwrap();
-        if !yes {
-            assert!(
-                std::env::var_os("SLUICE_TEST_SERVICE").is_none_or(|v| v != "1"),
-                "SLUICE_TEST_SERVICE=1 but this process is not elevated"
-            );
-            eprintln!("skipped: needs an elevated terminal");
-        }
-        yes
+    fn firewall(label: &str) -> Firewall {
+        Firewall::new(&group(label))
     }
 
     /// What a product registers: an array of `values`, as `element` variants.
@@ -415,16 +339,16 @@ mod tests {
         if !elevated_or_skip() {
             return;
         }
-        let mut limiter = limiter("half");
+        let firewall = firewall("half");
         let app = app();
-        limiter.apply(&block(&app)).unwrap();
-        limiter
+        firewall.block(&app).unwrap();
+        firewall
             .delete(|r| r.direction == NET_FW_RULE_DIR_IN)
             .unwrap();
-        assert!(limiter.applied().unwrap().is_empty());
-        assert_eq!(limiter.owned().unwrap(), vec![app.clone()]);
-        limiter.remove(&app).unwrap();
-        assert!(limiter.owned().unwrap().is_empty());
+        assert!(firewall.blocked().unwrap().is_empty());
+        assert_eq!(firewall.owned().unwrap(), vec![app.clone()]);
+        firewall.unblock(&app).unwrap();
+        assert!(firewall.owned().unwrap().is_empty());
     }
 
     #[test]
@@ -432,49 +356,21 @@ mod tests {
         if !elevated_or_skip() {
             return;
         }
-        let mut real = limiter("real");
-        let mut other = limiter("other");
+        let real = firewall("real");
+        let other = firewall("other");
         let app = app();
-        real.apply(&block(&app)).unwrap();
-        other.apply(&block(&app)).unwrap();
-        other.remove(&app).unwrap();
-        assert_eq!(real.applied().unwrap(), vec![app]);
+        real.block(&app).unwrap();
+        other.block(&app).unwrap();
+        other.unblock(&app).unwrap();
+        assert_eq!(real.blocked().unwrap(), vec![app]);
         assert_eq!(real.remove_all().unwrap(), 2);
     }
 
     #[test]
-    fn caps_are_refused_for_now() {
-        let mut rule = block(&app());
-        rule.up_bps = Some(125_000);
-        let err = limiter("caps").apply(&rule).unwrap_err();
-        assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
-    }
-
-    #[test]
     fn reading_the_rules_needs_no_admin() {
-        let mut limiter = limiter("read");
-        assert_eq!(limiter.applied().unwrap(), Vec::new());
-        limiter.remove(&app()).unwrap(); // removing a missing rule is fine
-        let _ = limiter.problem();
-    }
-
-    #[test]
-    fn a_block_appears_is_listed_and_goes_away() {
-        if !elevated_or_skip() {
-            return;
-        }
-        let mut limiter = limiter("block");
-        let app = app();
-        limiter.apply(&block(&app)).unwrap();
-        limiter.apply(&block(&app)).unwrap(); // no duplicates
-        assert_eq!(limiter.applied().unwrap(), vec![app.clone()]);
-        assert_eq!(limiter.remove_all().unwrap(), 2);
-        assert!(limiter.applied().unwrap().is_empty());
-
-        limiter.apply(&block(&app)).unwrap();
-        let mut unblock = block(&app);
-        unblock.blocked = false;
-        limiter.apply(&unblock).unwrap(); // no block and no cap removes
-        assert_eq!(limiter.remove_all().unwrap(), 0);
+        let firewall = firewall("read");
+        assert_eq!(firewall.blocked().unwrap(), Vec::new());
+        firewall.unblock(&app()).unwrap(); // removing a missing rule is fine
+        let _ = firewall.problem();
     }
 }

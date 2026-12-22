@@ -77,6 +77,15 @@ On Windows 11 Pro, not domain-joined, over Wi-Fi, with renamed copies of `curl.e
 
 Not tested: a stored policy after a Windows restart, a path written in lower case (app ids are lower case), a real browser over QUIC, Store apps, a third-party firewall.
 
+**Second test** (2026-12-22, before PR 2), same PC, with a renamed `curl.exe`:
+
+| Question | Result |
+|---|---|
+| Can a cap be made through WMI (`MSFT_NetQosPolicySettingData`, store `localhost`) without the NetQos commands? | Yes. 0.98 Mbps at 1, and `Get-NetQosPolicy` lists it |
+| Does a cap still win over another program's policy for the same app? | Not answered. A policy written straight to `HKLM\SOFTWARE\Policies\Microsoft\Windows\QoS` was not applied, so there was nothing to beat. Microsoft documents one policy per flow, with a full path more specific than a file name |
+
+This PC has 109 such registry policies from other software, matching by file name and setting a priority mark only.
+
 ## 6. Build notes
 
 - `Limiter`, `LimitRule` (`crates/sluice-core`) and `Request::SetLimit` / `RemoveLimit` (`crates/sluice-ipc`) exist. The service answers "not supported yet" (`crates/sluice-daemon/src/server.rs`). `QosLimiter` (`crates/sluice-limit-win`) is a stub.
@@ -98,6 +107,11 @@ Not tested: a stored policy after a Windows restart, a path written in lower cas
 - By hand (elevated): block and unblock `curl.exe`, restart Windows, stop the service, upgrade, uninstall (no Sluice rules left in Firewall or QoS), prompt declined, prompt turned off, non-admin request refused.
 - Caps: within about 10% in `iperf3` (needs installing) at several rates, also after a restart and with the lower-case app id as the path.
 - Footprint measured with limits set.
+
+## 8. Checked by hand
+
+- 2026-12-22, PR 1: a block survives a restart of Windows.
+- PR 2 (upload caps): not yet checked by hand.
 
 ## Left to the builder
 

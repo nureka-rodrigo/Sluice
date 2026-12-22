@@ -1,11 +1,11 @@
 //! Helpers shared by the daemon's tests.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use sluice_core::{AppId, Error, LimitRule, Limiter, LimiterCaps, Result};
+use sluice_core::{AppId, Applied, Error, Limiter, LimiterCaps, Problems, Result};
 
 /// A fresh, empty folder under the system temp folder, removed on drop.
 pub struct TempDir(PathBuf);
@@ -52,9 +52,11 @@ pub fn elevated_or_skip() -> bool {
 
 #[derive(Default)]
 pub struct State {
-    pub applied: BTreeSet<AppId>,
-    pub problem: Option<String>,
+    pub applied: BTreeMap<AppId, Applied>,
+    pub problems: Problems,
     pub fail: bool,
+    /// Only cap changes fail, as when WMI is broken.
+    pub fail_caps: bool,
     /// Apps with only half a block.
     pub partial: BTreeSet<AppId>,
 }
@@ -68,8 +70,37 @@ impl Fake {
         self.0.lock().unwrap()
     }
 
+    /// Change what is held for `app`, dropping it when nothing is left.
+    fn change(&self, app: &AppId, change: impl FnOnce(&mut Applied)) -> Result<()> {
+        let mut state = self.state();
+        if state.fail {
+            return Err(Error::Backend("no".into()));
+        }
+        let mut applied = state.applied.remove(app).unwrap_or_else(|| Applied {
+            app: app.clone(),
+            blocked: false,
+            up_bps: None,
+        });
+        change(&mut applied);
+        if applied.blocked || applied.up_bps.is_some() {
+            state.applied.insert(app.clone(), applied);
+        }
+        Ok(())
+    }
+
     pub fn applied_paths(&self) -> Vec<String> {
-        self.state().applied.iter().map(|a| a.0.clone()).collect()
+        self.state().applied.keys().map(|a| a.0.clone()).collect()
+    }
+
+    /// Put `path` in the OS behind the service's back.
+    pub fn hold(&self, path: &str, blocked: bool, up_bps: Option<u64>) {
+        let app = AppId(path.to_owned());
+        let applied = Applied {
+            app: app.clone(),
+            blocked,
+            up_bps,
+        };
+        self.state().applied.insert(app, applied);
     }
 }
 
@@ -78,13 +109,15 @@ impl Limiter for Fake {
         LimiterCaps::default()
     }
 
-    fn apply(&mut self, rule: &LimitRule) -> Result<()> {
-        let mut state = self.state();
-        if state.fail {
+    fn set_block(&mut self, app: &AppId, blocked: bool) -> Result<()> {
+        self.change(app, |a| a.blocked = blocked)
+    }
+
+    fn set_cap(&mut self, app: &AppId, up_bps: Option<u64>) -> Result<()> {
+        if self.state().fail_caps {
             return Err(Error::Backend("no".into()));
         }
-        state.applied.insert(rule.app.clone());
-        Ok(())
+        self.change(app, |a| a.up_bps = up_bps)
     }
 
     fn remove(&mut self, app: &AppId) -> Result<()> {
@@ -97,16 +130,17 @@ impl Limiter for Fake {
         Ok(())
     }
 
-    fn applied(&mut self) -> Result<Vec<AppId>> {
-        Ok(self.state().applied.iter().cloned().collect())
+    fn applied(&mut self) -> Result<Vec<Applied>> {
+        Ok(self.state().applied.values().cloned().collect())
     }
 
     fn owned(&mut self) -> Result<Vec<AppId>> {
         let state = self.state();
-        Ok(state.applied.union(&state.partial).cloned().collect())
+        let owned: BTreeSet<&AppId> = state.applied.keys().chain(&state.partial).collect();
+        Ok(owned.into_iter().cloned().collect())
     }
 
-    fn problem(&mut self) -> Option<String> {
-        self.state().problem.clone()
+    fn problems(&mut self) -> Problems {
+        self.state().problems.clone()
     }
 }

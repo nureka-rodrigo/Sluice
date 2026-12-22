@@ -7,6 +7,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use sluice_core::{MAX_CAP_BPS, MIN_CAP_BPS};
+
 /// The command finished.
 pub const EXIT_OK: u8 = 0;
 /// The command failed; the reason is on stderr.
@@ -53,6 +55,9 @@ pub enum LimitCommand {
     /// Block the app at this executable path.
     Block(String),
     Unblock(String),
+    /// Cap the app's upload at this many bytes per second.
+    Cap(String, u64),
+    Uncap(String),
     /// Switch admin approval for limit changes on or off.
     Prompt(bool),
 }
@@ -69,7 +74,9 @@ impl fmt::Display for UsageError {
 
 const USAGE: &str = "usage: sluiced [install [--allow-any-path] | uninstall [--purge-data] | \
                      setup [--allow-any-path [--dir <path>]] | start | stop | status [--json] | \
-                     limit block <path> | limit unblock <path> | limit prompt on|off]\n\
+                     limit block <path> | limit unblock <path> |\n\
+                     limit cap <path> <bytes-per-second> | limit uncap <path> |\n\
+                     limit prompt on|off]\n\
                      With no arguments, runs in this console until Ctrl+C.";
 
 fn usage(problem: &str) -> UsageError {
@@ -113,17 +120,29 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, UsageErr
     }
 }
 
-/// `limit block <path>`, `limit unblock <path>` or `limit prompt on|off`.
+/// A cap in bytes per second, when it is one the service accepts.
+fn cap_rate(text: &str) -> Option<u64> {
+    let rate = text.parse().ok()?;
+    (MIN_CAP_BPS..=MAX_CAP_BPS).contains(&rate).then_some(rate)
+}
+
+/// `limit block|unblock|uncap <path>`, `limit cap <path> <bytes-per-second>`
+/// or `limit prompt on|off`.
 fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
     let words: Vec<&str> = rest.iter().map(String::as_str).collect();
     let limit = match words.as_slice() {
         ["block", path] => LimitCommand::Block((*path).to_owned()),
         ["unblock", path] => LimitCommand::Unblock((*path).to_owned()),
+        ["cap", path, rate] if cap_rate(rate).is_some() => {
+            LimitCommand::Cap((*path).to_owned(), cap_rate(rate).unwrap_or_default())
+        }
+        ["uncap", path] => LimitCommand::Uncap((*path).to_owned()),
         ["prompt", "on"] => LimitCommand::Prompt(true),
         ["prompt", "off"] => LimitCommand::Prompt(false),
         _ => {
             return Err(usage(
-                "use limit block <path>, limit unblock <path> or limit prompt on|off",
+                "use limit block <path>, limit unblock <path>, \
+                 limit cap <path> <bytes-per-second>, limit uncap <path> or limit prompt on|off",
             ))
         }
     };
@@ -296,6 +315,14 @@ mod tests {
             Ok(Command::Limit(LimitCommand::Unblock(path.into())))
         );
         assert_eq!(
+            limit(&["limit", "cap", path, "125000"]),
+            Ok(Command::Limit(LimitCommand::Cap(path.into(), 125_000)))
+        );
+        assert_eq!(
+            limit(&["limit", "uncap", path]),
+            Ok(Command::Limit(LimitCommand::Uncap(path.into())))
+        );
+        assert_eq!(
             limit(&["limit", "prompt", "on"]),
             Ok(Command::Limit(LimitCommand::Prompt(true)))
         );
@@ -313,6 +340,10 @@ mod tests {
             &["limit", "block", "a", "b"],
             &["limit", "prompt", "maybe"],
             &["limit", "cap", "a"],
+            &["limit", "cap", "a", "-1"],
+            &["limit", "cap", "a", "1e6"],
+            &["limit", "cap", "a", "7999"],
+            &["limit", "cap", "a", "1250000001"],
         ] {
             let err = parse(args(words)).unwrap_err();
             assert!(err.0.contains("limit block <path>"), "{words:?}: {}", err.0);

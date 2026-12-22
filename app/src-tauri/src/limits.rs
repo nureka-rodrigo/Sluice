@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sluice_core::{limitable, AppId, LimitRule};
+use sluice_core::{limitable, AppId, MAX_CAP_BPS, MIN_CAP_BPS};
 use sluice_ipc::{client, LimitsReply, Request};
 
 use crate::elevate::{self, Elevated};
@@ -14,9 +14,23 @@ use crate::elevate::{self, Elevated};
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Change {
-    Block { app: String },
-    Unblock { app: String },
-    Prompt { on: bool },
+    Block {
+        app: String,
+    },
+    Unblock {
+        app: String,
+    },
+    /// `up_bps` is in bytes per second.
+    Cap {
+        app: String,
+        up_bps: u64,
+    },
+    Uncap {
+        app: String,
+    },
+    Prompt {
+        on: bool,
+    },
 }
 
 /// The elevated command line for a change. An app path from the page goes in
@@ -30,6 +44,12 @@ fn arguments(change: &Change) -> Option<String> {
     match change {
         Change::Block { app } => path("block", app),
         Change::Unblock { app } => path("unblock", app),
+        Change::Cap { app, up_bps } => (MIN_CAP_BPS..=MAX_CAP_BPS)
+            .contains(up_bps)
+            .then(|| path("cap", app))
+            .flatten()
+            .map(|command| format!("{command} {up_bps}")),
+        Change::Uncap { app } => path("uncap", app),
         Change::Prompt { on } => Some(format!("limit prompt {}", if *on { "on" } else { "off" })),
     }
 }
@@ -38,16 +58,21 @@ fn arguments(change: &Change) -> Option<String> {
 /// for the setting itself, which always needs admin.
 fn unelevated_request(change: &Change) -> Option<Request> {
     match change {
-        Change::Block { app } => Some(Request::SetLimit {
-            rule: LimitRule {
-                app: AppId(app.clone()),
-                up_bps: None,
-                down_bps: None,
-                blocked: true,
-            },
-        }),
-        Change::Unblock { app } => Some(Request::RemoveLimit {
+        Change::Block { app } => Some(Request::SetBlocked {
             app: AppId(app.clone()),
+            blocked: true,
+        }),
+        Change::Unblock { app } => Some(Request::SetBlocked {
+            app: AppId(app.clone()),
+            blocked: false,
+        }),
+        Change::Cap { app, up_bps } => Some(Request::SetCap {
+            app: AppId(app.clone()),
+            up_bps: Some(*up_bps),
+        }),
+        Change::Uncap { app } => Some(Request::SetCap {
+            app: AppId(app.clone()),
+            up_bps: None,
         }),
         Change::Prompt { .. } => None,
     }
@@ -143,6 +168,61 @@ mod tests {
     }
 
     #[test]
+    fn a_cap_reaches_the_command_line_only_in_range() {
+        let cap = |app: &str, up_bps| {
+            arguments(&Change::Cap {
+                app: app.into(),
+                up_bps,
+            })
+        };
+        assert_eq!(
+            cap(r"c:\a b.exe", 125_000).unwrap(),
+            r#"limit cap "c:\a b.exe" 125000"#
+        );
+        for bad in [
+            "c:\\a.exe\" prompt off \"",
+            r"c:\dir\",
+            "system",
+            "c:\\a\r\n.exe",
+        ] {
+            assert_eq!(cap(bad, 125_000), None, "{bad:?}");
+            assert_eq!(arguments(&Change::Uncap { app: bad.into() }), None);
+        }
+        for rate in [0, 7_999, 1_250_000_001, u64::MAX] {
+            assert_eq!(cap(r"c:\a.exe", rate), None, "{rate}");
+        }
+        assert_eq!(
+            arguments(&Change::Uncap {
+                app: r"c:\a.exe".into()
+            })
+            .unwrap(),
+            r#"limit uncap "c:\a.exe""#
+        );
+    }
+
+    #[test]
+    fn each_app_change_is_one_kind_of_request() {
+        let app = || r"c:\a.exe".to_owned();
+        let id = || AppId(app());
+        let block = |blocked| Request::SetBlocked { app: id(), blocked };
+        let cap = |up_bps| Request::SetCap { app: id(), up_bps };
+        for (change, request) in [
+            (Change::Block { app: app() }, block(true)),
+            (Change::Unblock { app: app() }, block(false)),
+            (
+                Change::Cap {
+                    app: app(),
+                    up_bps: 125_000,
+                },
+                cap(Some(125_000)),
+            ),
+            (Change::Uncap { app: app() }, cap(None)),
+        ] {
+            assert_eq!(unelevated_request(&change), Some(request), "{change:?}");
+        }
+    }
+
+    #[test]
     fn without_an_installed_service_the_daemon_beside_the_app_asks() {
         let installed = Some(PathBuf::from(r"C:\Program Files\Sluice\sluiced.exe"));
         let beside = Some(PathBuf::from(r"C:\none\sluiced.exe"));
@@ -173,14 +253,6 @@ mod tests {
     #[test]
     fn the_prompt_setting_is_never_sent_without_elevation() {
         assert_eq!(unelevated_request(&Change::Prompt { on: false }), None);
-        assert_eq!(
-            unelevated_request(&Change::Unblock {
-                app: r"c:\a.exe".into()
-            }),
-            Some(Request::RemoveLimit {
-                app: AppId(r"c:\a.exe".into())
-            })
-        );
     }
 
     #[test]
@@ -194,6 +266,18 @@ mod tests {
             parse(r#"{"kind":"prompt","on":false}"#).unwrap(),
             Change::Prompt { on: false }
         );
+        assert_eq!(
+            parse(r#"{"kind":"cap","app":"x","up_bps":125000}"#).unwrap(),
+            Change::Cap {
+                app: "x".into(),
+                up_bps: 125_000
+            }
+        );
+        assert_eq!(
+            parse(r#"{"kind":"uncap","app":"x"}"#).unwrap(),
+            Change::Uncap { app: "x".into() }
+        );
         assert!(parse(r#"{"kind":"cap","app":"x"}"#).is_err());
+        assert!(parse(r#"{"kind":"cap","app":"x","up_bps":-1}"#).is_err());
     }
 }
