@@ -5,7 +5,7 @@
 // side by side. Pass `wide` for a card with many rows or wide controls.
 import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
-import { AppearanceIcon, DataIcon, PowerIcon, ServiceIcon, UpdateIcon, WarningIcon } from "../icons";
+import { AppearanceIcon, BlockIcon, DataIcon, PowerIcon, ServiceIcon, UpdateIcon, WarningIcon } from "../icons";
 import { Segmented, SettingRow, SettingsCard, Switch } from "../SettingsParts";
 import { serviceTone } from "../serviceTone";
 import {
@@ -16,9 +16,12 @@ import {
   RETENTION_TEXT,
   serviceCard,
   STARTUP_NOTE,
+  uninstallText,
   type ServiceAction,
 } from "../settings";
 import type { RateUnit } from "../format";
+import { promptHelper, STOPPED_NOTE } from "../limits";
+import { changeLimit, hasRules, limits, pending } from "../limitsStore";
 import { chooseRateUnit, rateUnit } from "../rateUnitStore";
 import { choosePreference, preference } from "../themeStore";
 import type { ThemePreference } from "../theme";
@@ -184,6 +187,10 @@ export default function Settings(props: Props) {
           </div>
         </Show>
 
+        <Show when={hasRules()}>
+          <p class="settings-note">{STOPPED_NOTE}</p>
+        </Show>
+
         <div class="settings-status" role="status">
           <Show when={busy()}>
             <p class="settings-status__line">
@@ -221,7 +228,7 @@ export default function Settings(props: Props) {
             <div class="settings-confirm__body">
               <p id="settings-confirm-title" class="settings-confirm__title">Remove the Sluice service?</p>
               <p id="settings-confirm-text" class="settings-confirm__text">
-                Sluice will stop recording until you set it up again.
+                {uninstallText(hasRules())}
               </p>
               <label class="settings-check">
                 <input
@@ -242,6 +249,35 @@ export default function Settings(props: Props) {
             </div>
           </div>
         </Show>
+      </SettingsCard>
+
+      <SettingsCard
+        id="settings-limits"
+        title="Limits"
+        icon={<BlockIcon size={24} />}
+        description="Who may block an app or lift a block."
+        wide
+      >
+        <SettingRow
+          label="Ask for admin approval to change limits"
+          labelFor="settings-limit-prompt"
+          helper={promptHelper(limits()?.prompt ?? true)}
+          helperId="settings-limit-prompt-note"
+          note={props.inTauri && limits() === null ? "Could not read this setting." : null}
+          noteTone="error"
+        >
+          <Switch
+            id="settings-limit-prompt"
+            checked={limits()?.prompt ?? true}
+            disabled={!props.inTauri || limits() === null || pending() !== null}
+            describedBy="settings-limit-prompt-note"
+            onChange={(on, input) => {
+              // The switch moves once the service confirms.
+              input.checked = limits()?.prompt ?? true;
+              void changeLimit({ kind: "prompt", on }, "");
+            }}
+          />
+        </SettingRow>
       </SettingsCard>
 
       <SettingsCard

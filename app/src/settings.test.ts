@@ -9,6 +9,7 @@ import {
   RETENTION_TEXT,
   serviceCard,
   STARTUP_NOTE,
+  uninstallText,
   type ServiceAction,
 } from "./settings.ts";
 import type { Elevated, ServiceState } from "./types";
@@ -109,4 +110,9 @@ test("after the run settles, a later change of state clears the result and no ch
   assert.equal(clearsResult(false, "stopped", "running"), true);
   assert.equal(clearsResult(false, null, "stopped"), true);
   assert.equal(clearsResult(false, "not_installed", "not_installed"), false);
+});
+
+test("uninstalling says what happens to blocks only when there are some", () => {
+  assert.equal(uninstallText(false), "Sluice will stop recording until you set it up again.");
+  assert.equal(uninstallText(true), "Sluice will stop recording until you set it up again. Blocks are lifted.");
 });

@@ -7,12 +7,19 @@ import type { Elevated, LimitChange, LimitsReply } from "./types";
 
 /** The service's answer, or `null` while it cannot say. */
 export const [limits, setLimits] = createSignal<LimitsReply | null>(null);
+/**
+ * Whether any app was limited when the service last answered. Kept while it
+ * does not answer: that is when the user needs to hear that blocks stay.
+ */
+export const [hasRules, setHasRules] = createSignal(false);
 /** The app being changed (or `"prompt"`), or `null`. One change at a time. */
 export const [pending, setPending] = createSignal<string | null>(null);
 
 export async function refreshLimits(): Promise<void> {
   try {
-    setLimits(await invoke<LimitsReply>("limits_list"));
+    const reply = await invoke<LimitsReply>("limits_list");
+    setLimits(reply);
+    setHasRules(reply.rules.length > 0);
   } catch {
     setLimits(null);
   }

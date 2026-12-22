@@ -3,6 +3,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { demoSnapshot } from "./demo";
 import { filterApps } from "./filter";
+import { withLimited } from "./limits";
+import { limits, refreshLimits, setLimits } from "./limitsStore";
 import { UpdateIcon, WarningIcon } from "./icons";
 import Shell from "./Shell";
 import { EMPTY, EMPTY_SERIES, onSnapshot, onStatus, seedSeries, type State, type View } from "./store";
@@ -20,6 +22,8 @@ import Settings from "./views/Settings";
 const PNG_DATA_URL = "data:image/png;base64,";
 
 const inTauri = "__TAURI_INTERNALS__" in window;
+/** How often the limits are read, so a change made elsewhere shows. */
+const LIMITS_EVERY_MS = 5000;
 
 export default function App() {
   const [state, setState] = createSignal<State>({
@@ -143,6 +147,16 @@ export default function App() {
   createEffect(() => {
     if (connected()) void refreshService();
   });
+  createEffect(() => {
+    if (!inTauri) return;
+    if (!connected()) {
+      setLimits(null);
+      return;
+    }
+    void refreshLimits();
+    const id = setInterval(() => void refreshLimits(), LIMITS_EVERY_MS);
+    onCleanup(() => clearInterval(id));
+  });
   // The service keeps the last few minutes, so the chart opens with them instead of empty.
   // Read once per connection. A failed read just leaves the chart to fill from live samples.
   let seedRun = 0;
@@ -168,7 +182,8 @@ export default function App() {
       last: l && (l.action === "setup" || l.action === "start") ? { action: l.action, result: l.result } : null,
     });
   });
-  const visibleApps = createMemo(() => filterApps(state().snap.apps, query()));
+  // Limited apps are listed even without traffic, so a block can be lifted.
+  const visibleApps = createMemo(() => filterApps(withLimited(state().snap.apps, limits()), query()));
 
   const openSupport = (e: MouseEvent) => {
     if (!inTauri) return;

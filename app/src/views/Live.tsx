@@ -1,14 +1,18 @@
 import type { JSX } from "solid-js";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Index, Show } from "solid-js";
 import ActivityChart from "../ActivityChart";
+import BlockSwitch from "../BlockSwitch";
 import { filterApps } from "../filter";
 import { formatBytes, formatRate } from "../format";
 import { rateUnit } from "../rateUnitStore";
 import { monthQuery, monthStartLabel, rangeLabel, rangeQuery, replySeries, totals, type RangeId } from "../historyData";
-import { CloseIcon, ConnectionsIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
+import { BlockIcon, CloseIcon, ConnectionsIcon, DataIcon, DownIcon, ExpandIcon, UpIcon } from "../icons";
+import { blockedNote } from "../limits";
+import { limits } from "../limitsStore";
 import { avatarLetter, connectionsCard, peakLine, topApps } from "../live";
 import Loading from "../Loading";
 import RangeButtons from "../RangeButtons";
+import { createSteadyRows } from "../steadyRows";
 import { EMPTY_SERIES, type Series } from "../store";
 import type { AppStat, Snapshot } from "../types";
 import { createHistory } from "../useHistory";
@@ -136,7 +140,11 @@ export default function Live(props: Props) {
     const reply = month.data();
     return reply ? totals(reply) : null;
   });
-  const top = createMemo(() => topApps(filterApps(props.snap.apps, props.query), TOP_N));
+  const steady = createSteadyRows(
+    () => filterApps(props.snap.apps, props.query),
+    () => props.query,
+  );
+  const top = createMemo(() => topApps(steady.rows(), TOP_N));
   // Blank rows that keep the Top apps card TOP_N rows tall.
   const blanks = createMemo(() => Array.from({ length: TOP_N - top().length }));
 
@@ -216,6 +224,24 @@ export default function Live(props: Props) {
             />
           )}
         </Show>
+        <Show when={blockedNote(limits())}>
+          {(note) => (
+            <button
+              type="button"
+              class="stat card stat--action"
+              aria-label={`Limited apps: ${note()}. Opens the Apps screen.`}
+              onClick={props.onSeeAll}
+            >
+              <StatBody
+                icon={<BlockIcon size={24} />}
+                tone="primary"
+                label="Limited apps"
+                value={String(limits()?.rules.length ?? 0)}
+                note={note()}
+              />
+            </button>
+          )}
+        </Show>
       </section>
 
       <section class="live-row">
@@ -249,39 +275,45 @@ export default function Live(props: Props) {
                 <col />
                 <col class="col-num" />
                 <col class="col-num" />
+                <col class="col-switch" />
               </colgroup>
               <thead>
                 <tr>
                   <th>App</th>
                   <th class="num">↓ Down</th>
                   <th class="num">↑ Up</th>
+                  <th class="num">Block</th>
                 </tr>
               </thead>
-              <tbody>
-                <For each={top()}>
+              <tbody {...steady.handlers}>
+                <Index each={top()}>
                   {(a) => (
                     <tr>
                       <td>
                         <div class="top-apps__app">
                           <span class="avatar" aria-hidden="true">
-                            <Show when={props.icons.get(a.app)} fallback={avatarLetter(a.name)}>
+                            <Show when={props.icons.get(a().app)} fallback={avatarLetter(a().name)}>
                               {(url) => <img src={url()} width={24} height={24} alt="" />}
                             </Show>
                           </span>
-                          <span class="top-apps__name" title={a.app}>{a.name}</span>
+                          <span class="top-apps__name" title={a().app}>{a().name}</span>
                         </div>
                       </td>
-                      <td class="num down">{formatRate(a.rate.down_bps, rateUnit())}</td>
-                      <td class="num up">{formatRate(a.rate.up_bps, rateUnit())}</td>
+                      <td class="num down">{formatRate(a().rate.down_bps, rateUnit())}</td>
+                      <td class="num up">{formatRate(a().rate.up_bps, rateUnit())}</td>
+                      <td class="num">
+                        <BlockSwitch app={a().app} name={a().name} connected={props.connected} compact />
+                      </td>
                     </tr>
                   )}
-                </For>
+                </Index>
                 <For each={blanks()}>
                   {() => (
                     <tr class="top-apps__pad" aria-hidden="true">
                       <td><span class="top-apps__spacer" /></td>
                       <td class="num" />
                       <td class="num" />
+                      <td />
                     </tr>
                   )}
                 </For>

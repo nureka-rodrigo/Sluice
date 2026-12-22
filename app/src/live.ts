@@ -25,6 +25,21 @@ export function topApps(apps: AppStat[], n: number): AppStat[] {
   return apps.slice(0, n);
 }
 
+/**
+ * `latest` in the order of `shown`, newcomers last. A row that left the list
+ * stays with no speed. Used while the user points at the rows, so the row
+ * under the pointer stays the same app.
+ */
+export function holdOrder(shown: AppStat[], latest: AppStat[]): AppStat[] {
+  const left = new Map(latest.map((a) => [a.app, a]));
+  const rows = shown.map((a) => {
+    const now = left.get(a.app);
+    left.delete(a.app);
+    return now ?? { ...a, rate: { up_bps: 0, down_bps: 0 } };
+  });
+  return [...rows, ...left.values()];
+}
+
 /** First letter or digit of a name, upper-cased; "?" when it has none. */
 export function avatarLetter(name: string): string {
   const m = name.match(/[\p{L}\p{N}]/u);

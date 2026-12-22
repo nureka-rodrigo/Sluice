@@ -11,6 +11,7 @@ import {
   followRange,
   formatAxisTime,
   formatClockSeconds,
+  holdOrder,
   holdScale,
   LIVE_DELAY_S,
   LIVE_SPAN_S,
@@ -260,4 +261,22 @@ test("easeTop starts at its target and then closes on it without overshooting", 
   }
   assert.equal(easeTop(99.95, 100, 16), 100, "close enough is there");
   assert.equal(easeTop(100, 50, 0), 100, "no time, no move");
+});
+
+test("held rows keep their places while their numbers move", () => {
+  const row = (app: string, down: number) => ({
+    app,
+    name: app,
+    pids: [1],
+    rate: { up_bps: 0, down_bps: down },
+    total: { up: 0, down },
+  });
+  const shown = [row("a", 9), row("b", 5)];
+  // b overtook a and c appeared: a and b stay put, c goes last.
+  assert.deepEqual(holdOrder(shown, [row("b", 20), row("c", 7), row("a", 1)]), [row("a", 1), row("b", 20), row("c", 7)]);
+  // An app that left the list keeps its row, so the ones below do not move up.
+  assert.deepEqual(holdOrder(shown, [row("b", 5)]), [
+    { ...row("a", 9), rate: { up_bps: 0, down_bps: 0 } },
+    row("b", 5),
+  ]);
 });
