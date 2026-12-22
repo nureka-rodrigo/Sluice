@@ -5,7 +5,9 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sluice_core::{limitable, AppId, Lockdown, Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
+use sluice_core::{
+    limitable, profile_name_ok, AppId, Lockdown, Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS,
+};
 use sluice_ipc::{client, LimitsReply, Request};
 
 use crate::elevate::{self, Elevated};
@@ -44,6 +46,22 @@ pub enum Change {
     BlockNew {
         on: bool,
     },
+    ProfileSave {
+        name: String,
+    },
+    ProfileApply {
+        name: String,
+    },
+    ProfileDelete {
+        name: String,
+    },
+    /// Switch to it when the network of now is joined.
+    ProfileHere {
+        name: String,
+    },
+    ProfileAway {
+        name: String,
+    },
     Prompt {
         on: bool,
     },
@@ -57,7 +75,17 @@ fn arguments(change: &Change) -> Option<String> {
     let path = |verb: &str, app: &str| {
         limitable(&AppId(app.to_owned())).then(|| format!("limit {verb} \"{app}\""))
     };
+    // A good name has no quote and no backslash, so in quotes it stays one
+    // argument too.
+    let profile = |verb: &str, name: &str| {
+        profile_name_ok(name).then(|| format!("limit profile {verb} \"{name}\""))
+    };
     match change {
+        Change::ProfileSave { name } => profile("save", name),
+        Change::ProfileApply { name } => profile("apply", name),
+        Change::ProfileDelete { name } => profile("delete", name),
+        Change::ProfileHere { name } => profile("here", name),
+        Change::ProfileAway { name } => profile("away", name),
         Change::Block { app } => path("block", app),
         Change::Unblock { app } => path("unblock", app),
         Change::Cap { app, up_bps } => (MIN_CAP_BPS..=MAX_CAP_BPS)
@@ -135,6 +163,17 @@ fn unelevated_request(change: &Change) -> Option<Request> {
         }),
         Change::Lockdown { on } => Some(Request::SetLockdown { on: *on }),
         Change::BlockNew { on } => Some(Request::SetBlockNew { on: *on }),
+        Change::ProfileSave { name } => Some(Request::SaveProfile { name: name.clone() }),
+        Change::ProfileApply { name } => Some(Request::ApplyProfile { name: name.clone() }),
+        Change::ProfileDelete { name } => Some(Request::DeleteProfile { name: name.clone() }),
+        Change::ProfileHere { name } => Some(Request::BindProfile {
+            name: name.clone(),
+            here: true,
+        }),
+        Change::ProfileAway { name } => Some(Request::BindProfile {
+            name: name.clone(),
+            here: false,
+        }),
         Change::Prompt { .. } => None,
     }
 }
@@ -210,6 +249,22 @@ pub async fn limits_change(change: Change) -> Elevated {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_name_stays_one_argument() {
+        let save = |name: &str| {
+            arguments(&Change::ProfileSave {
+                name: name.to_owned(),
+            })
+        };
+        assert_eq!(
+            save("Phone hotspot").unwrap(),
+            r#"limit profile save "Phone hotspot""#
+        );
+        for bad in ["a\" b", r"a\", ""] {
+            assert_eq!(save(bad), None);
+        }
+    }
 
     #[test]
     fn the_elevated_command_line_is_built_only_from_checked_values() {

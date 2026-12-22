@@ -191,7 +191,12 @@ where
             loop {
                 every.tick().await;
                 let limits = limits.clone();
-                let _ = tokio::task::spawn_blocking(move || limits.tick()).await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    // First, so a switched set of limits has its schedules run.
+                    limits.follow_network(&joined_networks());
+                    limits.tick();
+                })
+                .await;
             }
         });
     }
@@ -470,6 +475,20 @@ fn limits_for(history: Option<&History>) -> Option<Limits> {
 #[cfg(not(windows))]
 fn limits_for(_history: Option<&History>) -> Option<Limits> {
     None
+}
+
+/// The networks this PC is on, each with its id and name.
+#[cfg(windows)]
+fn joined_networks() -> Vec<(String, String)> {
+    sluice_limit_win::connected_networks()
+        .into_iter()
+        .map(|n| (n.id, n.name))
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn joined_networks() -> Vec<(String, String)> {
+    Vec::new()
 }
 
 type Platform = (

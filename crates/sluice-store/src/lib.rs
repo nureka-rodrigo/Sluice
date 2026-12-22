@@ -10,12 +10,14 @@
 //! calendar. Schema v1 keyed days by UTC; nothing ever wrote it.
 
 mod alerts;
+mod profiles;
 mod traffic;
 
 pub use alerts::{
     program_key, Alert, AlertKind, SettingValue, ALERT_KEEP_DAYS, MAX_ALERTS, MAX_ALERT_ROWS,
     UPLOAD_HISTORY_DAYS,
 };
+pub use profiles::StoredProfile;
 
 pub use traffic::{
     HostUsage, KindUsage, OpenMinute, Scope, ScopeTotals, Totals, TrafficFilter, TrafficQuery,
@@ -28,7 +30,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use sluice_core::{Period, Quota, Schedule};
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 10;
+pub const SCHEMA_VERSION: i64 = 11;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -146,6 +148,25 @@ CREATE TABLE IF NOT EXISTS limit_quotas (
 CREATE TABLE IF NOT EXISTS new_blocks (
     app  TEXT PRIMARY KEY,
     done INTEGER NOT NULL -- 1 once the block is saved
+);
+-- Schema v11: saved sets of limits, and the network each one is for.
+CREATE TABLE IF NOT EXISTS profiles (
+    name         TEXT PRIMARY KEY COLLATE NOCASE,
+    network      TEXT,
+    network_name TEXT
+);
+CREATE TABLE IF NOT EXISTS profile_limits (
+    profile  TEXT NOT NULL COLLATE NOCASE,
+    app      TEXT NOT NULL,
+    name     TEXT NOT NULL,
+    blocked  INTEGER NOT NULL,
+    up_bps   INTEGER,
+    from_min INTEGER,
+    to_min   INTEGER,
+    days     INTEGER,
+    bytes    INTEGER,
+    period   INTEGER,
+    PRIMARY KEY (profile, app)
 );
 -- Schema v10: every value the watched system settings have held.
 CREATE TABLE IF NOT EXISTS seen_settings (
@@ -273,6 +294,70 @@ pub struct Store {
     conn: Connection,
 }
 
+/// A limit from the columns `limits` selects, in that order.
+fn limit_row(r: &rusqlite::Row) -> rusqlite::Result<StoredLimit> {
+    Ok(StoredLimit {
+        app: r.get(0)?,
+        name: r.get(1)?,
+        blocked: r.get(2)?,
+        up_bps: r.get::<_, Option<i64>>(3)?.map(|v| v.max(0) as u64),
+        schedule: match (r.get(4)?, r.get(5)?, r.get(6)?) {
+            (Some(from), Some(to), Some(days)) => Some(Schedule { from, to, days }),
+            _ => None,
+        },
+        quota: match (r.get::<_, Option<i64>>(7)?, r.get::<_, Option<i64>>(8)?) {
+            (Some(bytes), Some(period)) => Some(Quota {
+                bytes: u64::try_from(bytes).unwrap_or(0),
+                period: if period == 0 {
+                    Period::Day
+                } else {
+                    Period::Month
+                },
+            }),
+            _ => None,
+        },
+    })
+}
+
+/// Write a limit and what it waits for. The caller holds a transaction.
+fn write_limit(conn: &rusqlite::Connection, limit: &StoredLimit) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO limits (app, name, blocked, up_bps) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            limit.app,
+            limit.name,
+            limit.blocked,
+            limit.up_bps.map(clamp)
+        ],
+    )?;
+    match limit.schedule {
+        Some(s) => conn.execute(
+            "INSERT OR REPLACE INTO limit_schedules (app, from_min, to_min, days)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![limit.app, s.from, s.to, s.days],
+        )?,
+        None => conn.execute(
+            "DELETE FROM limit_schedules WHERE app = ?1",
+            params![limit.app],
+        )?,
+    };
+    match limit.quota {
+        Some(q) => conn.execute(
+            "INSERT OR REPLACE INTO limit_quotas (app, bytes, period) VALUES (?1, ?2, ?3)",
+            params![
+                limit.app,
+                clamp(q.bytes),
+                i64::from(q.period == Period::Month)
+            ],
+        )?,
+        None => conn.execute(
+            "DELETE FROM limit_quotas WHERE app = ?1",
+            params![limit.app],
+        )?,
+    };
+    Ok(())
+}
+
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Self::init(Connection::open(path)?)
@@ -316,69 +401,14 @@ impl Store {
              LEFT JOIN limit_quotas USING (app)
              ORDER BY app",
         )?;
-        let rows = statement.query_map([], |r| {
-            Ok(StoredLimit {
-                app: r.get(0)?,
-                name: r.get(1)?,
-                blocked: r.get(2)?,
-                up_bps: r.get::<_, Option<i64>>(3)?.map(|v| v.max(0) as u64),
-                schedule: match (r.get(4)?, r.get(5)?, r.get(6)?) {
-                    (Some(from), Some(to), Some(days)) => Some(Schedule { from, to, days }),
-                    _ => None,
-                },
-                quota: match (r.get::<_, Option<i64>>(7)?, r.get::<_, Option<i64>>(8)?) {
-                    (Some(bytes), Some(period)) => Some(Quota {
-                        bytes: u64::try_from(bytes).unwrap_or(0),
-                        period: if period == 0 {
-                            Period::Day
-                        } else {
-                            Period::Month
-                        },
-                    }),
-                    _ => None,
-                },
-            })
-        })?;
+        let rows = statement.query_map([], limit_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Add a limit, or replace the one for the same path.
     pub fn put_limit(&self, limit: &StoredLimit) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute(
-            "INSERT OR REPLACE INTO limits (app, name, blocked, up_bps) VALUES (?1, ?2, ?3, ?4)",
-            params![
-                limit.app,
-                limit.name,
-                limit.blocked,
-                limit.up_bps.map(clamp)
-            ],
-        )?;
-        match limit.schedule {
-            Some(s) => tx.execute(
-                "INSERT OR REPLACE INTO limit_schedules (app, from_min, to_min, days)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![limit.app, s.from, s.to, s.days],
-            )?,
-            None => tx.execute(
-                "DELETE FROM limit_schedules WHERE app = ?1",
-                params![limit.app],
-            )?,
-        };
-        match limit.quota {
-            Some(q) => tx.execute(
-                "INSERT OR REPLACE INTO limit_quotas (app, bytes, period) VALUES (?1, ?2, ?3)",
-                params![
-                    limit.app,
-                    clamp(q.bytes),
-                    i64::from(q.period == Period::Month)
-                ],
-            )?,
-            None => tx.execute(
-                "DELETE FROM limit_quotas WHERE app = ?1",
-                params![limit.app],
-            )?,
-        };
+        write_limit(&tx, limit)?;
         tx.commit()?;
         Ok(())
     }

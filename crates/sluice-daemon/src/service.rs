@@ -567,6 +567,10 @@ fn limit_request(limit: LimitCommand) -> Request {
             quota,
         },
         LimitCommand::Lockdown(on) => Request::SetLockdown { on },
+        LimitCommand::SaveProfile(name) => Request::SaveProfile { name },
+        LimitCommand::ApplyProfile(name) => Request::ApplyProfile { name },
+        LimitCommand::DeleteProfile(name) => Request::DeleteProfile { name },
+        LimitCommand::BindProfile(name, here) => Request::BindProfile { name, here },
         LimitCommand::BlockNew(on) => Request::SetBlockNew { on },
         LimitCommand::Prompt(on) => Request::SetLimitPrompt { on },
     }

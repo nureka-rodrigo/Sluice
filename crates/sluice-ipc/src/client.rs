@@ -686,6 +686,8 @@ mod tests {
     #[tokio::test]
     async fn the_limits_are_read() {
         let reply = LimitsReply {
+            profiles: Vec::new(),
+            network: None,
             rules: Vec::new(),
             block_new: false,
             block_new_from: None,

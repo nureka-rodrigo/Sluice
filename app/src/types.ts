@@ -254,8 +254,20 @@ export interface LimitStatus {
 /** How much of the network the lockdown rules block: `partial` is one direction. */
 export type LockdownRules = "off" | "partial" | "on";
 
+/** A saved set of limits. */
+export interface Profile {
+  name: string;
+  /** How many programs it limits. */
+  apps: number;
+  /** The network it is switched to on, by name. */
+  network: string | null;
+}
+
 export interface LimitsReply {
   rules: LimitStatus[];
+  profiles?: Profile[];
+  /** The name of the network this PC is on. */
+  network?: string | null;
   /** Programs are blocked when they first go online. */
   block_new?: boolean;
   /** Unix seconds from which they are, during the first day. */
@@ -297,6 +309,7 @@ export type LimitChange =
   | { kind: "quota"; app: string; quota: Quota | null }
   | { kind: "lockdown"; on: boolean }
   | { kind: "block_new"; on: boolean }
+  | { kind: "profile_save" | "profile_apply" | "profile_delete" | "profile_here" | "profile_away"; name: string }
   | { kind: "prompt"; on: boolean };
 
 /** What the Rust side keeps in `prefs.json`. */

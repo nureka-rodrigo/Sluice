@@ -103,6 +103,19 @@ pub fn limitable(app: &AppId) -> bool {
     !file.is_empty() && !NEVER.iter().any(|n| file.eq_ignore_ascii_case(n))
 }
 
+/// The most saved sets of limits.
+pub const MAX_PROFILES: usize = 20;
+
+/// Whether `name` may name a saved set of limits. It goes into a command line
+/// in quotes, so it has no quote and no backslash.
+pub fn profile_name_ok(name: &str) -> bool {
+    (1..=40).contains(&name.chars().count())
+        && name.trim() == name
+        && !name
+            .chars()
+            .any(|c| c.is_control() || c == '"' || c == '\\')
+}
+
 /// `path` in lower case, one character for one. A character whose lower case
 /// would not turn back into it is kept, because Windows takes the result for
 /// another file (İ, the Kelvin sign).

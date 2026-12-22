@@ -126,3 +126,13 @@ Do these on a PC you can reach in person.
 ## Unsigned program warning
 
 - [ ] A new-app alert for an unsigned program says so, in the toast and in the list. One for a signed program (a browser, a Windows tool) says nothing more.
+
+
+
+## Limit profiles
+
+- [ ] Saving, switching and deleting each ask for admin approval once, and a decline changes nothing.
+- [ ] Switching lifts limits the profile does not have and puts back those it has, times and daily amounts included.
+- [ ] A profile set for a phone hotspot switches within a minute of joining it, also with Sluice closed, and not again after sleep or a restart.
+- [ ] A VPN or virtual adapter does not keep switching profiles.
+- [ ] `sluiced limit profile save "Phone hotspot"` from an elevated prompt works.

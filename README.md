@@ -20,6 +20,7 @@
 - **Quotas.** A block or a cap can wait until the app has used an amount you set, in a day or a month, then apply until the next one starts.
 - **Unsigned programs are marked.** A new-app alert says when the program carries no publisher's signature, or has changed since it was signed. Windows checks it on the PC.
 - **Network settings watch.** An alert when a DNS server set by hand, a proxy or a hosts file line appears that this PC has not had before. Sluice reads them on the PC and asks nothing of the network.
+- **Limit profiles.** Keep your limits as a set, such as Home or Phone hotspot, and switch by hand or when that network is joined.
 - **Block new programs.** Off unless you switch it on in Settings. A program that goes online for the first time is then blocked until you press Unblock in Alerts. The block lands within a minute of the first connection, not before it. What comes with Windows is let through, and so is everything Sluice saw during its first day.
 - **Lockdown.** One button cuts every program off from the network, and it stays cut off, after a restart too, until you restore it. Windows asks for admin approval like for a block. To restore it without the app, run `sluiced limit lockdown off` from an administrator terminal. It works even when the service is stopped. If you remove the two **Sluice lockdown** rules in Windows Firewall by hand instead, run that command too, or the service puts them back.
 - **What caused a spike.** Click a moment on the Traffic graph and the lists below show the apps, hosts and traffic types of just then.

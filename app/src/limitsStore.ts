@@ -1,7 +1,7 @@
 // The limits as Solid signals, and the Tauri calls around them.
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
-import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, promptFailed, type LockdownView } from "./limits.ts";
+import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, profileFailed, promptFailed, type LockdownView } from "./limits.ts";
 import { waitingText } from "./schedule.ts";
 import { showToast } from "./toastStore.ts";
 import type { Elevated, LimitChange, LimitsReply, LockdownRules } from "./types";
@@ -48,10 +48,17 @@ export async function changeLimit(change: LimitChange, name: string, also?: stri
     const message =
       change.kind === "prompt" || change.kind === "block_new"
         ? promptFailed(result)
+        : "name" in change
+          ? profileFailed(change.name, change.kind, result)
         : change.kind === "lockdown"
           ? lockdownFailed(change.on, result)
           : changeFailed(name, change.kind, result);
     await refreshLimits();
+    if ("name" in change) {
+      if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
+      else if (change.kind === "profile_apply") showToast(`Switched to ${change.name}.`, "info");
+      return;
+    }
     if (change.kind === "lockdown") {
       // A restore can fail to be saved and still have happened.
       const restored = !change.on && result.result === "failed" && lockdown().rules === "off";

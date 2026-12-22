@@ -2,7 +2,7 @@
 // No Solid or Tauri imports, so Node's type stripping can run the tests.
 import { alertWhen } from "./alerts.ts";
 import type { RateUnit } from "./format.ts";
-import type { AppStat, Elevated, LimitStatus, LimitsReply, LockdownRules } from "./types";
+import type { AppStat, Elevated, LimitStatus, LimitsReply, LockdownRules, Profile } from "./types";
 
 /** As `limitable` in sluice-core. The service decides: this only hides switches. */
 const MAX_PATH_CHARS = 1024;
@@ -158,6 +158,46 @@ export function promptFailed(result: Elevated): string | null {
     case "no_daemon_exe":
       return NO_DAEMON;
   }
+}
+
+const PROFILE_FAILED = {
+  profile_save: "save",
+  profile_apply: "switch to",
+  profile_delete: "delete",
+  profile_here: "set the network for",
+  profile_away: "stop switching to",
+} as const;
+
+export type ProfileChange = keyof typeof PROFILE_FAILED;
+
+/** The same for a saved set of limits. */
+export function profileFailed(name: string, change: ProfileChange, result: Elevated): string | null {
+  switch (result.result) {
+    case "done":
+      return null;
+    case "cancelled":
+      return "The change was cancelled.";
+    case "failed":
+      return `Could not ${PROFILE_FAILED[change]} ${name} (code ${result.code}).`;
+    case "no_daemon_exe":
+      return NO_DAEMON;
+  }
+}
+
+/** `sluice_core::MAX_PROFILES`. */
+export const MAX_PROFILES = 20;
+
+/** Why `name` cannot name a profile, as `sluice_core::profile_name_ok` judges it. */
+export function profileNameRefusal(name: string): string | null {
+  if (name === "") return "Give it a name.";
+  return [...name].length > 40 || /["\\\p{Cc}]/u.test(name) ? "Use up to 40 characters, without quotes or backslashes." : null;
+}
+
+/** Under a profile's name. */
+export function profileHelper(p: Profile, network: string | null | undefined): string {
+  const apps = p.apps === 0 ? "No limits." : `Limits ${p.apps} ${p.apps === 1 ? "program" : "programs"}.`;
+  if (p.network === null) return apps;
+  return `${apps} Switches on when you join ${p.network}${p.network === network ? ", where you are now" : ""}.`;
 }
 
 /** The same for cutting everything off, or restoring it. */

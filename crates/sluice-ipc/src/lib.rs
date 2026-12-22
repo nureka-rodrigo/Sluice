@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -113,6 +113,23 @@ pub enum Request {
     SetBlockNew {
         on: bool,
     },
+    /// Keep the limits of now as a profile. Answered like
+    /// [`Request::SetBlocked`], as are the three below.
+    SaveProfile {
+        name: String,
+    },
+    /// Make the limits those of a profile.
+    ApplyProfile {
+        name: String,
+    },
+    DeleteProfile {
+        name: String,
+    },
+    /// Switch to the profile when the network of now is joined, or stop.
+    BindProfile {
+        name: String,
+        here: bool,
+    },
     /// Lift an app's block and cap. Answered like [`Request::SetBlocked`].
     RemoveLimit {
         app: AppId,
@@ -192,10 +209,24 @@ pub struct LimitStatus {
     pub for_new: bool,
 }
 
+/// A saved set of limits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileInfo {
+    pub name: String,
+    /// How many programs it limits.
+    pub apps: u32,
+    /// The network it is switched to on, by name.
+    pub network: Option<String>,
+}
+
 /// The answer to [`Request::Limits`].
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LimitsReply {
     pub rules: Vec<LimitStatus>,
+    /// Saved sets of limits, by name.
+    pub profiles: Vec<ProfileInfo>,
+    /// The name of the network this PC is on.
+    pub network: Option<String>,
     /// Programs are blocked when they first go online.
     pub block_new: bool,
     /// Unix seconds from which they are, while the quiet day after a fresh
@@ -644,6 +675,8 @@ mod tests {
         }
         let sent = Response::Limits {
             reply: LimitsReply {
+                profiles: Vec::new(),
+                network: None,
                 rules: vec![LimitStatus {
                     app: r"c:\a.exe".into(),
                     name: "a".into(),
@@ -728,7 +761,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":14,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":15,"daemon_version":"1.2.3"}"#
         );
     }
 

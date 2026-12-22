@@ -24,6 +24,7 @@ import {
 } from "../settings";
 import type { RateUnit } from "../format";
 import { blockNewHelper, promptHelper, STOPPED_NOTE } from "../limits";
+import ProfilesCard from "./ProfilesCard";
 import { changeLimit, hasRules, limits, pending } from "../limitsStore";
 import { chooseRateUnit, rateUnit } from "../rateUnitStore";
 import { choosePreference, preference } from "../themeStore";
@@ -322,6 +323,8 @@ export default function Settings(props: Props) {
           />
         </SettingRow>
       </SettingsCard>
+
+      <ProfilesCard inTauri={props.inTauri} />
 
       <SettingsCard
         id="settings-appearance"
