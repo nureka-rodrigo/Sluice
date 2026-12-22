@@ -1,7 +1,7 @@
 // The limits as Solid signals, and the Tauri calls around them.
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
-import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, promptFailed, type LockdownView } from "./limits.ts";
+import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, profileFailed, promptFailed, type LockdownView } from "./limits.ts";
 import { waitingText } from "./schedule.ts";
 import { showToast } from "./toastStore.ts";
 import type { Elevated, LimitChange, LimitsReply, LockdownRules } from "./types";
@@ -38,8 +38,8 @@ export async function refreshLimits(): Promise<void> {
 
 /** Make one change. `also` is added to what is said when it went through, as
  * only one message shows at a time. */
-export async function changeLimit(change: LimitChange, name: string, also?: string): Promise<void> {
-  if (pending() !== null) return;
+export async function changeLimit(change: LimitChange, name: string, also?: string): Promise<boolean> {
+  if (pending() !== null) return false;
   setPending("app" in change ? change.app : change.kind);
   try {
     const result = await invoke<Elevated>("limits_change", { change }).catch(
@@ -48,10 +48,17 @@ export async function changeLimit(change: LimitChange, name: string, also?: stri
     const message =
       change.kind === "prompt" || change.kind === "block_new"
         ? promptFailed(result)
+        : "name" in change
+          ? profileFailed(change.name, change.kind, result)
         : change.kind === "lockdown"
           ? lockdownFailed(change.on, result)
           : changeFailed(name, change.kind, result);
     await refreshLimits();
+    if ("name" in change) {
+      if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
+      else if (change.kind === "profile_apply") showToast(`Switched to ${change.name}.`, "info");
+      return result.result === "done";
+    }
     if (change.kind === "lockdown") {
       // A restore can fail to be saved and still have happened.
       const restored = !change.on && result.result === "failed" && lockdown().rules === "off";
@@ -60,10 +67,10 @@ export async function changeLimit(change: LimitChange, name: string, also?: stri
       else if (change.on && lockdown().rules !== "on") {
         showToast(lockdown().problem ?? "Cutting off the network is not in effect.", "error");
       }
-      return;
+      return result.result === "done";
     }
     if (message) showToast(message, result.result === "cancelled" ? "info" : "error");
-    if (result.result !== "done") return;
+    if (result.result !== "done") return false;
     // Accepted and still not in effect: say why, wherever it was pressed. A
     // limit that waits for its hours or amount changes nothing now either.
     let why: string | null = null;
@@ -76,6 +83,7 @@ export async function changeLimit(change: LimitChange, name: string, also?: stri
     }
     const said = [why ?? waits, also].filter(Boolean).join(" ");
     if (said) showToast(said, why ? "error" : "info");
+    return true;
   } finally {
     setPending(null);
   }

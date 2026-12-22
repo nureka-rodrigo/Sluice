@@ -195,6 +195,21 @@ where
             }
         });
     }
+    if let Some(limits) = limits.clone() {
+        // On its own, so a network service that hangs stops nothing else.
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(10));
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                every.tick().await;
+                let limits = limits.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    limits.follow_network(&joined_networks());
+                })
+                .await;
+            }
+        });
+    }
     let server = tokio::spawn(server::run(
         listener,
         rx,
@@ -470,6 +485,20 @@ fn limits_for(history: Option<&History>) -> Option<Limits> {
 #[cfg(not(windows))]
 fn limits_for(_history: Option<&History>) -> Option<Limits> {
     None
+}
+
+/// The networks this PC is on, each with its id and name.
+#[cfg(windows)]
+fn joined_networks() -> Vec<(String, String)> {
+    sluice_limit_win::connected_networks()
+        .into_iter()
+        .map(|n| (n.id, n.name))
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn joined_networks() -> Vec<(String, String)> {
+    Vec::new()
 }
 
 type Platform = (

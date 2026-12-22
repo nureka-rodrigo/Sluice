@@ -173,6 +173,10 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin + Caller>(
             | Request::SetQuota { .. }
             | Request::SetLockdown { .. }
             | Request::SetBlockNew { .. }
+            | Request::SaveProfile { .. }
+            | Request::ApplyProfile { .. }
+            | Request::DeleteProfile { .. }
+            | Request::BindProfile { .. }
             | Request::Limits
             | Request::SetLimitPrompt { .. } => {
                 // Asked here, after reading from the client, as the check
@@ -225,6 +229,18 @@ async fn limit_response(limits: Option<Limits>, request: Request, admin: bool) -
             Request::SetBlockNew { on } => {
                 allowed(may_change(limits.prompt(), admin)).and_then(|()| limits.set_block_new(on))
             }
+            Request::SaveProfile { name } => allowed(may_change(limits.prompt(), admin))
+                .and_then(|()| limits.save_profile(&name)),
+            Request::ApplyProfile { name } => allowed(may_change(limits.prompt(), admin))
+                .and_then(|()| limits.apply_profile(&name)),
+            Request::DeleteProfile { name } => allowed(may_change(limits.prompt(), admin))
+                .and_then(|()| limits.delete_profile(&name)),
+            Request::BindProfile { name, here } => allowed(may_change(limits.prompt(), admin))
+                .and_then(|()| {
+                    // The network may have changed since the last read.
+                    limits.note_networks(&crate::joined_networks());
+                    limits.bind_profile(&name, here)
+                }),
             // The setting itself always needs an administrator.
             Request::SetLimitPrompt { on } => allowed(admin).and_then(|()| limits.set_prompt(on)),
             _ => Err(UNAVAILABLE.to_owned()),
@@ -334,6 +350,10 @@ fn request_name(request: &Request) -> &'static str {
         Request::SetSchedule { .. } => "SetSchedule",
         Request::SetQuota { .. } => "SetQuota",
         Request::SetLockdown { .. } => "SetLockdown",
+        Request::SaveProfile { .. } => "SaveProfile",
+        Request::ApplyProfile { .. } => "ApplyProfile",
+        Request::DeleteProfile { .. } => "DeleteProfile",
+        Request::BindProfile { .. } => "BindProfile",
         Request::SetBlockNew { .. } => "SetBlockNew",
         Request::RemoveLimit { .. } => "RemoveLimit",
         Request::Limits => "Limits",

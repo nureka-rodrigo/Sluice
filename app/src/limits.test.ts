@@ -1,28 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  BLOCK_HINT,
-  blockDidNothing,
-  CAP_PRESETS,
-  blockNewHelper,
-  capDidNothing,
-  capFromField,
-  capFromSlider,
-  capLabel,
-  capRefusal,
-  capToField,
-  changeFailed,
-  lockdownFailed,
-  lockdownText,
-  limitable,
-  limitOf,
-  limitsNote,
-  promptFailed,
-  promptHelper,
-  sliderFromCap,
-  STOPPED_NOTE,
-  withLimited,
-} from "./limits.ts";
+import { BLOCK_HINT, blockDidNothing, CAP_PRESETS, blockNewHelper, capDidNothing, capFromField, capFromSlider, capLabel, capRefusal, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
 import type { AppStat, LimitsReply, LimitStatus } from "./types";
 
 function rule(app: string, extra: Partial<LimitStatus> = {}): LimitStatus {
@@ -220,3 +198,15 @@ test("blocking new programs says when it starts", () => {
   const from = new Date(2026, 0, 6, 14, 5).getTime() / 1000;
   assert.ok(blockNewHelper(from, now).endsWith("Programs seen before then are allowed."));
 });
+
+test("a profile's name and line", () => {
+  assert.equal(profileNameRefusal("Phone hotspot"), null);
+  for (const bad of ["", 'a"b', "a\\b", "a\tb", "x".repeat(41)]) assert.notEqual(profileNameRefusal(bad), null, bad);
+  assert.equal(profileHelper({ name: "H", apps: 0, network: null }, "Wi-Fi"), "No limits.");
+  assert.equal(
+    profileHelper({ name: "H", apps: 1, network: "Wi-Fi" }, "Wi-Fi"),
+    "Limits 1 program. Switches on when you join Wi-Fi, where you are now.",
+  );
+  assert.equal(profileHelper({ name: "H", apps: 3, network: "Cafe" }, null), "Limits 3 programs. Switches on when you join Cafe.");
+});
+

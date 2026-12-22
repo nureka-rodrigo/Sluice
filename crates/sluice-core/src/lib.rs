@@ -10,8 +10,8 @@ pub mod traits;
 pub mod types;
 
 pub use limit::{
-    limitable, lower_path, version_key, Period, Quota, Schedule, MAX_CAP_BPS, MAX_QUOTA,
-    MIN_CAP_BPS, MIN_QUOTA,
+    limitable, lower_path, profile_name_ok, version_key, Period, Quota, Schedule, MAX_CAP_BPS,
+    MAX_PROFILES, MAX_QUOTA, MIN_CAP_BPS, MIN_QUOTA,
 };
 pub use net::{
     canonical, is_local_network, traffic_kind, FlowDelta, FlowKey, TableRow, TableState, OTHER_KIND,

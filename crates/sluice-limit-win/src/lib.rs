@@ -11,9 +11,11 @@ mod deadline;
 mod each;
 mod firewall;
 mod limiter;
+mod network;
 mod qos;
 
 pub use limiter::{lockdown_state, WindowsLimiter};
+pub use network::{connected_networks, Network};
 
 #[cfg(test)]
 mod testing {

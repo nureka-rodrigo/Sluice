@@ -64,6 +64,11 @@ pub enum LimitCommand {
     Quota(String, Option<Quota>),
     /// Cut every program off from the network, or restore it.
     Lockdown(bool),
+    SaveProfile(String),
+    ApplyProfile(String),
+    DeleteProfile(String),
+    /// Whether to switch to it on the network of now.
+    BindProfile(String, bool),
     /// Block programs when they first go online, or stop.
     BlockNew(bool),
     /// Switch admin approval for limit changes on or off.
@@ -180,6 +185,11 @@ fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
         }
         ["lockdown", "on"] => LimitCommand::Lockdown(true),
         ["lockdown", "off"] => LimitCommand::Lockdown(false),
+        ["profile", "save", name] => LimitCommand::SaveProfile((*name).to_owned()),
+        ["profile", "apply", name] => LimitCommand::ApplyProfile((*name).to_owned()),
+        ["profile", "delete", name] => LimitCommand::DeleteProfile((*name).to_owned()),
+        ["profile", "here", name] => LimitCommand::BindProfile((*name).to_owned(), true),
+        ["profile", "away", name] => LimitCommand::BindProfile((*name).to_owned(), false),
         ["new", "block"] => LimitCommand::BlockNew(true),
         ["new", "allow"] => LimitCommand::BlockNew(false),
         ["prompt", "on"] => LimitCommand::Prompt(true),
@@ -188,6 +198,7 @@ fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
             return Err(usage(
                 "use limit block <path>, limit unblock <path>, \
                  limit cap <path> <bytes-per-second>, limit uncap <path>, \
+                 limit profile save|apply|delete|here|away <name>, \
                  limit schedule <path> off|<from-minute> <to-minute> <days> \
                  limit quota <path> off|<bytes> day|month or limit prompt on|off",
             ))
