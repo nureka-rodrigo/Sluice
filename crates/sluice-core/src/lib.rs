@@ -3,11 +3,13 @@
 //!
 //! This crate never touches OS APIs.
 
+pub mod limit;
 pub mod net;
 pub mod rate;
 pub mod traits;
 pub mod types;
 
+pub use limit::{limitable, version_key};
 pub use net::{
     canonical, is_local_network, traffic_kind, FlowDelta, FlowKey, TableRow, TableState, OTHER_KIND,
 };

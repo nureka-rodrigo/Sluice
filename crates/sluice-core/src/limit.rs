@@ -1,0 +1,156 @@
+//! Which apps may be limited, and which paths are the same app.
+
+use crate::types::AppId;
+
+/// Longest path a rule may name, in characters.
+const MAX_PATH_CHARS: usize = 1024;
+
+/// Programs that are never limited: Windows' shared service host, and Sluice's
+/// own programs.
+const NEVER: [&str; 4] = ["svchost.exe", "sluiced.exe", "sluice-app.exe", "sluice.exe"];
+
+/// Whether a rule may name `app`: an ordinary program path on a local drive,
+/// written the one way Windows reports it, that is not on the never list.
+/// Anything else (System, Unknown, a disguised spelling) is refused.
+pub fn limitable(app: &AppId) -> bool {
+    let path = app.0.as_str();
+    let mut parts = path.split('\\');
+    let drive = parts.next().unwrap_or_default().as_bytes();
+    if !(drive.len() == 2 && drive[0].is_ascii_alphabetic() && drive[1] == b':') {
+        return false;
+    }
+    if path.chars().count() > MAX_PATH_CHARS || path.chars().any(char::is_control) {
+        return false;
+    }
+    let mut file = "";
+    for part in parts {
+        // An empty part, ".", ".." and a trailing dot or space all name the
+        // same file in another way. The other characters cannot be in a name.
+        if part.is_empty()
+            || part.ends_with(['.', ' '])
+            || part.contains(['"', '/', ':', '*', '?', '<', '>', '|'])
+        {
+            return false;
+        }
+        file = part;
+    }
+    !file.is_empty() && !NEVER.iter().any(|n| file.eq_ignore_ascii_case(n))
+}
+
+/// The path with version numbers in folder names replaced by `*`, so an app
+/// that updates into a new folder is still recognised. The file name is kept.
+pub fn version_key(app: &AppId) -> String {
+    let path = app.0.as_str();
+    let Some((folders, file)) = path.rsplit_once('\\') else {
+        return path.to_owned();
+    };
+    let mut key = String::with_capacity(path.len());
+    for folder in folders.split('\\') {
+        // `name_1.2.3_x64` carries the version between underscores.
+        for (i, piece) in folder.split('_').enumerate() {
+            if i > 0 {
+                key.push('_');
+            }
+            push_without_version(&mut key, piece);
+        }
+        key.push('\\');
+    }
+    key.push_str(file);
+    key
+}
+
+/// Append `piece`, with a dotted number at its end turned into `*` when it
+/// stands alone or follows `-` or `v`.
+fn push_without_version(key: &mut String, piece: &str) {
+    let start = piece
+        .rfind(|c: char| !c.is_ascii_digit() && c != '.')
+        .map_or(0, |i| {
+            i + piece[i..].chars().next().map_or(1, char::len_utf8)
+        });
+    let (prefix, number) = piece.split_at(start);
+    let dotted = number.contains('.') && number.split('.').all(|n| !n.is_empty());
+    if dotted && (prefix.is_empty() || prefix.ends_with(['-', 'v'])) {
+        key.push_str(prefix);
+        key.push('*');
+    } else {
+        key.push_str(piece);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(s: &str) -> AppId {
+        AppId(s.to_owned())
+    }
+
+    #[test]
+    fn only_an_ordinary_program_path_is_limitable() {
+        for ok in [r"c:\program files\steam\steam.exe", r"d:\games\x.exe"] {
+            assert!(limitable(&id(ok)), "{ok}");
+        }
+        let long = format!(r"c:\{}.exe", "a".repeat(1024));
+        for no in [
+            "system",
+            "unknown",
+            "registry",
+            r"\\server\share\x.exe",
+            r"c:\dir\",
+            "c:\\a\"b.exe",
+            "c:\\a\nb.exe",
+            long.as_str(),
+            r"c:\windows\system32\svchost.exe",
+            r"c:\program files\sluice\sluiced.exe",
+            r"d:\portable\sluice-app.exe",
+            r"c:\program files\sluice\sluice.exe",
+            // Other spellings Windows would accept for the same file.
+            r"c:\windows\system32\svchost.exe.",
+            r"c:\windows\system32\svchost.exe ",
+            r"c:\windows\system32\svchost.exe::$data",
+            r"c:\windows\.\system32\a.exe",
+            r"c:\a\..\a.exe",
+            r"c:\a\\a.exe",
+            "c:/a.exe",
+            r"c:\a\*.exe",
+        ] {
+            assert!(!limitable(&id(no)), "{no:?}");
+        }
+    }
+
+    #[test]
+    fn a_new_version_folder_is_the_same_app() {
+        for (a, b) in [
+            (
+                r"c:\u\discord\app-1.0.9\discord.exe",
+                r"c:\u\discord\app-1.0.10\discord.exe",
+            ),
+            (
+                r"c:\p\chrome\131.0.6778.86\a.exe",
+                r"c:\p\chrome\132.0.1\a.exe",
+            ),
+            (r"c:\p\tool\v1.2.3\a.exe", r"c:\p\tool\v1.3\a.exe"),
+            (
+                r"c:\program files\windowsapps\v.app_1.2.3.0_x64__abc\a.exe",
+                r"c:\program files\windowsapps\v.app_1.3.0.0_x64__abc\a.exe",
+            ),
+        ] {
+            assert_eq!(version_key(&id(a)), version_key(&id(b)), "{a}");
+        }
+    }
+
+    #[test]
+    fn different_apps_stay_apart() {
+        for (a, b) in [
+            (r"c:\x\app-1.2\a.exe", r"c:\y\app-1.2\a.exe"),
+            // A file name is never changed.
+            (r"c:\x\tool-1.2.exe", r"c:\x\tool-1.3.exe"),
+            (
+                r"c:\games\half-life 2\hl2.exe",
+                r"c:\games\half-life 3\hl2.exe",
+            ),
+        ] {
+            assert_ne!(version_key(&id(a)), version_key(&id(b)), "{a}");
+        }
+    }
+}

@@ -27,6 +27,10 @@ pub trait Limiter: Send {
     fn apply(&mut self, rule: &LimitRule) -> Result<()>;
     /// Remove any rule for `app`. Removing a missing rule is not an error.
     fn remove(&mut self, app: &AppId) -> Result<()>;
+    /// Apps whose rules from Sluice are complete in the OS now.
+    fn applied(&mut self) -> Result<Vec<AppId>>;
+    /// Why rules would have no effect on this PC now, as text for the user.
+    fn problem(&mut self) -> Option<String>;
 }
 
 /// Maps a PID to the app it belongs to.

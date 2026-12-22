@@ -39,4 +39,12 @@ impl Limiter for QosLimiter {
     fn remove(&mut self, _app: &AppId) -> Result<()> {
         Ok(())
     }
+
+    fn applied(&mut self) -> Result<Vec<AppId>> {
+        Ok(Vec::new())
+    }
+
+    fn problem(&mut self) -> Option<String> {
+        None
+    }
 }
