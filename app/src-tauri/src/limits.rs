@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sluice_core::{limitable, AppId, LimitRule};
+use sluice_core::{limitable, AppId};
 use sluice_ipc::{client, LimitsReply, Request};
 
 use crate::elevate::{self, Elevated};
@@ -38,13 +38,9 @@ fn arguments(change: &Change) -> Option<String> {
 /// for the setting itself, which always needs admin.
 fn unelevated_request(change: &Change) -> Option<Request> {
     match change {
-        Change::Block { app } => Some(Request::SetLimit {
-            rule: LimitRule {
-                app: AppId(app.clone()),
-                up_bps: None,
-                down_bps: None,
-                blocked: true,
-            },
+        Change::Block { app } => Some(Request::SetBlocked {
+            app: AppId(app.clone()),
+            blocked: true,
         }),
         Change::Unblock { app } => Some(Request::RemoveLimit {
             app: AppId(app.clone()),

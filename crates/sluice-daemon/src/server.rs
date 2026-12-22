@@ -153,7 +153,8 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin + Caller>(
                 };
                 send(&mut stream, &response).await?;
             }
-            Request::SetLimit { .. }
+            Request::SetBlocked { .. }
+            | Request::SetCap { .. }
             | Request::RemoveLimit { .. }
             | Request::Limits
             | Request::SetLimitPrompt { .. } => {
@@ -190,9 +191,10 @@ async fn limit_response(limits: Option<Limits>, request: Request, admin: bool) -
             Request::Limits => {
                 return limits.reply().map(|reply| Response::Limits { reply });
             }
-            Request::SetLimit { rule } => {
-                allowed(may_change(limits.prompt(), admin)).and_then(|()| limits.set(rule))
-            }
+            Request::SetBlocked { app, blocked } => allowed(may_change(limits.prompt(), admin))
+                .and_then(|()| limits.set_blocked(&app, blocked)),
+            Request::SetCap { app, up_bps } => allowed(may_change(limits.prompt(), admin))
+                .and_then(|()| limits.set_cap(&app, up_bps)),
             Request::RemoveLimit { app } => {
                 allowed(may_change(limits.prompt(), admin)).and_then(|()| limits.remove(&app))
             }
@@ -299,7 +301,8 @@ fn request_name(request: &Request) -> &'static str {
         Request::History { .. } => "History",
         Request::Traffic { .. } => "Traffic",
         Request::Recent => "Recent",
-        Request::SetLimit { .. } => "SetLimit",
+        Request::SetBlocked { .. } => "SetBlocked",
+        Request::SetCap { .. } => "SetCap",
         Request::RemoveLimit { .. } => "RemoveLimit",
         Request::Limits => "Limits",
         Request::SetLimitPrompt { .. } => "SetLimitPrompt",
@@ -403,7 +406,7 @@ async fn send_frame<W: AsyncWrite + Unpin>(writer: &mut W, frame: &[u8]) -> anyh
 mod tests {
     use super::*;
     use crate::testutil::Fake;
-    use sluice_core::{AppId, Counter, LimitRule, Rate};
+    use sluice_core::{AppId, Counter, Rate};
     use sluice_ipc::transport::{connect_at, Listener};
     use sluice_ipc::{
         read_frame, write_frame, AppStat, ConnState, Connection, Response, Scope, Transport,
@@ -747,13 +750,9 @@ mod tests {
     }
 
     fn set_block(path: &str) -> Request {
-        Request::SetLimit {
-            rule: LimitRule {
-                app: AppId(path.into()),
-                up_bps: None,
-                down_bps: None,
-                blocked: true,
-            },
+        Request::SetBlocked {
+            app: AppId(path.into()),
+            blocked: true,
         }
     }
 
@@ -780,10 +779,17 @@ mod tests {
             app: AppId(r"c:\a.exe".into()),
         };
         assert_eq!(ask(&mut plain, &lift).await, refused(NEEDS));
+        let cap = Request::SetCap {
+            app: AppId(r"c:\a.exe".into()),
+            up_bps: Some(125_000),
+        };
+        assert_eq!(ask(&mut plain, &cap).await, refused(NEEDS));
 
         let off = Request::SetLimitPrompt { on: false };
         assert_eq!(ask(&mut plain, &off).await, refused(NEEDS));
         assert_eq!(ask(&mut admin, &off).await, Response::Ok);
+        assert_eq!(ask(&mut plain, &cap).await, Response::Ok);
+        assert_eq!(fake.applied_paths(), [r"c:\a.exe"]);
         assert_eq!(ask(&mut plain, &lift).await, Response::Ok);
         assert!(fake.applied_paths().is_empty());
         let on = Request::SetLimitPrompt { on: true };

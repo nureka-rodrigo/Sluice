@@ -2,6 +2,11 @@
 
 use crate::types::AppId;
 
+/// The lowest upload cap, in bytes per second (64 Kbps).
+pub const MIN_CAP_BPS: u64 = 8_000;
+/// The highest upload cap, in bytes per second (10 Gbps).
+pub const MAX_CAP_BPS: u64 = 1_250_000_000;
+
 /// Longest path a rule may name, in characters.
 const MAX_PATH_CHARS: usize = 1024;
 

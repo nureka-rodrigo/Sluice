@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use sluice_capture_win::process::normalise_path;
-use sluice_core::{AppId, LimitRule};
+use sluice_core::AppId;
 use sluice_ipc::{client, Request};
 use sluice_limit_win::WindowsLimiter;
 use windows_service::define_windows_service;
@@ -542,13 +542,9 @@ pub fn run(command: Command) -> u8 {
 /// capture names apps, so the block meets the app the user sees.
 fn limit_request(limit: LimitCommand) -> Request {
     match limit {
-        LimitCommand::Block(path) => Request::SetLimit {
-            rule: LimitRule {
-                app: AppId(normalise_path(&path)),
-                up_bps: None,
-                down_bps: None,
-                blocked: true,
-            },
+        LimitCommand::Block(path) => Request::SetBlocked {
+            app: AppId(normalise_path(&path)),
+            blocked: true,
         },
         LimitCommand::Unblock(path) => Request::RemoveLimit {
             app: AppId(normalise_path(&path)),
@@ -793,13 +789,9 @@ mod tests {
         let typed = r"C:/Program Files/A/B.exe".to_owned();
         assert_eq!(
             limit_request(LimitCommand::Block(typed.clone())),
-            Request::SetLimit {
-                rule: LimitRule {
-                    app: app.clone(),
-                    up_bps: None,
-                    down_bps: None,
-                    blocked: true,
-                }
+            Request::SetBlocked {
+                app: app.clone(),
+                blocked: true,
             }
         );
         assert_eq!(

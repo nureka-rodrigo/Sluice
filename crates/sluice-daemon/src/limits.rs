@@ -11,7 +11,9 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use sluice_core::{limitable, version_key, AppId, Applied, LimitRule, Limiter, Problems};
+use sluice_core::{
+    limitable, version_key, AppId, Applied, Limiter, Problems, MAX_CAP_BPS, MIN_CAP_BPS,
+};
 use sluice_ipc::{LimitStatus, LimitsReply};
 use sluice_store::StoredLimit;
 
@@ -25,7 +27,8 @@ const MAX_RULES: usize = 200;
 const REREAD_AFTER: Duration = Duration::from_secs(10);
 
 const REFUSED: &str = "This app cannot be limited.";
-const NO_CAPS: &str = "Upload caps are not supported yet.";
+const OUT_OF_RANGE: &str = "That cap is out of range.";
+const CAP: &str = "Could not change the upload cap.";
 pub const NEEDS_ADMIN: &str = "Changing limits needs administrator approval.";
 const FIREWALL: &str = "Could not change the firewall.";
 const UNSAVED: &str = "Could not save the limit.";
@@ -98,12 +101,74 @@ fn key_of(path: &str) -> String {
     version_key(&AppId(path.to_owned()))
 }
 
+/// The listed paths that are versions of `app`, with `app` itself last.
+fn versions(rules: &[StoredLimit], app: &AppId) -> Vec<String> {
+    let key = version_key(app);
+    let mut all: Vec<String> = rules
+        .iter()
+        .map(|r| r.app.clone())
+        .filter(|path| key_of(path) == key && *path != app.0)
+        .collect();
+    all.push(app.0.clone());
+    all
+}
+
 /// A name for an app history has not seen: the file name without extension.
 fn stem(path: &str) -> String {
     let file = path.rsplit('\\').next().unwrap_or(path);
     file.rsplit_once('.')
         .map_or(file, |(name, _)| name)
         .to_owned()
+}
+
+/// A change to one kind of limit.
+#[derive(Clone, Copy)]
+enum Change {
+    Block(bool),
+    Cap(Option<u64>),
+}
+
+impl Change {
+    /// Whether it lifts a limit rather than adds one.
+    fn lifts(self) -> bool {
+        matches!(self, Change::Block(false) | Change::Cap(None))
+    }
+
+    fn write(self, row: &mut StoredLimit) {
+        match self {
+            Change::Block(blocked) => row.blocked = blocked,
+            Change::Cap(up_bps) => row.up_bps = up_bps,
+        }
+    }
+
+    /// Make the OS match `row` in the kind this changes, and only that one.
+    fn apply(self, limiter: &mut dyn Limiter, row: &StoredLimit) -> sluice_core::Result<()> {
+        let app = AppId(row.app.clone());
+        match self {
+            Change::Block(_) => limiter.set_block(&app, row.blocked),
+            Change::Cap(_) => limiter.set_cap(&app, row.up_bps),
+        }
+    }
+
+    fn failure(self) -> &'static str {
+        match self {
+            Change::Block(_) => FIREWALL,
+            Change::Cap(_) => CAP,
+        }
+    }
+}
+
+/// Lift what `row` has. A kind it does not have is left alone, so a broken
+/// one cannot keep the other in place.
+fn lift(limiter: &mut dyn Limiter, row: &StoredLimit) -> sluice_core::Result<()> {
+    let app = AppId(row.app.clone());
+    if row.blocked {
+        limiter.set_block(&app, false)?;
+    }
+    if row.up_bps.is_some() {
+        limiter.set_cap(&app, None)?;
+    }
+    Ok(())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -144,10 +209,18 @@ impl Limits {
                 return;
             }
         };
-        for rule in rules.iter().filter(|r| r.blocked) {
-            if !applied.iter().any(|a| a.app.0 == rule.app && a.blocked) {
-                if let Err(e) = inner.limiter.set_block(&AppId(rule.app.clone()), true) {
-                    tracing::warn!(error = %e, "could not restore a limit");
+        for rule in &rules {
+            let app = AppId(rule.app.clone());
+            let have = applied.iter().find(|a| a.app == app);
+            // A rule that is not a block may still have half of one.
+            if !(rule.blocked && have.is_some_and(|a| a.blocked)) {
+                if let Err(e) = inner.limiter.set_block(&app, rule.blocked) {
+                    tracing::warn!(error = %e, "could not restore a block");
+                }
+            }
+            if rule.up_bps != have.and_then(|a| a.up_bps) {
+                if let Err(e) = inner.limiter.set_cap(&app, rule.up_bps) {
+                    tracing::warn!(error = %e, "could not restore an upload cap");
                 }
             }
         }
@@ -163,67 +236,88 @@ impl Limits {
         inner.seen = None;
     }
 
-    /// Add or change a limit: the OS first, then the list.
-    pub fn set(&self, rule: LimitRule) -> Result<(), String> {
-        if !rule.blocked && rule.up_bps.is_none() && rule.down_bps.is_none() {
-            return self.remove(&rule.app);
+    /// Block `app`, or lift its block.
+    pub fn set_blocked(&self, app: &AppId, blocked: bool) -> Result<(), String> {
+        self.change(app, Change::Block(blocked))
+    }
+
+    /// Cap `app`'s upload in bytes per second, or lift its cap.
+    pub fn set_cap(&self, app: &AppId, up_bps: Option<u64>) -> Result<(), String> {
+        if up_bps.is_some_and(|rate| !(MIN_CAP_BPS..=MAX_CAP_BPS).contains(&rate)) {
+            return Err(OUT_OF_RANGE.to_owned());
         }
-        if !limitable(&rule.app) {
+        self.change(app, Change::Cap(up_bps))
+    }
+
+    /// Change one kind of limit on `app` and on every other version of it:
+    /// the OS first, then the list.
+    fn change(&self, app: &AppId, change: Change) -> Result<(), String> {
+        if !change.lifts() && !limitable(app) {
             return Err(REFUSED.to_owned());
-        }
-        if rule.up_bps.is_some() || rule.down_bps.is_some() {
-            return Err(NO_CAPS.to_owned());
         }
         let mut inner = lock(&self.inner);
         let rules = stored(&self.history)?;
-        let existing = rules.iter().any(|r| r.app == rule.app.0);
-        if !existing && rules.len() >= MAX_RULES {
+        let existing = rules.iter().any(|r| r.app == app.0);
+        if !change.lifts() && !existing && rules.len() >= MAX_RULES {
             return Err(TOO_MANY.to_owned());
         }
-        let name = self
-            .history
-            .with_store(|s| s.app_name(&rule.app.0))
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| stem(&rule.app.0));
         inner.seen = None;
-        if let Err(e) = inner.limiter.set_block(&rule.app, true) {
-            tracing::warn!(error = %e, "could not apply a limit");
-            return Err(FIREWALL.to_owned());
-        }
-        let limit = StoredLimit {
-            app: rule.app.0.clone(),
-            name,
-            blocked: rule.blocked,
-            up_bps: rule.up_bps,
-        };
-        if let Err(e) = self.history.with_store(|s| s.put_limit(&limit)) {
-            tracing::warn!(error = %e, "could not save a limit");
-            if !existing {
-                let _ = inner.limiter.remove(&rule.app);
+        for path in versions(&rules, app) {
+            let old = rules.iter().find(|r| r.app == path);
+            let before = old.cloned().unwrap_or_else(|| StoredLimit {
+                name: self.name_of(&path),
+                app: path.clone(),
+                blocked: false,
+                up_bps: None,
+            });
+            let mut row = before.clone();
+            change.write(&mut row);
+            if let Err(e) = change.apply(inner.limiter.as_mut(), &row) {
+                tracing::warn!(error = %e, "could not change a limit");
+                return Err(change.failure().to_owned());
             }
-            return Err(UNSAVED.to_owned());
+            let saved = self.history.with_store(|s| {
+                if row.blocked || row.up_bps.is_some() {
+                    s.put_limit(&row)
+                } else {
+                    s.delete_limit(&row.app)
+                }
+            });
+            if let Err(e) = saved {
+                tracing::warn!(error = %e, "could not save a limit");
+                // Put the OS back as the list has it.
+                let _ = change.apply(inner.limiter.as_mut(), &before);
+                return Err(UNSAVED.to_owned());
+            }
         }
         drop(inner);
         self.refresh_follow();
         Ok(())
     }
 
+    fn name_of(&self, path: &str) -> String {
+        self.history
+            .with_store(|s| s.app_name(path))
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| stem(path))
+    }
+
     /// Lift the limit on `app` and on every other version of it.
     pub fn remove(&self, app: &AppId) -> Result<(), String> {
         let mut inner = lock(&self.inner);
-        let key = version_key(app);
-        let mut targets: Vec<String> = stored(&self.history)?
-            .into_iter()
-            .map(|r| r.app)
-            .filter(|path| key_of(path) == key && *path != app.0)
-            .collect();
-        targets.push(app.0.clone());
+        let rules = stored(&self.history)?;
         inner.seen = None;
-        for path in targets {
-            if let Err(e) = inner.limiter.remove(&AppId(path.clone())) {
+        for path in versions(&rules, app) {
+            let row = rules.iter().find(|r| r.app == path);
+            let lifted = match row {
+                Some(row) => lift(inner.limiter.as_mut(), row),
+                None => inner.limiter.remove(&AppId(path.clone())),
+            };
+            if let Err(e) = lifted {
                 tracing::warn!(error = %e, "could not remove a limit");
-                return Err(FIREWALL.to_owned());
+                let cap_only = row.is_some_and(|r| !r.blocked);
+                return Err(if cap_only { CAP } else { FIREWALL }.to_owned());
             }
             if let Err(e) = self.history.with_store(|s| s.delete_limit(&path)) {
                 tracing::warn!(error = %e, "could not delete a limit");
@@ -273,22 +367,28 @@ impl Limits {
         }
         let seen = inner.seen.as_ref().expect("read above");
         let problem = seen.problems.block.clone();
+        let cap_problem = seen.problems.cap.clone();
         let rules = rules
             .into_iter()
-            .map(|r| LimitStatus {
-                active: r.blocked
-                    && problem.is_none()
-                    && seen.applied.iter().any(|a| a.app.0 == r.app && a.blocked),
-                app: r.app,
-                name: r.name,
-                blocked: r.blocked,
-                up_bps: r.up_bps,
+            .map(|r| {
+                let have = seen.applied.iter().find(|a| a.app.0 == r.app);
+                LimitStatus {
+                    active: r.blocked && problem.is_none() && have.is_some_and(|a| a.blocked),
+                    cap_active: r.up_bps.is_some()
+                        && cap_problem.is_none()
+                        && have.is_some_and(|a| a.up_bps == r.up_bps),
+                    app: r.app,
+                    name: r.name,
+                    blocked: r.blocked,
+                    up_bps: r.up_bps,
+                }
             })
             .collect();
         Ok(LimitsReply {
             rules,
             prompt: self.prompt(),
             problem,
+            cap_problem,
         })
     }
 
@@ -331,18 +431,30 @@ impl Limits {
             ..(*source).clone()
         };
         inner.seen = None;
-        if let Err(e) = inner.limiter.set_block(app, limit.blocked) {
-            tracing::warn!(error = %e, "could not limit a new version");
+        // Each kind on its own: a cap that cannot be set must not cost the
+        // block. What fails shows as not in effect and is retried at start.
+        let block = limit.blocked.then(|| inner.limiter.set_block(app, true));
+        let cap = limit
+            .up_bps
+            .map(|rate| inner.limiter.set_cap(app, Some(rate)));
+        let mut any = false;
+        for result in [block, cap].into_iter().flatten() {
+            match result {
+                Ok(()) => any = true,
+                Err(e) => tracing::warn!(error = %e, "could not limit a new version"),
+            }
+        }
+        if !any {
             return;
         }
         if let Err(e) = self.history.with_store(|s| s.put_limit(&limit)) {
             tracing::warn!(error = %e, "could not save a new version's limit");
-            let _ = inner.limiter.remove(app);
+            let _ = lift(inner.limiter.as_mut(), &limit);
             return;
         }
         for old in same {
             let path = AppId(old.app.clone());
-            if !exists(&path) && inner.limiter.remove(&path).is_ok() {
+            if !exists(&path) && lift(inner.limiter.as_mut(), old).is_ok() {
                 if let Err(e) = self.history.with_store(|s| s.delete_limit(&old.app)) {
                     tracing::warn!(error = %e, "could not delete an old version's limit");
                 }
@@ -366,7 +478,7 @@ impl Limits {
 
 #[cfg(test)]
 mod tests {
-    use sluice_core::{AppId, LimitRule};
+    use sluice_core::{AppId, MAX_CAP_BPS};
     use sluice_store::{Store, StoredLimit};
 
     use super::*;
@@ -382,13 +494,27 @@ mod tests {
         AppId(path.to_owned())
     }
 
-    fn block(path: &str) -> LimitRule {
-        LimitRule {
-            app: id(path),
-            up_bps: None,
-            down_bps: None,
-            blocked: true,
-        }
+    fn block(limits: &Limits, path: &str) -> Result<(), String> {
+        limits.set_blocked(&id(path), true)
+    }
+
+    fn cap(limits: &Limits, path: &str, up_bps: u64) -> Result<(), String> {
+        limits.set_cap(&id(path), Some(up_bps))
+    }
+
+    /// Each row as (path, blocked, cap).
+    fn rows(limits: &Limits) -> Vec<(String, bool, Option<u64>)> {
+        limits
+            .reply()
+            .unwrap()
+            .rules
+            .into_iter()
+            .map(|r| (r.app, r.blocked, r.up_bps))
+            .collect()
+    }
+
+    fn held_cap(fake: &Fake, path: &str) -> Option<u64> {
+        fake.state().applied.get(&id(path)).and_then(|a| a.up_bps)
     }
 
     fn stored(path: &str) -> StoredLimit {
@@ -438,7 +564,7 @@ mod tests {
     #[test]
     fn a_block_is_applied_then_stored() {
         let (limits, fake, _) = setup(true);
-        limits.set(block(APP)).unwrap();
+        block(&limits, APP).unwrap();
         assert_eq!(fake.applied_paths(), [APP]);
         let rules = limits.reply().unwrap().rules;
         assert_eq!(rules.len(), 1);
@@ -447,12 +573,10 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_with_nothing_to_limit_removes() {
+    fn lifting_the_only_limit_removes_the_row() {
         let (limits, fake, _) = setup(true);
-        limits.set(block(APP)).unwrap();
-        let mut off = block(APP);
-        off.blocked = false;
-        limits.set(off).unwrap();
+        block(&limits, APP).unwrap();
+        limits.set_blocked(&id(APP), false).unwrap();
         assert!(fake.applied_paths().is_empty());
         assert!(listed(&limits).is_empty());
     }
@@ -462,29 +586,132 @@ mod tests {
         let (limits, fake, _) = setup(true);
         fake.state().fail = true;
         assert_eq!(
-            limits.set(block(APP)).unwrap_err(),
+            block(&limits, APP).unwrap_err(),
             "Could not change the firewall."
         );
         assert!(listed(&limits).is_empty());
     }
 
     #[test]
-    fn refused_apps_and_caps_change_nothing() {
+    fn refused_apps_change_nothing() {
         let (limits, fake, _) = setup(true);
-        assert_eq!(
-            limits
-                .set(block(r"c:\windows\system32\svchost.exe"))
-                .unwrap_err(),
-            "This app cannot be limited."
-        );
-        let mut cap = block(APP);
-        cap.up_bps = Some(1);
-        assert_eq!(
-            limits.set(cap).unwrap_err(),
-            "Upload caps are not supported yet."
-        );
+        let shared = r"c:\windows\system32\svchost.exe";
+        for refused in [block(&limits, shared), cap(&limits, shared, 125_000)] {
+            assert_eq!(refused.unwrap_err(), "This app cannot be limited.");
+        }
         assert!(fake.applied_paths().is_empty());
         assert!(listed(&limits).is_empty());
+    }
+
+    #[test]
+    fn a_cap_and_a_block_do_not_wipe_each_other() {
+        let (limits, fake, _) = setup(true);
+        block(&limits, APP).unwrap();
+        cap(&limits, APP, 125_000).unwrap();
+        assert_eq!(rows(&limits), [(APP.to_owned(), true, Some(125_000))]);
+        limits.set_blocked(&id(APP), false).unwrap();
+        assert_eq!(rows(&limits), [(APP.to_owned(), false, Some(125_000))]);
+        assert_eq!(held_cap(&fake, APP), Some(125_000));
+        limits.set_cap(&id(APP), None).unwrap();
+        assert!(rows(&limits).is_empty());
+        assert!(fake.applied_paths().is_empty());
+    }
+
+    #[test]
+    fn a_cap_out_of_range_never_reaches_the_os() {
+        let (limits, fake, _) = setup(true);
+        for bad in [0, 7_999, MAX_CAP_BPS + 1, u64::MAX] {
+            assert_eq!(
+                cap(&limits, APP, bad).unwrap_err(),
+                "That cap is out of range."
+            );
+        }
+        assert!(fake.applied_paths().is_empty());
+        assert!(rows(&limits).is_empty());
+        cap(&limits, APP, 8_000).unwrap();
+        cap(&limits, APP, MAX_CAP_BPS).unwrap();
+        assert_eq!(held_cap(&fake, APP), Some(MAX_CAP_BPS));
+    }
+
+    #[test]
+    fn a_failed_cap_change_stores_nothing() {
+        let (limits, fake, _) = setup(true);
+        fake.state().fail = true;
+        assert_eq!(
+            cap(&limits, APP, 125_000).unwrap_err(),
+            "Could not change the upload cap."
+        );
+        assert!(rows(&limits).is_empty());
+    }
+
+    #[test]
+    fn a_lost_or_changed_cap_is_not_in_effect_and_is_restored() {
+        let (limits, fake, _) = setup(true);
+        cap(&limits, APP, 125_000).unwrap();
+        fake.hold(APP, false, Some(8_000));
+        assert!(!limits.reply().unwrap().rules[0].cap_active);
+        limits.reconcile();
+        assert_eq!(held_cap(&fake, APP), Some(125_000));
+        assert!(limits.reply().unwrap().rules[0].cap_active);
+    }
+
+    #[test]
+    fn a_cap_problem_does_not_turn_blocks_off() {
+        let (limits, fake, _) = setup(true);
+        fake.state().problems.cap = Some("x".into());
+        block(&limits, APP).unwrap();
+        cap(&limits, APP, 125_000).unwrap();
+        let reply = limits.reply().unwrap();
+        assert!(reply.rules[0].active && !reply.rules[0].cap_active);
+        assert_eq!(reply.problem, None);
+        assert_eq!(reply.cap_problem.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn a_new_version_gets_the_same_cap() {
+        let (limits, fake, _) = setup(true);
+        cap(&limits, OLD, 125_000).unwrap();
+        limits.follow(&id(NEW), "A", |a| !a.0.contains("1.0.9"));
+        assert_eq!(rows(&limits), [(NEW.to_owned(), false, Some(125_000))]);
+        assert_eq!(held_cap(&fake, NEW), Some(125_000));
+        assert_eq!(held_cap(&fake, OLD), None);
+    }
+
+    #[test]
+    fn broken_caps_do_not_stop_block_changes() {
+        let (limits, fake, _) = setup(true);
+        fake.state().fail_caps = true;
+        block(&limits, OLD).unwrap();
+        limits.follow(&id(NEW), "A", |_| true);
+        assert_eq!(fake.applied_paths(), [NEW, OLD]);
+        limits.set_blocked(&id(NEW), false).unwrap();
+        assert!(fake.applied_paths().is_empty());
+        block(&limits, APP).unwrap();
+        limits.remove(&id(APP)).unwrap();
+        assert!(rows(&limits).is_empty());
+    }
+
+    #[test]
+    fn a_cap_that_fails_does_not_cost_a_new_version_its_block() {
+        let (limits, fake, _) = setup(true);
+        block(&limits, OLD).unwrap();
+        cap(&limits, OLD, 125_000).unwrap();
+        fake.state().fail_caps = true;
+        limits.follow(&id(NEW), "A", |_| true);
+        assert!(fake.state().applied[&id(NEW)].blocked);
+        let reply = limits.reply().unwrap();
+        let new = reply.rules.iter().find(|r| r.app == NEW).unwrap();
+        assert!(new.active && !new.cap_active);
+    }
+
+    #[test]
+    fn lifting_a_cap_covers_every_version() {
+        let (limits, fake, _) = setup(true);
+        cap(&limits, OLD, 125_000).unwrap();
+        limits.follow(&id(NEW), "A", |_| true);
+        limits.set_cap(&id(NEW), None).unwrap();
+        assert!(rows(&limits).is_empty());
+        assert!(fake.applied_paths().is_empty());
     }
 
     #[test]
@@ -496,11 +723,11 @@ mod tests {
             }
         });
         assert_eq!(
-            limits.set(block(APP)).unwrap_err(),
+            block(&limits, APP).unwrap_err(),
             "Too many apps are limited."
         );
         // An app that already has a rule can still be changed.
-        limits.set(block(r"c:\many\0.exe")).unwrap();
+        block(&limits, r"c:\many\0.exe").unwrap();
     }
 
     #[test]
@@ -559,7 +786,7 @@ mod tests {
         limits.reconcile();
         assert_eq!(fake.applied_paths(), [OTHER]);
         assert_eq!(limits.reply().unwrap_err(), "limits unavailable");
-        assert_eq!(limits.set(block(APP)).unwrap_err(), "limits unavailable");
+        assert_eq!(block(&limits, APP).unwrap_err(), "limits unavailable");
         assert_eq!(limits.remove(&id(APP)).unwrap_err(), "limits unavailable");
         assert_eq!(fake.applied_paths(), [OTHER]);
     }
@@ -567,7 +794,7 @@ mod tests {
     #[test]
     fn a_new_version_keeps_the_block() {
         let (limits, fake, _) = setup(true);
-        limits.set(block(OLD)).unwrap();
+        block(&limits, OLD).unwrap();
         assert!(!limits.claim_follow(&id(OLD)));
         assert!(!limits.claim_follow(&id(OTHER)));
         assert!(limits.claim_follow(&id(NEW)));
@@ -580,7 +807,7 @@ mod tests {
     #[test]
     fn a_version_still_installed_keeps_its_own_block() {
         let (limits, fake, _) = setup(true);
-        limits.set(block(OLD)).unwrap();
+        block(&limits, OLD).unwrap();
         limits.follow(&id(NEW), "A", |_| true);
         assert_eq!(fake.applied_paths(), [NEW, OLD]);
     }
@@ -588,7 +815,7 @@ mod tests {
     #[test]
     fn unblocking_removes_every_version() {
         let (limits, fake, _) = setup(true);
-        limits.set(block(OLD)).unwrap();
+        block(&limits, OLD).unwrap();
         limits.follow(&id(NEW), "A", |_| true);
         limits.remove(&id(NEW)).unwrap();
         assert!(fake.applied_paths().is_empty());
@@ -603,7 +830,7 @@ mod tests {
     fn a_firewall_that_is_off_shows_nothing_active() {
         let (limits, fake, _) = setup(true);
         fake.state().problems.block = Some("off".into());
-        limits.set(block(APP)).unwrap();
+        block(&limits, APP).unwrap();
         assert_eq!(listed(&limits), [(APP.to_owned(), false)]);
         assert_eq!(limits.reply().unwrap().problem.as_deref(), Some("off"));
     }
@@ -618,11 +845,11 @@ mod tests {
     #[test]
     fn the_firewall_is_not_read_again_until_something_changes() {
         let (limits, fake, _) = setup(true);
-        limits.set(block(APP)).unwrap();
+        block(&limits, APP).unwrap();
         assert_eq!(listed(&limits), [(APP.to_owned(), true)]);
         fake.state().applied.clear();
         assert_eq!(listed(&limits), [(APP.to_owned(), true)]); // cached
-        limits.set(block(OTHER)).unwrap();
+        block(&limits, OTHER).unwrap();
         assert_eq!(
             listed(&limits),
             [(APP.to_owned(), false), (OTHER.to_owned(), true)]

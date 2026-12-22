@@ -186,7 +186,7 @@ where
     }
 }
 
-/// Send one limit change (`SetLimit`, `RemoveLimit`, `SetLimitPrompt`). A
+/// Send one limit change (`SetBlocked`, `SetCap`, `RemoveLimit`, `SetLimitPrompt`). A
 /// refusal is [`ClientError::Rejected`] with the daemon's words.
 pub async fn change_limits(request: &Request) -> Result<(), ClientError> {
     let stream = transport::connect().await.map_err(connect_error)?;
@@ -669,6 +669,7 @@ mod tests {
             rules: Vec::new(),
             prompt: false,
             problem: None,
+            cap_problem: None,
         };
         let (client, server) = duplex(4096);
         let daemon = tokio::spawn(answer_once(

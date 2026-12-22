@@ -55,6 +55,8 @@ pub struct State {
     pub applied: BTreeMap<AppId, Applied>,
     pub problems: Problems,
     pub fail: bool,
+    /// Only cap changes fail, as when WMI is broken.
+    pub fail_caps: bool,
     /// Apps with only half a block.
     pub partial: BTreeSet<AppId>,
 }
@@ -112,6 +114,9 @@ impl Limiter for Fake {
     }
 
     fn set_cap(&mut self, app: &AppId, up_bps: Option<u64>) -> Result<()> {
+        if self.state().fail_caps {
+            return Err(Error::Backend("no".into()));
+        }
         self.change(app, |a| a.up_bps = up_bps)
     }
 

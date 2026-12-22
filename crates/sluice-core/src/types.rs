@@ -39,15 +39,6 @@ pub struct Rate {
     pub down_bps: u64,
 }
 
-/// A per-app rule. `None` means "no cap" for that direction.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LimitRule {
-    pub app: AppId,
-    pub up_bps: Option<u64>,
-    pub down_bps: Option<u64>,
-    pub blocked: bool,
-}
-
 /// An app as shown to the user: its identity plus a display name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppInfo {
