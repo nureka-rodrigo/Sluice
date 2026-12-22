@@ -1,8 +1,8 @@
 // The Settings screen, built from the parts in ../SettingsParts.
 // A new setting: add one <SettingRow label helper> with its control as the child
 // inside the card it belongs to. No new CSS is needed.
-// A new area: add one <SettingsCard id title icon description>. Cards pair up
-// side by side. Pass `wide` for a card with many rows or wide controls.
+// A new area: add one <SettingsCard id title icon description>. Cards stack in
+// one column, each the full width.
 import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { AppearanceIcon, BlockIcon, DataIcon, PowerIcon, ServiceIcon, UpdateIcon, WarningIcon } from "../icons";
@@ -149,7 +149,6 @@ export default function Settings(props: Props) {
         title="Service"
         icon={<ServiceIcon size={24} />}
         description="The Sluice service watches network use for every app."
-        wide
         class={busy() ? "is-busy" : undefined}
       >
         <SettingRow label="State">
@@ -256,7 +255,6 @@ export default function Settings(props: Props) {
         title="Limits"
         icon={<BlockIcon size={24} />}
         description="Who may block an app or lift a block."
-        wide
       >
         <SettingRow
           label="Ask for admin approval to change limits"
@@ -331,7 +329,6 @@ export default function Settings(props: Props) {
         title="Data"
         icon={<DataIcon size={24} />}
         description="Your history stays on this PC."
-        wide
       >
         <SettingRow label="History kept" helper={RETENTION_TEXT} />
         <SettingRow label="Data folder" helper="Only administrators can open it.">
@@ -344,7 +341,6 @@ export default function Settings(props: Props) {
         title="Updates"
         icon={<UpdateIcon size={24} />}
         description="Sluice goes online only when you ask it to check."
-        wide
       >
         <SettingRow
           label="Version"

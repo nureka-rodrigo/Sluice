@@ -5,19 +5,18 @@
 import type { JSX } from "solid-js";
 import { For, Show } from "solid-js";
 
-/** One area of settings. `wide` spans the full row of the grid, otherwise cards pair up. */
+/** One area of settings, as wide as the screen. */
 export function SettingsCard(props: {
   id: string;
   title: string;
   icon: JSX.Element;
   description?: string;
-  wide?: boolean;
   class?: string;
   children: JSX.Element;
 }) {
   return (
     <section
-      class={`card settings-card${props.wide ? " settings-card--wide" : ""}${props.class ? ` ${props.class}` : ""}`}
+      class={`card settings-card${props.class ? ` ${props.class}` : ""}`}
       aria-labelledby={props.id}
     >
       <header class="settings-card__head">

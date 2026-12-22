@@ -1726,17 +1726,12 @@ button.scope[aria-pressed="true"] {
 }
 button.scope[aria-pressed="true"] .scope__label { color: inherit; }
 
-/* Settings: cards on a two-column grid that fills the width. Cards in a row
-   share its height. A card with `settings-card--wide` takes a whole row.
+/* Settings screen: one column of cards, each the full width.
    Each card is a header and then rows, one setting per row, split by dividers. */
 .settings {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  align-items: stretch;
-}
-@container (max-width: 599px) {
-  .settings { grid-template-columns: minmax(0, 1fr); }
 }
 .settings-card {
   display: flex;
@@ -1747,7 +1742,6 @@ button.scope[aria-pressed="true"] .scope__label { color: inherit; }
   /* Focus rings sit outside controls near the edge. */
   overflow: visible;
 }
-.settings-card--wide { grid-column: 1 / -1; }
 .settings-card__head {
   display: flex;
   align-items: center;
