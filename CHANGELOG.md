@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.6.0...v0.7.0) (2026-12-22)
+
+
+### Features
+
+* detect new apps and unusual uploads ([#55](https://github.com/nureka-rodrigo/Sluice/issues/55)) ([2167df9](https://github.com/nureka-rodrigo/Sluice/commit/2167df954acf930b3f7061e302eca4dacf0559ff))
+* show alerts and a weekly summary ([#57](https://github.com/nureka-rodrigo/Sluice/issues/57)) ([4081948](https://github.com/nureka-rodrigo/Sluice/commit/408194834464a294a59fd8015db30bcd32502952))
+
 ## [0.6.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.5.0...v0.6.0) (2026-12-22)
 
 

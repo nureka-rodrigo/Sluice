@@ -25,7 +25,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.6.0" # x-release-please-version
+version = "0.7.0" # x-release-please-version
 edition = "2021"
 rust-version = "1.89"
 license = "GPL-3.0-only"
