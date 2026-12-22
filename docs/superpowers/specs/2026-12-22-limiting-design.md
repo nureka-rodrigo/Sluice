@@ -55,29 +55,27 @@ The user can block an app from the network, or cap how fast it uploads, so one a
 
 | Way | Trade-off |
 |---|---|
-| **A. Windows Firewall for block, Windows QoS policy for caps** | No driver. Upload only. Caps unproven on a home PC |
+| **A. Windows Firewall for block, Windows QoS policy for caps** | No driver. Upload only. Proven by the test in section 5 |
 | B. Block only | Smallest. No caps |
 | C. WinDivert driver | Upload and download caps, but a driver, antivirus and anti-cheat risk, much more work |
 
 Chosen: A, tested first, block shipped before caps *(user decision)*.
 
-## 5. Throwaway test (before any product code)
+## 5. Throwaway test (run 2026-12-22, before any product code)
 
-On this machine (Windows 11 Pro, not domain-joined), targeting `curl.exe` only, a few MB of blank data to a public speed-test server:
+On Windows 11 Pro, not domain-joined, over Wi-Fi, with renamed copies of `curl.exe` and a small UDP sender. `Services\Tcpip\QoS\Do not use NLA` was not set, and no `gpupdate` was needed.
 
-| Question | If the answer is no |
+| Question | Result |
 |---|---|
-| Does a QoS policy cap upload to within about 10% of 1 and 5 Mbps? | No PR 2. Ask the user about WinDivert |
-| Does it match the full path, not only the file name? | Ask the user: cap by file name, or drop caps |
-| Does a stored policy work, not only an `ActiveStore` one (which a restart clears)? | Service reapplies at start. Tell the user caps do not outlast a restart without it |
-| Does it cap UDP (browsers use it) and IPv6? | Say what is not capped, ask the user |
-| Does a cap apply to an upload already running? | The UI says it applies to new connections |
-| Is the cap a total across several connections at once, not per connection? | Ask the user about PR 2 |
-| Does a new firewall block cut an already open connection? | Say so in the UI text |
+| Does a QoS policy cap upload close to the target? | Yes. 0.98 Mbps at 1, 4.95 Mbps at 5 (uncapped: 16 to 39 Mbps) |
+| Does it match the full path? | Yes. A copy with the same name in another folder stayed uncapped. Matching by file name alone also works |
+| Does a stored policy work, not only an `ActiveStore` one? | Yes, both |
+| Does it cap UDP and IPv6? | Yes: TCP over IPv4 and IPv6, UDP over IPv4 and IPv6 |
+| Does a cap apply to an upload already running? | Yes, within a second, TCP and UDP |
+| Is the cap a total across connections? | Yes. 4.9 Mbps for three connections from one process, 4.8 from three processes |
+| Does a firewall block cut an open connection? | Yes, TCP and UDP. New connections are refused, the other copy is unaffected, and removing the rules restores it |
 
-Test without the registry value `Services\Tcpip\QoS\Do not use NLA` first. Some guides say PCs outside a domain need it for QoS marking. Only if the cap fails, ask the user before setting it, because it affects the whole PC and needs a restart.
-
-Everything the test creates is removed at the end.
+Not tested: a stored policy after a Windows restart, a path written in lower case (app ids are lower case), a real browser over QUIC, Store apps, a third-party firewall.
 
 ## 6. Build notes
 
@@ -98,7 +96,7 @@ Everything the test creates is removed at the end.
 
 - Unit tests: rule storage, refused apps, admin check decision, version-folder matching, bytes-to-bits, command-line quoting.
 - By hand (elevated): block and unblock `curl.exe`, restart Windows, stop the service, upgrade, uninstall (no Sluice rules left in Firewall or QoS), prompt declined, prompt turned off, non-admin request refused.
-- Caps: within about 10% in `iperf3` (needs installing) at several rates.
+- Caps: within about 10% in `iperf3` (needs installing) at several rates, also after a restart and with the lower-case app id as the path.
 - Footprint measured with limits set.
 
 ## Left to the builder
