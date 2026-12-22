@@ -254,6 +254,8 @@ export type LockdownRules = "off" | "partial" | "on";
 
 export interface LimitsReply {
   rules: LimitStatus[];
+  /** Programs are blocked when they first go online. */
+  block_new?: boolean;
   /** The user has cut everything off. */
   lockdown?: boolean;
   /** What is cut off now. */
@@ -290,6 +292,7 @@ export type LimitChange =
   | { kind: "schedule"; app: string; schedule: Schedule | null }
   | { kind: "quota"; app: string; quota: Quota | null }
   | { kind: "lockdown"; on: boolean }
+  | { kind: "block_new"; on: boolean }
   | { kind: "prompt"; on: boolean };
 
 /** What the Rust side keeps in `prefs.json`. */

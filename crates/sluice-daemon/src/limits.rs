@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use sluice_core::{
-    limitable, version_key, AppId, Applied, Limiter, Lockdown, Period, Problems, Quota, Schedule,
-    MAX_CAP_BPS, MIN_CAP_BPS,
+    limitable, lower_path, version_key, AppId, Applied, Limiter, Lockdown, Period, Problems, Quota,
+    Schedule, MAX_CAP_BPS, MIN_CAP_BPS,
 };
 use sluice_ipc::{LimitStatus, LimitsReply};
 use sluice_store::StoredLimit;
@@ -102,6 +102,8 @@ pub struct Limits {
     history: History,
     inner: Arc<Mutex<Inner>>,
     follow: Arc<Mutex<Follow>>,
+    /// Folders whose programs are never blocked for being new.
+    spare: Arc<[String]>,
     /// Whether rules the list does not know are ours to remove. False for a
     /// service with its own data folder, which shares the OS with the real one.
     owns_rules: bool,
@@ -195,6 +197,25 @@ fn stored(history: &History) -> Result<Vec<StoredLimit>, String> {
         tracing::warn!(error = %e, "could not read the limits");
         UNAVAILABLE.to_owned()
     })
+}
+
+/// The folders whose programs are never blocked for being new, lower case and
+/// ending in a backslash: Windows, and the one Sluice runs from.
+fn spare_folders() -> Vec<String> {
+    let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
+    let own = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.display().to_string()));
+    std::iter::once(windows)
+        .chain(own)
+        .map(|folder| format!("{}\\", lower_path(folder.trim_end_matches('\\'))))
+        .collect()
+}
+
+fn spared(path: &str, folders: &[String]) -> bool {
+    folders
+        .iter()
+        .any(|f| lower_path(path).starts_with(f.as_str()))
 }
 
 fn key_of(path: &str) -> String {
@@ -320,6 +341,7 @@ impl Limits {
                 last_lockdown: Lockdown::Off,
             })),
             follow: Arc::default(),
+            spare: spare_folders().into(),
             owns_rules,
             clock: Arc::new(local_time),
             schedules: Arc::default(),
@@ -638,6 +660,36 @@ impl Limits {
         }
     }
 
+    /// Switch blocking of new programs on or off.
+    pub fn set_block_new(&self, on: bool) -> Result<(), String> {
+        self.history
+            .with_store(|s| s.set_block_new(on))
+            .map_err(|e| {
+                tracing::warn!(error = %e, "could not save the setting");
+                UNSAVED.to_owned()
+            })
+    }
+
+    /// Block the programs of `new`, seen online for the first time, if the
+    /// user asked for that. Windows' own programs and Sluice are let through:
+    /// a block nobody chose must not break updates or the way to lift it.
+    pub fn block_new(&self, new: &[String]) {
+        if !self.history.with_store(|s| s.block_new()).unwrap_or(false) {
+            return;
+        }
+        for path in new {
+            if spared(path, &self.spare) {
+                continue;
+            }
+            let app = AppId(path.clone());
+            if limitable(&app) {
+                if let Err(e) = self.set_blocked(&app, true) {
+                    tracing::warn!(error = %e, "could not block a new program");
+                }
+            }
+        }
+    }
+
     /// Block `app`, or lift its block.
     pub fn set_blocked(&self, app: &AppId, blocked: bool) -> Result<(), String> {
         self.change(app, Change::Block(blocked))
@@ -847,6 +899,7 @@ impl Limits {
             .collect();
         Ok(LimitsReply {
             rules,
+            block_new: self.history.with_store(|s| s.block_new()).unwrap_or(false),
             lockdown,
             lockdown_state,
             prompt: self.prompt(),
@@ -1168,6 +1221,31 @@ mod tests {
         history
             .with_store_mut(|store| store.add_traffic_batch(at, 0, &[row]))
             .unwrap();
+    }
+
+    #[test]
+    fn new_programs_are_blocked_only_when_asked() {
+        let (limits, fake, _) = setup(true);
+        let new = [OLD.to_owned()];
+        limits.block_new(&new);
+        assert!(fake.state().applied.is_empty());
+        assert!(!limits.reply().unwrap().block_new);
+
+        limits.set_block_new(true).unwrap();
+        let windows = spare_folders()[0].clone() + r"system32\curl.exe";
+        limits.block_new(&[windows.clone(), OLD.to_owned()]);
+        assert_eq!(held(&fake, OLD), (true, None));
+        assert!(!fake.state().applied.contains_key(&id(&windows)));
+        let reply = limits.reply().unwrap();
+        assert!(reply.block_new);
+        assert_eq!(reply.rules.len(), 1);
+    }
+
+    #[test]
+    fn a_spared_folder_is_matched_whole_and_in_any_case() {
+        let folders = vec!["c:\\windows\\".to_owned()];
+        assert!(spared(r"C:\Windows\System32\a.exe", &folders));
+        assert!(!spared(r"c:\windowsapps\a.exe", &folders));
     }
 
     #[test]

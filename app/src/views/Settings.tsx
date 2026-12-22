@@ -282,7 +282,7 @@ export default function Settings(props: Props) {
         id="settings-limits"
         title="Limits"
         icon={<BlockIcon size={24} />}
-        description="Who may block or cap an app, or lift a limit."
+        description="Who may change limits, and what is blocked without asking."
       >
         <SettingRow
           label="Ask for admin approval to change limits"
@@ -301,6 +301,23 @@ export default function Settings(props: Props) {
               // The switch moves once the service confirms.
               input.checked = limits()?.prompt ?? true;
               void changeLimit({ kind: "prompt", on }, "");
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Block new programs until you allow them"
+          labelFor="settings-block-new"
+          helper="A program that goes online for the first time is blocked within a minute. To allow it, press Unblock in Alerts. Programs that come with Windows are not blocked."
+          helperId="settings-block-new-note"
+        >
+          <Switch
+            id="settings-block-new"
+            checked={limits()?.block_new ?? false}
+            disabled={!props.inTauri || limits() === null || pending() !== null}
+            describedBy="settings-block-new-note"
+            onChange={(on, input) => {
+              input.checked = limits()?.block_new ?? false;
+              void changeLimit({ kind: "block_new", on }, "");
             }}
           />
         </SettingRow>

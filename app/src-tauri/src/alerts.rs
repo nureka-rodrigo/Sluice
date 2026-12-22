@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sluice_core::{version_key, AppId};
-use sluice_ipc::{Alert, AlertKind, AlertsReply, Scope, TrafficFilter, TrafficQuery, TrafficReply};
+use sluice_ipc::{
+    Alert, AlertKind, AlertsReply, LimitsReply, Scope, TrafficFilter, TrafficQuery, TrafficReply,
+};
 use tauri::{AppHandle, Manager};
 use time::{OffsetDateTime, UtcOffset};
 
@@ -222,11 +224,25 @@ impl AlertsState {
 }
 
 /// Title and body of the notification for one alert.
-fn words(alert: &Alert) -> (String, String) {
+/// Whether `alert` is of a new program that is blocked for being new.
+fn held_back(alert: &Alert, limits: Option<&LimitsReply>) -> bool {
+    alert.kind == AlertKind::NewApp
+        && limits
+            .is_some_and(|l| l.block_new && l.rules.iter().any(|r| r.blocked && r.app == alert.app))
+}
+
+fn words(alert: &Alert, blocked: bool) -> (String, String) {
     match alert.kind {
         AlertKind::NewApp => (
             "New app online".into(),
-            format!("{} used the internet for the first time.", alert.name),
+            if blocked {
+                format!(
+                    "{} was new, so Sluice blocked it. Open Sluice to allow it.",
+                    alert.name
+                )
+            } else {
+                format!("{} used the internet for the first time.", alert.name)
+            },
         ),
         AlertKind::UnusualUpload => (
             "Unusual upload".into(),
@@ -325,12 +341,18 @@ async fn poll(app: &AppHandle) -> Result<(), String> {
         (news, inner.after())
     };
     state.change(|seen| seen.notified = seen.notified.max(newest));
+    // To say which new programs were blocked. Unread, none is called blocked.
+    let limits = if news.iter().any(|a| a.kind == AlertKind::NewApp) {
+        sluice_ipc::client::query_limits().await.ok()
+    } else {
+        None
+    };
     let shown = if news.len() > MANY {
         let title = format!("{} new alerts", news.len());
         crate::notify::show(app, &title, "Open Sluice to see them.")
     } else {
         news.iter().try_for_each(|alert| {
-            let (title, body) = words(alert);
+            let (title, body) = words(alert, held_back(alert, limits.as_ref()));
             crate::notify::show(app, &title, &body)
         })
     };
@@ -567,9 +589,10 @@ mod tests {
     #[test]
     fn notifications_say_what_happened() {
         let upload = alert(1, NOW, AlertKind::UnusualUpload, r"c:\a.exe");
-        assert_eq!(words(&upload).1, "A uploaded 250 MB in 10 minutes.");
+        assert_eq!(words(&upload, false).1, "A uploaded 250 MB in 10 minutes.");
         let new = alert(1, NOW, AlertKind::NewApp, r"c:\a.exe");
-        assert_eq!(words(&new).0, "New app online");
+        assert_eq!(words(&new, false).0, "New app online");
+        assert!(words(&new, true).1.contains("blocked it"));
     }
 
     #[test]

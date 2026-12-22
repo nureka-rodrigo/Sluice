@@ -567,6 +567,7 @@ fn limit_request(limit: LimitCommand) -> Request {
             quota,
         },
         LimitCommand::Lockdown(on) => Request::SetLockdown { on },
+        LimitCommand::BlockNew(on) => Request::SetBlockNew { on },
         LimitCommand::Prompt(on) => Request::SetLimitPrompt { on },
     }
 }

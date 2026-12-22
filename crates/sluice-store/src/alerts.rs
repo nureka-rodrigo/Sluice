@@ -144,7 +144,9 @@ impl Store {
 
     /// Note that the program at `app` was online, and raise an alert if this
     /// is the first time, outside the quiet day.
-    pub fn saw_online(&self, app: &str, name: &str, now_secs: i64) -> Result<()> {
+    /// `true` when this raised an alert: the program is new, and the quiet
+    /// time after the first start is over.
+    pub fn saw_online(&self, app: &str, name: &str, now_secs: i64) -> Result<bool> {
         let program = program_key(app);
         // Together, so a program is never taken as known without its alert.
         let tx = self.conn.unchecked_transaction()?;
@@ -152,6 +154,7 @@ impl Store {
             "INSERT OR IGNORE INTO known_programs (program, seen) VALUES (?1, ?2)",
             params![program, now_secs],
         )? == 1;
+        let mut told = false;
         if new {
             let quiet_until: Option<i64> = tx
                 .query_row(
@@ -165,6 +168,7 @@ impl Store {
                 quiet_until.is_some_and(|until| now_secs < until && until <= now_secs + DAY);
             if !quiet {
                 insert_alert(&tx, now_secs, AlertKind::NewApp, app, name, 0)?;
+                told = true;
             }
         } else {
             tx.execute(
@@ -173,7 +177,7 @@ impl Store {
             )?;
         }
         tx.commit()?;
-        Ok(())
+        Ok(told)
     }
 
     /// The ids of every version of `program` in the history.

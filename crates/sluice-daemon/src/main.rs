@@ -233,12 +233,19 @@ where
                     let closed_traffic = rec.traffic.advance(minute, closed.as_ref());
                     if closed.is_some() || closed_traffic.is_some() {
                         let history = history.clone();
+                        let limits = limits.clone();
                         writing = Some(tokio::spawn(async move {
                             if let Some(closed) = closed {
                                 history.write(closed).await;
                             }
                             if let Some(closed) = closed_traffic {
-                                history.write_traffic(closed).await;
+                                let new = history.write_traffic(closed).await;
+                                if let Some(limits) = limits.filter(|_| !new.is_empty()) {
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        limits.block_new(&new);
+                                    })
+                                    .await;
+                                }
                             }
                         }));
                     }
@@ -360,6 +367,7 @@ where
             (closed, closed_traffic)
         };
         if let Some(closed_traffic) = closed_traffic {
+            // Stopping: a program new in this minute is told, not blocked.
             history.write_traffic(closed_traffic).await;
         }
         if let Some(closed) = closed {

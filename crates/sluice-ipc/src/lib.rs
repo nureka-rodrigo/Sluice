@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -108,6 +108,11 @@ pub enum Request {
     SetLockdown {
         on: bool,
     },
+    /// Block programs when they first go online, or stop doing that. Answered
+    /// like [`Request::SetBlocked`].
+    SetBlockNew {
+        on: bool,
+    },
     /// Lift an app's block and cap. Answered like [`Request::SetBlocked`].
     RemoveLimit {
         app: AppId,
@@ -189,6 +194,8 @@ pub struct LimitStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LimitsReply {
     pub rules: Vec<LimitStatus>,
+    /// Programs are blocked when they first go online.
+    pub block_new: bool,
     /// The user has cut everything off.
     pub lockdown: bool,
     /// What is cut off now. It can differ from `lockdown` when a change
@@ -645,6 +652,7 @@ mod tests {
                     }),
                     used: 7,
                 }],
+                block_new: true,
                 lockdown: true,
                 lockdown_state: Lockdown::Partial,
                 prompt: true,
@@ -707,7 +715,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":12,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":13,"daemon_version":"1.2.3"}"#
         );
     }
 
