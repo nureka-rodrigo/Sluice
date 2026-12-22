@@ -37,7 +37,7 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 ## Tray
 
 - [x] With no window: 3.1 MB private memory, 0% CPU, no WebView2 processes (2026-12-22, release build with no service running). 5.4 MB after opening and closing the window.
-- [ ] The same numbers with the service running, so the icon is updating.
+- [x] With the installed service running and the icon updating: 3.1 MB private, 0.14% of one core, no child processes (2026-12-22).
 - [ ] The tooltip and the graph icon, on a dark and a light taskbar, at 100% and 150% scaling.
 - [ ] The popup: click to open, click again to close, click elsewhere to close, Escape, both themes, a top or left taskbar, a second monitor.
 - [ ] Close the window, open it again from the menu and from the Start menu. Connections still streams.
@@ -45,4 +45,7 @@ Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were publishe
 - [ ] Shut Windows down with the tray running: no "app is preventing shutdown".
 - [ ] Restart Explorer: the icon comes back.
 - [ ] The portable ZIP keeps running in the tray.
+- [ ] Upgrade and uninstall with the tray running, interactively: the setup asks to close Sluice, and Cancel leaves the service running.
+- [ ] Double-click the tray icon: the popup opens once. Open the popup right after a restart, before any Sluice window.
+- [ ] Start Sluice twice in quick succession: one window.
 
