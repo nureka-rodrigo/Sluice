@@ -258,3 +258,9 @@ export type LimitChange =
   | { kind: "cap"; app: string; up_bps: number }
   | { kind: "uncap"; app: string }
   | { kind: "prompt"; on: boolean };
+
+/** What the Rust side keeps in `prefs.json`. */
+export interface Prefs {
+  keep_in_tray: boolean;
+  rate_unit: "bits" | "bytes";
+}

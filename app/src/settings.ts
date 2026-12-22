@@ -11,8 +11,13 @@ export const RETENTION_TEXT = "Per-minute detail is kept 31 days and per-day tot
 /** Where history lives. It is locked to administrators, so this is shown as text, not a link. */
 export const DATA_FOLDER_TEXT = "%ProgramData%\\Sluice";
 
-/** Under the sign-in switch: there is no tray yet to open into. */
-export const STARTUP_NOTE = "Without a tray, the window opens when you sign in.";
+/** Under the sign-in switch: what signing in does with the tray switch as it is. */
+export function startupNote(keepInTray: boolean): string {
+  return keepInTray ? "Sluice starts next to the clock, with no window." : "The window opens when you sign in.";
+}
+
+/** Under the tray switch. */
+export const TRAY_HELPER = "Sluice stays next to the clock when you close the window. Turn this off and closing quits.";
 
 /** The question under "Remove the Sluice service?". */
 export function uninstallText(blocks: boolean): string {

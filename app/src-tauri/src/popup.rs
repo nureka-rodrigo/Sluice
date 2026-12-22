@@ -1,0 +1,193 @@
+//! The small window a left click on the tray icon opens. It closes, web view
+//! and all, when it loses focus.
+
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+
+pub const LABEL: &str = "popup";
+/// Logical pixels.
+const SIZE: (f64, f64) = (320.0, 380.0);
+/// A click on the icon takes the focus from the popup first, which closes it.
+/// The click that follows must not open it again.
+const JUST_CLOSED: Duration = Duration::from_millis(300);
+/// The second click of a double click comes this soon at the latest.
+const JUST_OPENED: Duration = Duration::from_millis(500);
+
+/// When the popup was last opened and closed. Managed state: register
+/// `PopupState::default()`.
+#[derive(Default)]
+pub struct PopupState(Mutex<Times>);
+
+#[derive(Default)]
+struct Times {
+    opened: Option<Instant>,
+    closed: Option<Instant>,
+}
+
+fn lock(state: &PopupState) -> MutexGuard<'_, Times> {
+    state.0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Where the popup goes: centred on the click, above it when it fits there,
+/// else below, and inside the work area `(x, y, width, height)` either way.
+/// Physical pixels.
+pub fn place(click: (f64, f64), size: (f64, f64), area: (f64, f64, f64, f64)) -> (f64, f64) {
+    let (x, y) = click;
+    let (width, height) = size;
+    let (left, top, area_width, area_height) = area;
+    let above = y - height;
+    let wanted = (x - width / 2.0, if above >= top { above } else { y });
+    // `max` last: a popup bigger than the area starts at its top left.
+    (
+        wanted.0.min(left + area_width - width).max(left),
+        wanted.1.min(top + area_height - height).max(top),
+    )
+}
+
+/// What a click on the icon does.
+#[derive(Debug, PartialEq)]
+pub enum Click {
+    Open,
+    Close,
+    Nothing,
+}
+
+/// What a click does, given whether the popup is there and how long ago it was
+/// opened and closed.
+pub fn on_click(
+    open: bool,
+    since_opened: Option<Duration>,
+    since_closed: Option<Duration>,
+) -> Click {
+    let within = |since: Option<Duration>, limit| since.is_some_and(|since| since < limit);
+    if within(since_opened, JUST_OPENED) {
+        Click::Nothing
+    } else if open {
+        Click::Close
+    } else if within(since_closed, JUST_CLOSED) {
+        Click::Nothing
+    } else {
+        Click::Open
+    }
+}
+
+/// A left click on the tray icon at `click`.
+pub fn on_tray_click(app: &AppHandle, click: PhysicalPosition<f64>) {
+    let open = app.get_webview_window(LABEL);
+    let state = app.state::<PopupState>();
+    let action = {
+        let mut times = lock(&state);
+        let action = on_click(
+            open.is_some(),
+            times.opened.map(|at| at.elapsed()),
+            times.closed.map(|at| at.elapsed()),
+        );
+        // Noted here, before the window is there to be seen.
+        if action == Click::Open {
+            times.opened = Some(Instant::now());
+        }
+        action
+    };
+    match action {
+        Click::Nothing => {}
+        Click::Close => {
+            if let Some(window) = open {
+                close(&window);
+            }
+        }
+        Click::Open => {
+            let app = app.clone();
+            // Building a web view on the event thread deadlocks on Windows.
+            std::thread::spawn(move || {
+                if let Err(e) = build(&app, click) {
+                    eprintln!("could not open the popup: {e}");
+                    lock(&app.state::<PopupState>()).opened = None;
+                }
+            });
+        }
+    }
+}
+
+fn build(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result<()> {
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+        .title("Sluice")
+        .inner_size(SIZE.0, SIZE.1)
+        .decorations(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        // Shown by the page after its first paint, like the main window.
+        .visible(false)
+        .build()?;
+    let monitor = match app.monitor_from_point(click.x, click.y)? {
+        Some(monitor) => Some(monitor),
+        None => app.primary_monitor()?,
+    };
+    if let Some(monitor) = monitor {
+        let area = monitor.work_area();
+        let scale = monitor.scale_factor();
+        let (x, y) = place(
+            (click.x, click.y),
+            (SIZE.0 * scale, SIZE.1 * scale),
+            (
+                f64::from(area.position.x),
+                f64::from(area.position.y),
+                f64::from(area.size.width),
+                f64::from(area.size.height),
+            ),
+        );
+        window.set_position(PhysicalPosition::new(x, y))?;
+    }
+    Ok(())
+}
+
+/// Close the popup and remember when.
+pub fn close(window: &WebviewWindow) {
+    lock(&window.state::<PopupState>()).closed = Some(Instant::now());
+    if let Err(e) = window.close() {
+        eprintln!("could not close the popup: {e}");
+    }
+}
+
+#[tauri::command]
+pub fn close_popup(app: AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        close(&window);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_opens_or_closes_the_popup_once() {
+        let ms = |n| Some(Duration::from_millis(n));
+        assert_eq!(on_click(false, None, None), Click::Open);
+        assert_eq!(on_click(true, ms(2000), None), Click::Close);
+        // The click that took the popup's focus, and so closed it.
+        assert_eq!(on_click(false, ms(2000), ms(80)), Click::Nothing);
+        assert_eq!(on_click(false, ms(2000), ms(400)), Click::Open);
+        // The second click of a double click, built or not.
+        assert_eq!(on_click(false, ms(90), None), Click::Nothing);
+        assert_eq!(on_click(true, ms(90), None), Click::Nothing);
+    }
+
+    #[test]
+    fn the_popup_stays_on_screen() {
+        let size = (320.0, 380.0);
+        let area = (0.0, 0.0, 1920.0, 1040.0);
+        assert_eq!(place((1900.0, 1060.0), size, area), (1600.0, 660.0)); // bottom right
+        assert_eq!(place((960.0, 20.0), size, area), (800.0, 20.0)); // top taskbar
+        assert_eq!(place((10.0, 500.0), size, area), (0.0, 120.0)); // left taskbar
+        let left = (-1920.0, 0.0, 1920.0, 1040.0); // a monitor left of the first
+        assert_eq!(place((-1900.0, 1060.0), size, left), (-1920.0, 660.0));
+        // Smaller than the popup: its top left corner stays in sight.
+        let tiny = (0.0, 0.0, 200.0, 200.0);
+        assert_eq!(place((100.0, 100.0), size, tiny), (0.0, 0.0));
+    }
+}

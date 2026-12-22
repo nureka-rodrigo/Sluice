@@ -84,6 +84,7 @@ fn set_status(app: &AppHandle, status: DaemonStatus) {
         }
         *current = status.clone();
     }
+    crate::tray::on_status(app, &status);
     let _ = app.emit("daemon-status", status);
 }
 
@@ -113,6 +114,7 @@ async fn run_once(app: &AppHandle) -> ClientError {
     loop {
         match within(LIVENESS_TIMEOUT, sub.next()).await {
             Ok(snapshot) => {
+                crate::tray::on_snapshot(app, &snapshot);
                 let _ = app.emit("snapshot", snapshot);
             }
             Err(e) => return e,
@@ -151,7 +153,7 @@ impl ConnectionsTask {
     }
 
     /// Abort the task, if any. Safe to call when none is running.
-    fn stop(&self) {
+    pub(crate) fn stop(&self) {
         if let Some(handle) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
             handle.abort();
         }

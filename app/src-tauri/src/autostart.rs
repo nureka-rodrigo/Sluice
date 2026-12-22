@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use crate::prefs::PrefsState;
+
 /// The Run key: programs listed here start when this user signs in.
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// The value's name.
@@ -14,19 +16,57 @@ fn quoted(exe: &Path) -> String {
     format!("\"{}\"", exe.display())
 }
 
-/// Whether the entry in `key` starts exactly this exe. An entry for another
-/// exe (a portable folder that moved) does not count.
+/// Starts Sluice next to the clock, with no window.
+pub const TRAY_ARG: &str = "--tray";
+
+/// The whole entry: the exe, and [`TRAY_ARG`] when it is to start hidden.
+fn entry(exe: &Path, tray: bool) -> String {
+    if tray {
+        format!("{} {TRAY_ARG}", quoted(exe))
+    } else {
+        quoted(exe)
+    }
+}
+
+/// Whether the entry in `key` starts exactly this exe, with or without
+/// [`TRAY_ARG`]. An entry for another exe (a portable folder that moved) does
+/// not count.
 pub fn is_on(key: &str, exe: &Path) -> bool {
-    read_value(key).is_some_and(|v| v.eq_ignore_ascii_case(&quoted(exe)))
+    read_value(key).is_some_and(|v| {
+        [false, true]
+            .iter()
+            .any(|&tray| v.eq_ignore_ascii_case(&entry(exe, tray)))
+    })
 }
 
 /// Add the entry for `exe`, replacing any other, or remove it. Removing an
 /// entry that is not there is fine.
-pub fn set(key: &str, exe: &Path, on: bool) -> Result<(), String> {
+pub fn set(key: &str, exe: &Path, on: bool, tray: bool) -> Result<(), String> {
     if on {
-        write_value(key, &quoted(exe))
+        write_value(key, &entry(exe, tray))
     } else {
         remove_value(key)
+    }
+}
+
+/// Bring this exe's entry in line with the tray setting. It never switches the
+/// entry on, and never touches another exe's.
+pub fn refresh(key: &str, exe: &Path, tray: bool) -> Result<(), String> {
+    if is_on(key, exe) {
+        set(key, exe, true, tray)
+    } else {
+        Ok(())
+    }
+}
+
+/// [`refresh`] for this app's own exe. A failure is only reported: the old
+/// entry still starts Sluice.
+pub fn refresh_own(tray: bool) {
+    if let Err(e) = std::env::current_exe()
+        .map_err(|e| e.to_string())
+        .and_then(|exe| refresh(RUN_KEY, &exe, tray))
+    {
+        eprintln!("could not update the sign-in entry: {e}");
     }
 }
 
@@ -38,9 +78,9 @@ pub fn autostart_state() -> bool {
 
 /// Turn the entry on or off, and report what is stored afterwards.
 #[tauri::command]
-pub fn autostart_set(on: bool) -> Result<bool, String> {
+pub fn autostart_set(prefs: tauri::State<'_, PrefsState>, on: bool) -> Result<bool, String> {
     let exe = std::env::current_exe().map_err(|e| format!("could not find the app: {e}"))?;
-    set(RUN_KEY, &exe, on)?;
+    set(RUN_KEY, &exe, on, prefs.get().keep_in_tray)?;
     Ok(is_on(RUN_KEY, &exe))
 }
 
@@ -259,16 +299,16 @@ mod tests {
         let key = TestKey::new("on-off");
         let here = exe(r"C:\Apps\Sluice\sluice-app.exe");
         assert!(!is_on(&key.0, &here));
-        set(&key.0, &here, true).unwrap();
+        set(&key.0, &here, true, false).unwrap();
         assert!(is_on(&key.0, &here));
-        set(&key.0, &here, false).unwrap();
+        set(&key.0, &here, false, false).unwrap();
         assert!(!is_on(&key.0, &here));
     }
 
     #[test]
     fn a_value_for_another_exe_reads_as_off() {
         let key = TestKey::new("other");
-        set(&key.0, &exe(r"C:\Old\Sluice\sluice-app.exe"), true).unwrap();
+        set(&key.0, &exe(r"C:\Old\Sluice\sluice-app.exe"), true, false).unwrap();
         assert!(!is_on(&key.0, &exe(r"C:\New\Sluice\sluice-app.exe")));
     }
 
@@ -276,8 +316,8 @@ mod tests {
     fn turning_on_repoints_a_value_for_another_exe() {
         let key = TestKey::new("repoint");
         let (old, new) = (exe(r"C:\Old\sluice-app.exe"), exe(r"C:\New\sluice-app.exe"));
-        set(&key.0, &old, true).unwrap();
-        set(&key.0, &new, true).unwrap();
+        set(&key.0, &old, true, false).unwrap();
+        set(&key.0, &new, true, false).unwrap();
         assert!(is_on(&key.0, &new));
         assert!(!is_on(&key.0, &old));
     }
@@ -285,7 +325,7 @@ mod tests {
     #[test]
     fn off_when_there_is_no_value_is_fine() {
         let key = TestKey::new("absent");
-        set(&key.0, &exe(r"C:\x\sluice-app.exe"), false).unwrap();
+        set(&key.0, &exe(r"C:\x\sluice-app.exe"), false, false).unwrap();
         // The key does not even exist yet, and turning off still succeeds.
         assert!(!is_on(&key.0, &exe(r"C:\x\sluice-app.exe")));
     }
@@ -297,11 +337,45 @@ mod tests {
             &key.0,
             &exe(r"C:\Program Files\Sluice\sluice-app.exe"),
             true,
+            false,
         )
         .unwrap();
         assert_eq!(
             read_value(&key.0).as_deref(),
             Some(r#""C:\Program Files\Sluice\sluice-app.exe""#)
+        );
+    }
+
+    #[test]
+    fn an_old_entry_reads_as_on_and_gains_the_argument() {
+        let key = TestKey::new("upgrade");
+        let here = exe(r"C:\Program Files\Sluice\sluice-app.exe");
+        set(&key.0, &here, true, false).unwrap(); // what 0.4.0 wrote
+        assert!(is_on(&key.0, &here));
+        refresh(&key.0, &here, true).unwrap();
+        assert!(is_on(&key.0, &here));
+        assert_eq!(
+            read_value(&key.0).as_deref(),
+            Some(r#""C:\Program Files\Sluice\sluice-app.exe" --tray"#)
+        );
+        refresh(&key.0, &here, false).unwrap();
+        assert_eq!(
+            read_value(&key.0).as_deref(),
+            Some(r#""C:\Program Files\Sluice\sluice-app.exe""#)
+        );
+    }
+
+    #[test]
+    fn refresh_never_switches_the_entry_on_or_takes_another_exe() {
+        let key = TestKey::new("refresh-off");
+        let here = exe(r"C:\New\sluice-app.exe");
+        refresh(&key.0, &here, true).unwrap();
+        assert!(read_value(&key.0).is_none());
+        set(&key.0, &exe(r"C:\Old\sluice-app.exe"), true, false).unwrap();
+        refresh(&key.0, &here, true).unwrap();
+        assert_eq!(
+            read_value(&key.0).as_deref(),
+            Some(r#""C:\Old\sluice-app.exe""#)
         );
     }
 }

@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { render } from "solid-js/web";
 import App from "./App";
+import Popup from "./views/Popup";
 import "./theme.css";
 import "./styles.css";
 import { initTheme } from "./themeStore";
@@ -13,7 +15,9 @@ initTheme();
 document.addEventListener("contextmenu", (e) => {
   if (!keepsNativeMenu(e.target as HTMLElement | null)) e.preventDefault();
 });
-render(() => <App />, document.getElementById("root")!);
+// The tray's quick popup is this same page in a window of its own.
+const isPopup = "__TAURI_INTERNALS__" in window && getCurrentWindow().label === "popup";
+render(() => (isPopup ? <Popup /> : <App />), document.getElementById("root")!);
 
 // The window starts hidden so there is no blank frame while the page loads. Show it once the
 // first frame with content has been painted (two animation frames) and the fonts are in.

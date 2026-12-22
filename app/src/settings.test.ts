@@ -8,7 +8,8 @@ import {
   resultText,
   RETENTION_TEXT,
   serviceCard,
-  STARTUP_NOTE,
+  startupNote,
+  TRAY_HELPER,
   uninstallText,
   type ServiceAction,
 } from "./settings.ts";
@@ -84,14 +85,16 @@ test("a missing sluiced.exe is said plainly for every action", () => {
 test("the pinned texts", () => {
   assert.equal(RETENTION_TEXT, "Per-minute detail is kept 31 days and per-day totals 2 years.");
   assert.equal(DATA_FOLDER_TEXT, "%ProgramData%\\Sluice");
-  assert.equal(STARTUP_NOTE, "Without a tray, the window opens when you sign in.");
+  assert.equal(startupNote(true), "Sluice starts next to the clock, with no window.");
+  assert.equal(startupNote(false), "The window opens when you sign in.");
+  assert.equal(TRAY_HELPER, "Sluice stays next to the clock when you close the window. Turn this off and closing quits.");
 });
 
 test("no Settings text contains a semicolon", () => {
   const states: (ServiceState | null)[] = ["not_installed", "stopped", "starting", "running", "stopping", "unknown", null];
   const actions: ServiceAction[] = ["setup", "start", "stop", "repair", "uninstall"];
   const results: Elevated[] = [{ result: "done" }, { result: "cancelled" }, { result: "failed", code: 1223 }, { result: "no_daemon_exe" }];
-  const texts = [RETENTION_TEXT, DATA_FOLDER_TEXT, STARTUP_NOTE];
+  const texts = [RETENTION_TEXT, DATA_FOLDER_TEXT, startupNote(true), startupNote(false), TRAY_HELPER];
   for (const s of states) texts.push(serviceCard(s).label);
   for (const a of actions) {
     texts.push(actionLabel(a));

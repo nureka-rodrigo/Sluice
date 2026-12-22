@@ -7,39 +7,65 @@ mod elevate;
 mod export;
 mod icons;
 mod limits;
+mod popup;
+mod prefs;
 mod service;
+mod tray;
+mod tray_icon;
 mod update;
+mod window;
 
-/// How long the window may stay hidden if the page never says it is ready, so a
-/// broken page can never leave the app with no window at all.
-const SHOW_FALLBACK: std::time::Duration = std::time::Duration::from_secs(5);
-
-/// Shows the main window. The window is created hidden (and maximised) so the
-/// user never sees an empty frame, and the page calls this after its first paint.
-#[tauri::command]
-fn show_main_window(window: tauri::WebviewWindow) {
-    let _ = window.show();
-}
+use tauri::{Manager, RunEvent, WindowEvent};
 
 fn main() {
     tauri::Builder::default()
+        // First, so a second launch stops before it does anything else.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == autostart::TRAY_ARG) {
+                window::open_main(app);
+            }
+        }))
         // Managed before `setup` so the state exists before any command runs.
         .manage(daemon::initial_status())
         .manage(icons::IconCache::default())
         .manage(daemon::ConnectionsTask::default())
+        .manage(tray::TrayState::default())
+        .manage(popup::PopupState::default())
         .setup(|app| {
+            let config = app.path().app_config_dir()?;
+            let prefs = prefs::PrefsState::new(config.join("prefs.json"));
+            let keep = prefs.get().keep_in_tray;
+            // An entry written by an earlier version gains the tray argument.
+            autostart::refresh_own(keep);
+            app.manage(prefs);
             daemon::spawn(app.handle().clone());
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(SHOW_FALLBACK);
-                if let Some(w) = tauri::Manager::get_webview_window(&handle, "main") {
-                    let _ = w.show();
-                }
-            });
+            // No icon is no reason not to start: a second launch still opens the window.
+            let icon = tray::build(app.handle())
+                .inspect_err(|e| eprintln!("could not add the tray icon: {e}"))
+                .is_ok();
+            tray::set_shown(app.handle(), keep);
+            let args: Vec<String> = std::env::args().collect();
+            if !(icon && window::starts_hidden(&args, keep)) {
+                window::open_main(app.handle());
+            }
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // The connection stream is for an open screen only.
+            if window.label() == window::MAIN && matches!(event, WindowEvent::Destroyed) {
+                window.state::<daemon::ConnectionsTask>().stop();
+            }
+            if window.label() == popup::LABEL && matches!(event, WindowEvent::Focused(false)) {
+                popup::close_popup(window.app_handle().clone());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
-            show_main_window,
+            window::show_main_window,
+            window::claim_open_check,
+            window::open_check_done,
+            window::prefs_set_keep_in_tray,
+            window::open_main_window,
+            popup::close_popup,
             daemon::daemon_status,
             daemon::connections_start,
             daemon::connections_stop,
@@ -55,8 +81,18 @@ fn main() {
             limits::limits_list,
             limits::limits_change,
             autostart::autostart_state,
-            autostart::autostart_set
+            autostart::autostart_set,
+            prefs::prefs_get,
+            prefs::prefs_set_rate_unit
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Sluice");
+        .build(tauri::generate_context!())
+        .expect("error while running Sluice")
+        .run(|app, event| {
+            if let RunEvent::ExitRequested { code, api, .. } = event {
+                let keep = app.state::<prefs::PrefsState>().get().keep_in_tray;
+                if window::keeps_running(keep, code) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

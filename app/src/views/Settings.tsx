@@ -15,7 +15,8 @@ import {
   resultText,
   RETENTION_TEXT,
   serviceCard,
-  STARTUP_NOTE,
+  startupNote,
+  TRAY_HELPER,
   uninstallText,
   type ServiceAction,
 } from "../settings";
@@ -27,7 +28,7 @@ import { choosePreference, preference } from "../themeStore";
 import type { ThemePreference } from "../theme";
 import { updateText } from "../update";
 import { appVersion, autoCheck, checkNow, chooseAutoCheck, loadVersion, openReleasePage, updateCheck } from "../updateStore";
-import type { Elevated, ElevatedAction, ServiceState } from "../types";
+import type { Elevated, ElevatedAction, Prefs, ServiceState } from "../types";
 
 interface Props {
   service: ServiceState | null;
@@ -106,6 +107,27 @@ export default function Settings(props: Props) {
   const [startupUnread, setStartupUnread] = createSignal(false);
   const [writing, setWriting] = createSignal(false);
   const [startupError, setStartupError] = createSignal<string | null>(null);
+  // Stay next to the clock: null until the first read, or in a browser.
+  const [keepInTray, setKeepInTray] = createSignal<boolean | null>(null);
+  const [trayError, setTrayError] = createSignal<string | null>(null);
+  const [trayWriting, setTrayWriting] = createSignal(false);
+  const toggleTray = (on: boolean, input: HTMLInputElement) => {
+    const showReal = () => (input.checked = keepInTray() === true);
+    if (trayWriting()) {
+      showReal();
+      return;
+    }
+    setTrayWriting(true);
+    setTrayError(null);
+    invoke<Prefs>("prefs_set_keep_in_tray", { on })
+      .then((p) => setKeepInTray(p.keep_in_tray), (e) => {
+        setTrayError(typeof e === "string" && e ? e : "Could not change the setting.");
+      })
+      .finally(() => {
+        setTrayWriting(false);
+        showReal();
+      });
+  };
   // The newer version to offer, once a check has found one.
   const newer = () => {
     const c = updateCheck();
@@ -116,6 +138,10 @@ export default function Settings(props: Props) {
     if (!props.inTauri) return;
     // A version that cannot be read just leaves the line empty.
     loadVersion().catch(() => {});
+    invoke<Prefs>("prefs_get").then(
+      (p) => setKeepInTray(p.keep_in_tray),
+      () => setTrayError("Could not read this setting."),
+    );
     invoke<boolean>("autostart_state").then(setStartup, () => {
       setStartup(null);
       setStartupUnread(true);
@@ -139,7 +165,7 @@ export default function Settings(props: Props) {
         showReal();
       });
   };
-  const startupNote = () =>
+  const startupProblem = () =>
     startupUnread() ? "Could not read this setting." : startupError();
 
   return (
@@ -304,14 +330,30 @@ export default function Settings(props: Props) {
         id="settings-startup"
         title="Startup"
         icon={<PowerIcon size={24} />}
-        description="What happens when you sign in to Windows."
+        description="What Sluice does when you close it and when you sign in."
       >
+        <SettingRow
+          label="Keep running in the tray when closed"
+          labelFor="settings-tray"
+          helper={TRAY_HELPER}
+          helperId="settings-tray-note"
+          note={trayError()}
+          noteTone="error"
+        >
+          <Switch
+            id="settings-tray"
+            checked={keepInTray() === true}
+            disabled={!props.inTauri || keepInTray() === null}
+            describedBy="settings-tray-note"
+            onChange={toggleTray}
+          />
+        </SettingRow>
         <SettingRow
           label="Open Sluice when I sign in"
           labelFor="settings-autostart"
-          helper={STARTUP_NOTE}
+          helper={startupNote(keepInTray() ?? true)}
           helperId="settings-autostart-note"
-          note={startupNote()}
+          note={startupProblem()}
           noteTone="error"
         >
           <Switch

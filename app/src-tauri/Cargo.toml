@@ -13,7 +13,7 @@ publish.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 base64 = "0.23"
 png = "0.18"
 serde.workspace = true
@@ -21,6 +21,8 @@ serde_json.workspace = true
 sluice-core.workspace = true
 sluice-ipc.workspace = true
 tokio.workspace = true
+# 2.5 needs a newer Rust than the workspace minimum.
+tauri-plugin-single-instance = "~2.4"
 
 [target.'cfg(windows)'.dependencies]
 # In icons.rs: SHGetFileInfoW and ShellExecuteW (Shell), DestroyIcon and
