@@ -50,6 +50,11 @@ impl Columns {
         }
     }
 
+    fn drop_newest(&mut self) {
+        self.up.pop_back();
+        self.down.pop_back();
+    }
+
     /// Add another set of the same length.
     fn absorb(&mut self, other: &Self) {
         for (mine, theirs) in [(&mut self.up, &other.up), (&mut self.down, &other.down)] {
@@ -70,6 +75,14 @@ impl Columns {
 impl RateRing {
     /// Note every app's rate at `unix_ms`. Call once per tick.
     pub fn push(&mut self, unix_ms: u64, apps: &[AppStat]) {
+        // The clock was set back. What came after this moment is out of order now.
+        while self.at.back().is_some_and(|last| *last >= unix_ms) {
+            self.at.pop_back();
+            self.rest.drop_newest();
+            for (_, columns) in self.apps.values_mut() {
+                columns.drop_newest();
+            }
+        }
         let before = self.at.len();
         self.at.push_back(unix_ms);
         if self.at.len() > TICKS {
@@ -192,6 +205,27 @@ mod tests {
         let names: Vec<_> = r.apps.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, ["chrome"]);
         assert_eq!(r.apps[0].down.len(), TICKS);
+    }
+
+    #[test]
+    fn a_clock_set_back_drops_the_ticks_after_that_moment() {
+        let mut ring = RateRing::default();
+        for s in 100..105 {
+            ring.push(s * 1_000, &[app("chrome", 1, s)]);
+        }
+        ring.push(102_500, &[app("chrome", 1, 7)]);
+
+        let r = ring.reply();
+        assert_eq!(r.at, [100_000, 101_000, 102_000, 102_500]);
+        assert_eq!(row(&r, "chrome").down, [100, 101, 102, 7]);
+
+        // By hours, as when Windows corrects it after a start.
+        ring.push(5_000, &[app("teams", 1, 1)]);
+
+        let r = ring.reply();
+        assert_eq!(r.at, [5_000]);
+        assert_eq!(r.apps.len(), 1);
+        assert_eq!(row(&r, "teams").down, [1]);
     }
 
     #[test]
