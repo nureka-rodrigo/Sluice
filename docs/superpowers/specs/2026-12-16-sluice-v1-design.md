@@ -220,7 +220,7 @@ Settings always carries a small "Support Sluice" link that opens the donation pa
 - Download and upload keep one meaning in every theme and are told apart by people with colour blindness.
 - Fonts are **self-hosted** in the app bundle, with no font CDN. The user can change the font and the text size.
 - UI icons are Sluice's own outline set, drawn inline as SVG: a 24 px grid, 2 px round strokes, `currentColor`, no fill *(user decision, 2026-12-17)*. Apps show the executables' own icons.
-- The logo is a gate in flowing water *(user decision, 2026-12-23)*.
+- The logo is an S cut from one block. Its upper end is a gate that comes down on the channel below it *(user decision, 2026-12-23)*.
 - **Accessibility:** WCAG 2.1 AA contrast, full keyboard navigation, readable at 125–150% scaling, reduced motion and Windows contrast themes respected.
 
 ### 8.4 Traffic analytics (target for the finished app)

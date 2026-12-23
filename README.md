@@ -1,4 +1,9 @@
-# Sluice
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" width="260" alt="Sluice">
+  </picture>
+</h1>
 
 [![Latest release](https://img.shields.io/github/v/release/nureka-rodrigo/Sluice)](https://github.com/nureka-rodrigo/Sluice/releases/latest)
 [![CI](https://github.com/nureka-rodrigo/Sluice/actions/workflows/ci.yml/badge.svg)](https://github.com/nureka-rodrigo/Sluice/actions/workflows/ci.yml)

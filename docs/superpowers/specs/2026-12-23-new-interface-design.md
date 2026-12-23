@@ -21,7 +21,7 @@ v0.15.0 has almost every planned feature. What holds back v1.0.0 is the look: a 
 | Main picture | River, with Chart, Bars and Table one click away. The choice is remembered |
 | First open | Lands on the river, with the switch in view |
 | Default theme | Estuary: pale blue water, buff land, magenta gates |
-| Logo and app icon | A new gate mark. The user picks it from candidates |
+| Logo and app icon | An S whose upper end is a gate, picked by the user from three marks |
 
 ## 3. Approaches
 

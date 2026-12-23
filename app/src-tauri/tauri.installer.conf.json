@@ -6,6 +6,11 @@
       "allowDowngrades": false,
       "nsis": {
         "installMode": "perMachine",
+        "installerIcon": "./icons/icon.ico",
+        "uninstallerIcon": "./icons/icon.ico",
+        "headerImage": "./windows/header.bmp",
+        "uninstallerHeaderImage": "./windows/header.bmp",
+        "sidebarImage": "./windows/sidebar.bmp",
         "installerHooks": "./windows/hooks.nsh",
         "customLanguageFiles": { "English": "./windows/English.nsh" }
       }
