@@ -176,11 +176,25 @@ New-Item -ItemType Directory -Force -Path $CapDir | Out-Null
 Copy-Item -LiteralPath $Curl -Destination $Capped -Force
 [IO.File]::WriteAllBytes($Blank, (New-Object byte[] 1MB))
 
-# Seconds it takes the copy to upload 1 MB of zero bytes.
+# Seconds it takes the copy to upload 1 MB of zero bytes, or $null when the
+# upload fails.
 function Measure-Upload {
     $seconds = & $Capped --silent --output NUL --max-time 60 --write-out '%{time_total}' --data-binary "@$Blank" https://speed.cloudflare.com/__up
-    if ($LASTEXITCODE -ne 0) { throw "the upload failed with code $LASTEXITCODE" }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "the upload failed with code $LASTEXITCODE"
+        return $null
+    }
     return [double]::Parse($seconds, [Globalization.CultureInfo]::InvariantCulture)
+}
+
+# Upload until one takes a time that passes $Test, for up to $Seconds. The far
+# end is a public server that is now and then very slow from a CI runner, so one
+# upload says nothing about Sluice. A failed upload never passes.
+function Wait-Upload([scriptblock]$Test, [int]$Seconds) {
+    Wait-Until {
+        $script:uploadTime = Measure-Upload
+        $null -ne $script:uploadTime -and (& $Test $script:uploadTime)
+    } $Seconds
 }
 
 # Wait for $Count Sluice caps on the copy.
@@ -195,12 +209,14 @@ function Wait-Caps([int]$Count) {
 # case, so this also shows that such a cap matches.
 Check 'a cap slows an upload' {
     if (-not $installed) { return 'skipped, the install failed' }
-    $before = Measure-Upload
-    if ($before -ge 5) { return "the upload already took $before s before any cap" }
+    $fast = Wait-Upload { param($time) $time -lt 5 } 180
+    $before = $script:uploadTime
+    # Set the cap even without a fast upload, as the later checks need it.
     $code = Invoke-Limit 'cap' $Capped '125000'
     if ($code -ne 0) { return "sluiced limit cap exited $code" }
     if (-not (Wait-Caps 1)) { return 'there is no policy for the cap' }
-    if (-not (Wait-Until { (Measure-Upload) -ge 5 } 40)) { return 'the upload is not slowed' }
+    if (-not $fast) { return "no upload finished under 5 s before the cap, the last time was '$before'" }
+    if (-not (Wait-Upload { param($time) $time -ge 5 } 90)) { return 'the upload is not slowed' }
     return $null
 }
 
@@ -288,7 +304,7 @@ Check 'a reinstall restores the limits and uninstall leaves no rules' {
     $code = Invoke-Limit 'uncap' $Capped
     if ($code -ne 0) { return "sluiced limit uncap exited $code" }
     if (-not (Wait-Caps 0)) { return 'the policy is still there after lifting the cap' }
-    if (-not (Wait-Until { (Measure-Upload) -lt 5 } 30)) { return 'the upload is still slow after lifting the cap' }
+    if (-not (Wait-Upload { param($time) $time -lt 5 } 180)) { return 'the upload is still slow after lifting the cap' }
     Start-Process -FilePath (Join-Path $InstallDir 'uninstall.exe') -ArgumentList '/S' -Wait | Out-Null
     if (-not (Wait-Until { -not (Get-Sluice) } 60)) { return 'the service is still registered' }
     if (-not (Wait-Until { -not (Test-Path -LiteralPath (Join-Path $InstallDir 'sluiced.exe')) } 30)) { return 'sluiced.exe is still there' }
