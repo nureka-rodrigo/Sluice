@@ -1,0 +1,8 @@
+// Names of programs as people would say them. No Solid, DOM or Tauri imports, so Node can run the tests.
+
+export function plainName(app: string, name: string): string {
+  if (app === "") return "Other apps";
+  if (app.toLowerCase() === "system") return "Windows system";
+  // Every shared Windows service runs in one of these, and Sluice cannot tell them apart by app.
+  return /\\svchost\.exe$/i.test(app) ? "Windows services" : name;
+}
