@@ -476,6 +476,7 @@
 .win--icons .stage__more {
   left: calc(var(--sea) + var(--wall));
   right: 0;
+  text-align: center;
 }
 .lane__flag {
   display: grid;
