@@ -2,7 +2,8 @@
 .stage {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(to right, var(--water) calc(var(--sea) + var(--wall)), var(--land) 0) var(--water);
+  /* No colour under it: at 125% or 150% scaling that would show as a line along the top. */
+  background: linear-gradient(to right, var(--water) calc(var(--sea) + var(--wall)), var(--land) 0);
   user-select: none;
 }
 .stage--table {
