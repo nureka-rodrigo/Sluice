@@ -76,7 +76,7 @@ export default function Facts(props: { today: HistoryReply | null }) {
               else go(f?.opens ?? "history");
             }}
           >
-            <span class="fact__what">{what}</span> <span class="fact__value flow">{fact(what)?.value}</span>
+            <span>{what}</span> <span class="fact__value flow">{fact(what)?.value}</span>
           </button>
         )}
       </For>

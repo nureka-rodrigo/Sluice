@@ -51,7 +51,7 @@ export default function PingPane() {
         <Show when={ping()?.unanswered}>
           <p class="note">1.1.1.1 has not answered a ping on this network. Some networks let none through.</p>
         </Show>
-        <div class="hour">
+        <div>
           <svg
             class="hour__graph"
             viewBox={`0 0 ${W} ${H}`}
@@ -93,7 +93,7 @@ export default function PingPane() {
 function Stop(props: { name: string; link?: Link; ms?: string | null }) {
   return (
     <li class={`wayout__stop ${props.link ? `wayout__stop--${props.link}` : ""}`}>
-      <span class="wayout__name">{props.name}</span>
+      <span>{props.name}</span>
       <Show when={props.link}>
         <span class="flow wayout__ms">{props.ms ?? "\u00a0"}</span>
       </Show>

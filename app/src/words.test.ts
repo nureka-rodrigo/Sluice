@@ -4,11 +4,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
 const here = new URL("./", import.meta.url);
-/** The old look, which goes at the end of the redesign. */
-const OLD = /(Alert(List|sCard|sDialog)|BlockSwitch|CapChip|CapDialog|DataPlanCard|ListsCard|Lockdown\w+|PingCard|ProfilesCard|QuotaFields|ScheduleFields|SettingsParts|Toast|WifiCard|views\/Apps)\.tsx$/;
 const sources = readdirSync(here, { recursive: true, encoding: "utf8" })
   .map((f) => f.replaceAll("\\", "/"))
-  .filter((f) => /\.tsx?$/.test(f) && !/\.test\.ts$|^demo\//.test(f) && !OLD.test(f));
+  .filter((f) => /\.tsx?$/.test(f) && !/\.test\.ts$|^demo\//.test(f));
 
 /** What a file can show: its strings, and the text between its tags where it has any. */
 function* texts(code: string, tags = true): Generator<string> {

@@ -2,7 +2,7 @@
 // No Solid, DOM or Tauri imports, so Node can run the tests. The signal is in lookStore.ts.
 import { isHex } from "./colour.ts";
 import { ownPalette } from "./own.ts";
-import { colours, THEMES, themeOf, type Colours, type Mode, type Palette } from "./themes.ts";
+import { colours, OWN_START, THEMES, themeOf, type Colours, type Mode, type Palette } from "./themes.ts";
 
 export const PICTURES = ["river", "chart", "bars", "table"] as const;
 export type Picture = (typeof PICTURES)[number];
@@ -41,7 +41,7 @@ export const SIZE = { least: 90, most: 150, step: 5 };
 
 export const DEFAULT_LOOK: Look = {
   theme: THEMES[0].key,
-  own: { water: "#A9D3E0", land: "#E5D39A" },
+  own: OWN_START,
   mode: "windows",
   picture: "river",
   font: "sluice",

@@ -22,7 +22,7 @@ export default function News() {
 
 function Hint() {
   return (
-    <section class="news" aria-label="How the gates work">
+    <section aria-label="How the gates work">
       <p class="news__title">Every app has a gate in the wall</p>
       <p class="news__what">Click it to block the app, or drag it down to cap its uploads.</p>
       <div class="news__acts">
@@ -41,7 +41,7 @@ function Newest() {
   return (
     <Show when={news()[0]} keyed>
       {(a) => (
-        <section class="news" aria-label="Newest alert">
+        <section aria-label="Newest alert">
           <p class="news__title">
             {alertTitle(a)} <span class="flow news__when">{alertWhen(a.at)}</span>
           </p>

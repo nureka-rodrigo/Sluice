@@ -4,8 +4,17 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { batch, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { fetchRecent } from "./historyApi.ts";
 import { DRY, fill, pour, type Water } from "./picture/streams.ts";
-import { EMPTY } from "./store.ts";
 import type { DaemonStatus, Snapshot } from "./types";
+
+const NO_PEAK = { bps: 0, unix_ms: 0 };
+const EMPTY: Snapshot = {
+  unix_ms: 0,
+  apps: [],
+  peak_today: { down: NO_PEAK, up: NO_PEAK },
+  session_total: { up: 0, down: 0 },
+  daemon: { mem_bytes: 0, cpu_pct: 0 },
+  connections: { total: 0, apps: 0 },
+};
 
 /** The newest second. Empty while the service does not answer. */
 export const [snap, setSnap] = createSignal<Snapshot>(EMPTY);

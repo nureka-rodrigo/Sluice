@@ -124,7 +124,7 @@ export default function Log() {
         <div class="log" ref={list} tabindex={-1}>
           <For each={[...days().keys()]}>
             {(key) => (
-              <section class="log__day">
+              <section>
                 <h2 class="log__title">{days().get(key)?.title}</h2>
                 <ul class="log__list">
                   <For each={days().get(key)?.alerts}>

@@ -21,10 +21,6 @@ function day(unixS: number): string {
   return new Date(unixS * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-export function planNote(s: PlanStatus): string {
-  return `↓ ${formatBytes(s.down)} · ↑ ${formatBytes(s.up)} · since ${day(s.start)}`;
-}
-
 export function planOutlook(s: PlanStatus): string {
   const used = s.up + s.down;
   const allowance = formatBytes(s.allowance);

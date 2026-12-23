@@ -19,16 +19,6 @@ export function sumRates(apps: AppStat[]): Rate {
   return sum;
 }
 
-/** "across 6 apps", "across 1 app". */
-export function appsLine(n: number): string {
-  return `across ${n} ${n === 1 ? "app" : "apps"}`;
-}
-
-/** The first `n` apps; the snapshot is already busiest-first. */
-export function topApps(apps: AppStat[], n: number): AppStat[] {
-  return apps.slice(0, n);
-}
-
 /**
  * `latest` in the order of `shown`, newcomers last. A row that left the list
  * stays with no speed. Used while the user points at the rows, so the row

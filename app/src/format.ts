@@ -32,8 +32,3 @@ export function formatClock(unixMs: number): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
-
-/** Percentage with one decimal. */
-export function formatPct(pct: number): string {
-  return `${pct.toFixed(1)}%`;
-}

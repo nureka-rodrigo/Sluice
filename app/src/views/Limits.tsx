@@ -132,7 +132,7 @@ export default function Limits() {
                   </BedNote>
                 }
               >
-                <button type="button" class="do limits__more" onClick={startFind}>
+                <button type="button" class="do" onClick={startFind}>
                   Limit another app
                 </button>
               </Show>

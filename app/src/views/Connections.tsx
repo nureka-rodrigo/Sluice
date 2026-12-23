@@ -217,7 +217,7 @@ export default function Connections() {
               aria-rowcount={order().ids.length + 1}
             >
               <Heads onSort={sortBy} />
-              <div class="conns__rows" role="rowgroup" {...hands.handlers}>
+              <div role="rowgroup" {...hands.handlers}>
                 <For each={order().ids.slice(0, built())}>{(id) => <Line id={id} />}</For>
               </div>
               <div class="conns__below" style={{ "--rows": Math.max(0, order().ids.length - built()) }} role="none" />

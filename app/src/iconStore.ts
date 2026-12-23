@@ -17,10 +17,6 @@ function want(app: string): void {
     .then((url) => setIcons((all) => new Map(all).set(app, url)));
 }
 
-export function wantIcons(apps: { app: string }[]): void {
-  for (const a of apps) want(a.app);
-}
-
 /** The icon, or `null` while there is none. */
 export function iconOf(app: string): string | null {
   want(app);

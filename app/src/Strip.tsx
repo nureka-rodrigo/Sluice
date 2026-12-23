@@ -17,7 +17,7 @@ export default function Strip() {
   // The other screens say it where the rest would be. The log is there without the service too.
   const note = () => (screen() === "log" ? serviceNote() : null);
   return (
-    <div class="strips">
+    <div>
       <Show when={note()}>
         {(n) => (
           <div class="strip" role="status">

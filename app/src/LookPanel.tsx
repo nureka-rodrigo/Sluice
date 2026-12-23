@@ -106,7 +106,7 @@ export default function LookPanel() {
             <PcFont sample={SAMPLE} />
           </div>
           <label class="slider" data-setting="size">
-            <span class="slider__what">Text size</span>
+            <span>Text size</span>
             <input
               type="range"
               min={SIZE.least}

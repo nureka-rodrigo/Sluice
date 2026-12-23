@@ -20,7 +20,7 @@ function Figure(props: { text: string; way?: Way }) {
   return (
     <span class="rate flow">
       <Show when={props.way}>{(way) => <i class={`key key--${way()}`} />}</Show>
-      <span class="rate__number">{parts()[0]}</span>{" "}
+      <span>{parts()[0]}</span>{" "}
       <span class="rate__unit">
         {parts()[1]}
         <Show when={props.way}>{(way) => <span class="rate__way"> {way()}</span>}</Show>

@@ -3,7 +3,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { render } from "solid-js/web";
 import App from "./App";
 import Popup from "./views/Popup";
-import "./style/old.css";
 import "./look/fonts.css";
 import "./style/base.css";
 import "./style/shell.css";

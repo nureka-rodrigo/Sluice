@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BLOCK_HINT, blockDidNothing, CAP_PRESETS, blockNewHelper, capDidNothing, capFromField, capFromSlider, capLabel, capRefusal, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, whyNever, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
+import { BLOCK_HINT, blockDidNothing, blockNewHelper, capDidNothing, capFromField, capFromSlider, capRefusal, capText, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, whyNever, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
 import type { AppStat, LimitsReply, LimitStatus } from "./types";
 
 function rule(app: string, extra: Partial<LimitStatus> = {}): LimitStatus {
@@ -81,17 +81,16 @@ test("the header counts limits and never counts one that is off", () => {
   assert.equal(limitsNote(reply(rule("a", { active: false, up_bps: 8_000 }))), "1 not in effect");
 });
 
-test("what a cap chip says", () => {
-  assert.equal(capLabel(null, "bits"), "No cap");
-  assert.equal(capLabel(250_000, "bits"), "↑ 2 Mbps");
-  assert.equal(capLabel(8_000, "bits"), "↑ 64 Kbps");
-  assert.equal(capLabel(312_500, "bits"), "↑ 2.5 Mbps");
-  assert.equal(capLabel(250_000, "bytes"), "↑ 250 KB/s");
+test("a cap in words", () => {
+  assert.equal(capText(250_000, "bits"), "2 Mbps");
+  assert.equal(capText(8_000, "bits"), "64 Kbps");
+  assert.equal(capText(312_500, "bits"), "2.5 Mbps");
+  assert.equal(capText(250_000, "bytes"), "250 KB/s");
   // A cap is shown as it was set, not rounded to one decimal.
-  assert.equal(capLabel(156_250, "bits"), "↑ 1.25 Mbps");
-  assert.equal(capLabel(1_250_000_000, "bits"), "↑ 10 Gbps");
-  assert.equal(capLabel(1_250_000, "bytes"), "↑ 1.25 MB/s");
-  assert.equal(capLabel(140_625, "bits"), "↑ 1.125 Mbps");
+  assert.equal(capText(156_250, "bits"), "1.25 Mbps");
+  assert.equal(capText(1_250_000_000, "bits"), "10 Gbps");
+  assert.equal(capText(1_250_000, "bytes"), "1.25 MB/s");
+  assert.equal(capText(140_625, "bits"), "1.125 Mbps");
 });
 
 test("a cap that is refused says why", () => {
@@ -114,7 +113,7 @@ test("the number field takes Mbps or MB/s", () => {
   }
   assert.equal(capToField(250_000, "bits"), "2");
   assert.equal(capToField(8_000, "bits"), "0.064");
-  for (const preset of CAP_PRESETS) {
+  for (const preset of [32_000, 125_000, 250_000, 625_000, 1_250_000]) {
     for (const unit of ["bits", "bytes"] as const) {
       assert.equal(capFromField(capToField(preset, unit), unit), preset);
     }

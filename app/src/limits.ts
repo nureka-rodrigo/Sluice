@@ -65,8 +65,6 @@ export function limitsNote(reply: LimitsReply | null): string | null {
   return parts.join(", ") || null;
 }
 
-/** Caps offered as one click, in bytes per second. */
-export const CAP_PRESETS = [32_000, 125_000, 250_000, 625_000, 1_250_000];
 // As MIN_CAP_BPS and MAX_CAP_BPS in sluice-core. The service decides.
 export const MIN_CAP = 8_000;
 const MAX_CAP = 1_250_000_000;
@@ -84,11 +82,6 @@ export function capText(bps: number, unit: RateUnit): string {
     step += 1;
   }
   return `${Number(value.toFixed(3))} ${units[step]}`;
-}
-
-/** What a cap chip says. */
-export function capLabel(bps: number | null, unit: RateUnit): string {
-  return bps === null ? "No cap" : `↑ ${capText(bps, unit)}`;
 }
 
 /** Bytes per second in one of the number field's units, Mbps or MB/s. */

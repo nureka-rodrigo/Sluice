@@ -391,8 +391,8 @@ function Row(props: { spot: Spot; item: UsageItem | undefined; most: number; all
       cells={
         <>
           <span role="cell" class="lane__line sharing">
-            <span class="sharing__room"><UsageBar item={item()} most={props.most} /></span>
-            <span class="flow sharing__part">{share() > 0 && share() < 1 ? "<1" : Math.round(share())} %</span>
+            <span><UsageBar item={item()} most={props.most} /></span>
+            <span class="flow">{share() > 0 && share() < 1 ? "<1" : Math.round(share())} %</span>
           </span>
           <span role="cell"><Amount bytes={item().down} /></span>
           <span role="cell"><Amount bytes={item().up} /></span>
@@ -414,8 +414,8 @@ function Scopes(props: { reply: TrafficReply; scope: TrafficFilter["scope"] }) {
       title={`${formatBytes(at.value.down)} down, ${formatBytes(at.value.up)} up`}
       onClick={() => toggle({ dim: "scope", key: at.scope, label: at.label })}
     >
-      <span class="scopes__name">{at.label}</span>
-      <span class="scopes__room"><UsageBar item={at.value} most={bars().max} /></span>
+      <span>{at.label}</span>
+      <span><UsageBar item={at.value} most={bars().max} /></span>
       <span class="flow">{formatBytes(total(at.value))}</span>
     </button>
   );

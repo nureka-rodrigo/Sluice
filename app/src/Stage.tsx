@@ -284,7 +284,7 @@ export function Lane(props: LaneProps) {
   return (
     <div
       class="lane"
-      classList={{ "lane--pointed": spot.pointed(), "lane--silent": props.silent, "lane--open": opened()?.app === spot.key, "lane--chosen": props.chosen }}
+      classList={{ "lane--pointed": spot.pointed(), "lane--silent": props.silent, "lane--chosen": props.chosen }}
       role={table() ? "row" : "listitem"}
       style={{ "--i": spot.i() }}
       onPointerEnter={() => spot.point(true)}

@@ -1,4 +1,0 @@
-/* The screens that have not been redone yet. In a layer, so that the new styles win without a fight. */
-@layer old;
-@import "../theme.css" layer(old);
-@import "../styles.css" layer(old);

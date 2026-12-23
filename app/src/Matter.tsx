@@ -20,7 +20,7 @@ export default function Matter(props: { title: SettingPart; setting?: SettingId;
 /** One of several settings in a part. */
 export function One(props: { setting: SettingId; children: JSX.Element }) {
   return (
-    <div class="matter__one" data-setting={props.setting} hidden={!shows(props.setting)}>
+    <div data-setting={props.setting} hidden={!shows(props.setting)}>
       {props.children}
     </div>
   );

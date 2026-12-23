@@ -13,8 +13,6 @@ const EVERY_MS = 15_000;
 export const [alerts, setAlerts] = createSignal<Alert[]>([]);
 /** Programs whose unusual uploads are not told. */
 export const [muted, setMuted] = createSignal<string[]>([]);
-/** The dialog with every alert, opened by the bell. */
-export const [alertsOpen, setAlertsOpen] = createSignal(false);
 
 const READ_KEY = "sluice.read";
 

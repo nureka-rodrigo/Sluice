@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { contrast, distance, isHex } from "./colour.ts";
 import { colours, faults, THEMES, themeOf, type Palette } from "./themes.ts";
 
@@ -59,4 +60,19 @@ test("a stream has three shades of the download colour, all of them readable", (
 test("an unknown theme falls back to Estuary", () => {
   assert.equal(themeOf("dusk").name, "Dusk");
   assert.equal(themeOf("no-such-theme").name, "Estuary");
+});
+
+test("themes.ts is the only file that names a colour", () => {
+  const src = new URL("../", import.meta.url);
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .map((f) => f.replaceAll("\\", "/"))
+    .filter((f) => /\.(tsx?|css)$/.test(f) && !/\.test\.ts$|^demo\/|^look\/themes\.ts$/.test(f));
+  assert.ok(files.includes("style/base.css") && files.includes("picture/paint.ts") && files.includes("look/look.ts"));
+  // Black and white are what masks and the contrast rules count with.
+  const colour = /#(?!0{6}\b|F{6}\b)(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\((?!0 0 0)\s*[\d.]/gi;
+  const found = files.flatMap((f) => {
+    const code = readFileSync(new URL(f, src), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+    return [...code.matchAll(colour)].map((m) => `${f}: ${m[0]}`);
+  });
+  assert.deepEqual(found, []);
 });

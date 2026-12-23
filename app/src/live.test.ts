@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  appsLine,
   avatarLetter,
   axisRate,
   easeTop,
@@ -12,7 +11,6 @@ import {
   perByte,
   SHRINK_AFTER_MS,
   sumRates,
-  topApps,
   trackClock,
   yScale,
 } from "./live.ts";
@@ -30,14 +28,6 @@ test("the speeds of all apps add up", () => {
   const at = (up_bps: number, down_bps: number) => ({ ...app("a"), rate: { up_bps, down_bps } });
   assert.deepEqual(sumRates([at(1, 20), at(3, 40)]), { up_bps: 4, down_bps: 60 });
   assert.deepEqual(sumRates([]), { up_bps: 0, down_bps: 0 });
-});
-
-test("topApps keeps the first n in order", () => {
-  const seven = ["a", "b", "c", "d", "e", "f", "g"].map(app);
-  const top = topApps(seven, 5);
-  assert.equal(top.length, 5);
-  assert.deepEqual(top.map((a) => a.name), ["a", "b", "c", "d", "e"]);
-  assert.equal(topApps(seven.slice(0, 2), 5).length, 2);
 });
 
 test("avatarLetter is the first letter or digit, upper-cased", () => {
@@ -93,12 +83,6 @@ test("axisRate labels a tick in bits per second, without a trailing .0", () => {
 
 test("formatClockSeconds is local HH:MM:SS", () => {
   assert.equal(formatClockSeconds(new Date(2026, 11, 17, 9, 5, 7).getTime() / 1000), "09:05:07");
-});
-
-test("appsLine is singular for one app", () => {
-  assert.equal(appsLine(1), "across 1 app");
-  assert.equal(appsLine(2), "across 2 apps");
-  assert.equal(appsLine(12), "across 12 apps");
 });
 
 test("yScale in bytes falls back to 1 KB/s when there is no traffic, and otherwise matches bits", () => {

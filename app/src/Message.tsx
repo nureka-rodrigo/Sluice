@@ -49,7 +49,7 @@ function Said() {
             }}
             onFocusOut={(e) => outside(e) && releaseToast()}
           >
-            <span class="message__text">{t.message}</span>
+            <span>{t.message}</span>
             <Show when={t.action}>
               {(a) => (
                 <button

@@ -108,6 +108,9 @@ export const THEMES: Theme[] = [
   },
 ];
 
+/** The grounds that a theme of one's own begins with. */
+export const OWN_START = { water: "#A9D3E0", land: "#E5D39A" };
+
 /** The theme with this key. An unknown one gives the default. */
 export function themeOf(key: string): Theme {
   return THEMES.find((t) => t.key === key) ?? THEMES[0];
