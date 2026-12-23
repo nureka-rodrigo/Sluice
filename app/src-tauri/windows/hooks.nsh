@@ -108,6 +108,12 @@ FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; Explorer remembers an app's taskbar icon by where the app is, so after an
+  ; upgrade that changes the icon it goes on drawing the old one. This is
+  ; SHCNE_ASSOCCHANGED with SHCNF_FLUSH, which makes it read icons again.
+  ; Naming only the changed files (SHCNE_UPDATEITEM) is not enough.
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'
+
   ; Registers the service (automatic start, restart on failure) and starts it.
   ; The exe is already in Program Files, so it is set up in place.
   nsExec::ExecToLog '"$INSTDIR\sluiced.exe" setup'
