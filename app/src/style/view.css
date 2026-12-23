@@ -11,7 +11,6 @@
   grid-template-columns: var(--sea) minmax(0, 1fr);
 }
 .view__sea {
-  container: sea / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -21,7 +20,7 @@
 }
 .view__title {
   margin: 0;
-  font: 480 calc(clamp(1.75rem, 4.2cqi, 2.6rem) * var(--display-scale)) / 1.1 var(--display-font);
+  font: 480 calc(clamp(1.75rem, var(--sea-open) * 0.042, 2.6rem) * var(--display-scale)) / 1.1 var(--display-font);
   text-wrap: balance;
 }
 .view__words {
@@ -33,13 +32,34 @@
   gap: 0 2rem;
   min-height: 1.4em;
   margin: 0.15rem 0 0;
-  font-size: calc(clamp(1.4rem, 3cqi, 1.85rem));
+  font-size: calc(clamp(1.4rem, var(--sea-open) * 0.03, 1.85rem));
 }
 .view__totals .rate {
   font-size: calc(1em * var(--display-scale));
 }
 .view__land {
   padding: 0.5rem 1.4rem 0.5rem calc(var(--wall) + var(--side));
+}
+
+/* Beside words on the water. The second row is what the bank needs more than they do. It comes and goes with
+   the width of the bank, as all at once it would throw the picture up or down. */
+.view__head:has(> .view__sea) {
+  grid-template-rows: auto 1fr;
+  transition: grid-template-rows 0.32s var(--glide);
+}
+.win--icons .view__head:has(> .view__sea) {
+  grid-template-rows: auto 0fr;
+}
+.view__sea + .view__land {
+  grid-area: 1 / 2 / 3;
+  min-height: 0;
+}
+.win--icons .view__land {
+  visibility: hidden;
+}
+/* As wide as they will be while the bank opens, or their words would run about. */
+.view__sea + .view__land > * {
+  min-width: calc(var(--bank-open) - var(--side) - 1.4rem);
 }
 
 .view__foot {

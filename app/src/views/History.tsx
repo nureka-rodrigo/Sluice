@@ -320,8 +320,8 @@ export default function History() {
             />
           )}
         </Show>
-        <div class="onland" inert={covered()}>
-          <Show when={show() !== null && !iconsOnly()}>
+        <div class="history__land onland" inert={covered() || iconsOnly()}>
+          <Show when={show() !== null}>
             <Scopes reply={show()!.reply} scope={asked().scope} />
           </Show>
         </div>

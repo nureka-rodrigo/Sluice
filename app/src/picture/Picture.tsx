@@ -167,9 +167,6 @@ export default function Picture(props: Props) {
   onMount(() => {
     painter = createPainter(box, canvas);
     onCleanup(() => painter.close());
-    const watch = new ResizeObserver(() => setSize({ width: box.clientWidth, height: box.clientHeight }));
-    watch.observe(box);
-    onCleanup(() => watch.disconnect());
 
     let frame = 0;
     let alarm: ReturnType<typeof setTimeout> | undefined;
@@ -197,7 +194,19 @@ export default function Picture(props: Props) {
       moving = true;
       ask();
     });
+    // This comes when the page is laid out and not on the screen yet. To wait for the next frame would show the last
+    // picture once more, stretched over the new size. The stage watches its height from before there was a picture, so
+    // it hears first, and the gates are at their places by now.
+    const watch = new ResizeObserver(() => {
+      setSize({ width: box.clientWidth, height: box.clientHeight });
+      cancelAnimationFrame(frame);
+      moving = true;
+      // The time of this frame, as `requestAnimationFrame` has it, so that nothing moves on twice in it.
+      run(Number(document.timeline.currentTime));
+    });
+    watch.observe(box);
     onCleanup(() => {
+      watch.disconnect();
       clearTimeout(alarm);
       cancelAnimationFrame(frame);
     });

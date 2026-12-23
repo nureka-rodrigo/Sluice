@@ -75,10 +75,8 @@ export default function Now() {
             <PictureChoice />
           </Show>
         </div>
-        <div class="view__land onland" inert={covered()}>
-          <Show when={!iconsOnly()}>
-            <News />
-          </Show>
+        <div class="view__land onland" inert={covered() || iconsOnly()}>
+          <News />
         </div>
       </div>
 
