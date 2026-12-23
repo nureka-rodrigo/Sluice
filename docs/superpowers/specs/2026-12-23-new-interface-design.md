@@ -116,9 +116,12 @@ The same picture for 5 minutes, an hour, a day, a week, a month or a year. The h
 
 ### 4.7 The other screens
 
-- **Connections:** the table on the water. Ping, the filters and grouping on the bank.
-- **Limits:** every limit in one list on the water. Blocking of new programs, limit profiles and the admin approval switch on the bank.
-- **Log:** alerts as a timeline by day. Silenced apps and "Clear all" on the bank.
+These are a list on the water and what goes with it on the bank, each with its own scroller.
+
+- **Connections:** the table on the water. Where the connections lead, the protocol, grouping by app and the quality of the line on the bank. Speeds are the average of three seconds, so that the order matches the numbers and does not jump, and the order holds while the pointer moves over the rows. A click on an app opens its page, on a host its history. Only the rows down to what is in view are built, as there can be two thousand. With less room the protocol and state move under the port, then the app under its host, then port and age go.
+- **The line** is drawn as this PC, the router and the internet on one line, which is broken where the answers end. Under it is the last hour, with the minutes in which pings were lost in ink.
+- **Limits:** every limit is a row that ends at its gate in the wall. Beside the name a band shows where that gate stands from midnight to midnight, hanging from the top like the plate: a cap is less deep than a block, hours behind us are pale, a limit that waits for an amount is an outline. Under it are the words, "Off until 17:00" or "On all the time", and a gauge for the amount. "Limit another app" lists the apps without a limit, in the same rows with the same gates. A row stays while its gate is in use, also when its limit is taken off. Blocking of new programs, limit profiles, the admin approval switch and "Cut everything off" are on the bank.
+- **Log:** alerts on a line through each day, with a filled mark for those that are new since the last visit. The kinds, silenced programs and "Clear the log", which asks first, are on the bank.
 - **Settings:** sections on the water. The service and its state on the bank.
 - **Find** (Ctrl+K): narrows the current screen as you type, and jumps to an app, a screen or a setting.
 
@@ -175,6 +178,7 @@ Kept in the browser store under `sluice.look`, as the window needs it before the
 
 - **Protocol 17.** `RecentReply.rates` holds the time of each of the last 360 ticks and, for each app, its up and down rate at each. It is only sent when a client asks for it, as it is large and a window needs it once. The service keeps it in memory for at most 64 apps and folds the rest into one row. It is not saved. Without it the river would be empty when the window opens.
 - `TrafficReply.streams` holds up and down per bucket for the 8 busiest apps of the query and one row for the rest, lined up with `buckets`. Under every filter the streams add up to the buckets.
+- **Minutes for the last day.** The store answers from its minutes for a window that starts up to half an hour before the last 24 hours, as a window of "24 hours" does when it begins on a whole bucket. It fell back to hours before, which put a day into 24 steps.
 - **Limits in one change.** `SetLimit`, and `sluiced limit set` on the command line, replace the block, the cap, the times and the amount of an app together, so one admin prompt is enough and a block for the night does not start by blocking at once.
 - **Who signed a program** is answered for any program on a drive of this PC, not only for those with an alert.
 - **Title bar:** the Windows title bar stays and takes the colour of the water on Windows 11. On Windows 10 it is light or dark. An own title bar would lose the snap layouts menu.
