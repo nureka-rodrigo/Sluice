@@ -5,7 +5,7 @@ import { axisRate, easeTop, holdScale, perByte, type AxisHold, type Measure } fr
 import { mix } from "../look/colour.ts";
 import type { Colours } from "../look/themes.ts";
 import { createBrush, fadeOut, fit } from "./brush.ts";
-import { along, arcThrough, findSpot, HALF, leaning, lettersOf, type Arc, type Bed } from "./label.ts";
+import { along, arcThrough, beside, findSpot, HALF, leaning, lettersOf, type Arc, type Bed, type Written } from "./label.ts";
 import type { Lane } from "./lanes.ts";
 import { BEND, calm, fitScale, leave, stack, surface, through, turn, type Band, type Flow } from "./river.ts";
 import { flowing, reader, type Water } from "./streams.ts";
@@ -146,6 +146,8 @@ interface Name {
   /** 0 to 1 while it comes or goes. */
   there: number;
   going: boolean;
+  /** Where it was in the last frame. */
+  at: Written | null;
 }
 
 /** A name in a certain size, measured. */
@@ -414,6 +416,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     }
 
     if (!v.streaks) return;
+    const label = names.get(lane.app);
     // Lines run along with the water: download comes in from the left, upload goes out through the gate.
     const lines = (upper: number[], lower: number[], colour: string, way: 1 | -1) => {
       const n = bands.length;
@@ -422,7 +425,8 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
       for (const { share, on, off, speed } of LINES) {
         const ys = calm(xs, upper.map((y, i) => y + room[i] * share), CALM);
         for (const d of dashes(xs, ys, berth(xs, ys, upper, lower), { on, off, shift: way * (nowMs / 1000) * speed })) {
-          const seen = Math.min(1, (d.room - NO_LINE) / (FULL_LINE - NO_LINE));
+          let seen = Math.min(1, (d.room - NO_LINE) / (FULL_LINE - NO_LINE));
+          if (label?.at) seen *= 1 - label.there * (1 - beside(label.at, d.xs, d.ys));
           if (seen <= 0) continue;
           const line = ribbon(d.xs, d.ys, 1.2);
           brush.strip(d.xs, line.upper, line.lower, colour, alpha * place.dim * 0.32 * seen);
@@ -457,7 +461,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
         prefer: edge * (i % 2 ? 0.6 : 0.78),
       });
       if (!spot) return;
-      n = { t: v.to - ((edge - spot.x) / edge) * (v.to - v.from), size: spot.size, up, there: 0, going: false };
+      n = { t: v.to - ((edge - spot.x) / edge) * (v.to - v.from), size: spot.size, up, there: 0, going: false, at: null };
       names.set(lane.app, n);
     }
     const letters = lettersFor(lane.name, n.size);
@@ -473,6 +477,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     c.fillStyle = n.up ? ink.palette.onUp : ink.palette.onDowns[lane.shade];
     c.globalAlpha = n.there * fade * place.dim * there;
     write(lane.name, letters, line.arc, middle, n.size);
+    n.at = { x: middle, width: letters.width, size: n.size, arc: line.arc };
   }
 
   const nameFont = (size: number) => `italic 500 ${size * v.ink.displayScale}px ${v.ink.display}`;

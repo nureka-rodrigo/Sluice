@@ -110,6 +110,28 @@ export function findSpot(bed: Bed, wish: Wish): Spot | null {
   return null;
 }
 
+/** A name as it stands on the water. */
+export interface Written {
+  /** Its middle. */
+  x: number;
+  width: number;
+  size: number;
+  arc: Arc;
+}
+
+/** How much shows of a line near a name, 0 to 1. As on a map, lines break off where the letters are. */
+export function beside(name: Written, xs: number[], ys: number[]): number {
+  const half = name.width / 2;
+  let clear = Infinity;
+  xs.forEach((x, i) => {
+    const d = x - name.x;
+    const after = Math.abs(d) - half;
+    const over = Math.abs(ys[i] - along(name.arc, Math.max(-half, Math.min(half, d)))) - name.size * HALF;
+    clear = Math.min(clear, Math.max(after, over));
+  });
+  return Math.max(0, Math.min(1, clear / (name.size * 0.35)));
+}
+
 const LOOSE = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Common}]+$/u;
 
 /** The letters of a name, or `null` when the script joins them, so that they must stay together. */

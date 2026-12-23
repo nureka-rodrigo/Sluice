@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arcThrough, findSpot, lettersOf, type Bed } from "./label.ts";
+import { arcThrough, beside, findSpot, lettersOf, type Bed } from "./label.ts";
 
 /** A stream over 1000 px, with a column every 5 px. */
 function stream(middle: (x: number) => number, half: (x: number) => number): Bed {
@@ -47,6 +47,20 @@ test("a name takes the largest size that fits, near where it is wanted", () => {
 
 test("a thread of water carries no name", () => {
   assert.equal(findSpot(stream(() => 80, () => 4), wish), null);
+});
+
+test("the lines on the water break off around a name", () => {
+  const name = { x: 500, width: 200, size: 20, arc: { y: 80, slope: 0.1, bow: 0 } };
+  const line = (from: number, off: number) => {
+    const xs = [from, from + 13, from + 26];
+    return beside(name, xs, xs.map((x) => 80 + 0.1 * (x - 500) + off));
+  };
+  assert.equal(line(480, 0), 0, "none runs through the letters");
+  assert.equal(line(480, 8), 0);
+  assert.equal(line(480, 20), 1, "there is room below them");
+  assert.equal(line(480, -20), 1, "and above");
+  assert.equal(line(620, 0), 1, "and after the last");
+  assert.ok(line(603, 0) > 0 && line(603, 0) < 1, "one that comes near fades");
 });
 
 test("a name stays inside the piece it may use", () => {
