@@ -88,7 +88,6 @@ export default function Traffic(props: Props) {
       const f = filter();
       return { key: `${id}|${chipsKey(chips())}`, build: (now) => trafficQuery(id, now, f) };
     },
-    props.inTauri,
     () => (picked() === null ? 2_000 : 10_000),
   );
 
@@ -123,7 +122,6 @@ export default function Traffic(props: Props) {
         build: (now) => windowQuery(s.from, s.to, now, f),
       };
     },
-    props.inTauri,
   );
 
   // What the screen shows: the picked part once it has arrived, until then the whole range.
@@ -133,7 +131,7 @@ export default function Traffic(props: Props) {
   // The 5 m graph is drawn from the service's five-second totals, which are kept in memory and have no
   // app, host or type, so it falls back to minute buckets once a filter or a window narrows the view.
   const fine = () => range() === "5m" && chips().length === 0 && sel() === null;
-  const recent = createRecent(() => (fine() ? { key: "recent", build: () => null } : null), props.inTauri);
+  const recent = createRecent(() => (fine() ? { key: "recent", build: () => null } : null));
 
   // What the graph draws, and what the chart export saves: fine buckets when there are any, else the reply's.
   const graph = createMemo(() => {
@@ -226,7 +224,7 @@ export default function Traffic(props: Props) {
       all: () => viewJson(reply, filter()),
     }[what]();
     try {
-      const where = await saveExport(exportName(what, sel() !== null ? "selection" : range(), new Date()), text, props.inTauri);
+      const where = await saveExport(exportName(what, sel() !== null ? "selection" : range(), new Date()), text);
       const t = exportToast({ where });
       showToast(t.message, t.tone);
     } catch (error) {

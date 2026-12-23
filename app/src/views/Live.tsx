@@ -129,7 +129,7 @@ export default function Live(props: Props) {
   const past = createHistory(() => {
     const id = range();
     return id === "live" ? null : { key: id, build: (now) => rangeQuery(id, now) };
-  }, props.inTauri);
+  });
   const chart = createMemo((): { series: Series; window?: [number, number]; note: string | null; loading?: boolean; stale?: boolean } => {
     const id = range();
     if (id === "live") return { series: props.series, note: null };
@@ -146,15 +146,15 @@ export default function Live(props: Props) {
   });
 
   // Used this month: local days from the 1st to today.
-  const month = createHistory(() => ({ key: "month", build: monthQuery }), props.inTauri);
+  const month = createHistory(() => ({ key: "month", build: monthQuery }));
   const monthTotal = createMemo(() => {
     const reply = month.data();
     return reply ? totals(reply) : null;
   });
   // With a data plan the card counts its cycle instead of the calendar month.
   onMount(() => {
-    void readPlanStatus(props.inTauri);
-    const timer = setInterval(() => void readPlanStatus(props.inTauri), 30_000);
+    void readPlanStatus();
+    const timer = setInterval(() => void readPlanStatus(), 30_000);
     onCleanup(() => clearInterval(timer));
   });
   const steady = createSteadyRows(

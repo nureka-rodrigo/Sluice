@@ -22,7 +22,7 @@ export default function Popup() {
 
   onMount(() => {
     // The popup is built anew each time it opens, so one read is enough.
-    void readPlanStatus(true);
+    void readPlanStatus();
     void refreshLimits();
     const listening: Promise<UnlistenFn>[] = [
       listen<DaemonStatus>("daemon-status", (e) => {

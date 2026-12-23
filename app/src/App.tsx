@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { watchAlerts } from "./alertsStore";
 import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { demoSnapshot } from "./demo";
 import CapDialog from "./CapDialog";
 import { filterApps } from "./filter";
 import { withLimited } from "./limits";
@@ -30,7 +29,7 @@ const LIMITS_EVERY_MS = 5000;
 
 export default function App() {
   const [state, setState] = createSignal<State>({
-    snap: inTauri ? EMPTY : demoSnapshot(),
+    snap: EMPTY,
     status: null,
     series: EMPTY_SERIES,
     spark: new Map(),
@@ -105,15 +104,8 @@ export default function App() {
     }
   }
 
-  onMount(() => onCleanup(watchAlerts(inTauri)));
+  onMount(() => onCleanup(watchAlerts()));
   onMount(() => {
-    if (!inTauri) {
-      accept(state().snap);
-      const id = setInterval(() => accept(demoSnapshot()), 1000);
-      onCleanup(() => clearInterval(id));
-      return;
-    }
-
     // Once per launch, and only if the user switched it on.
     if (autoCheck()) void checkOnOpen().then((version) => alive && setOffer(version));
 
@@ -167,7 +159,7 @@ export default function App() {
   createEffect(() => {
     const run = ++seedRun;
     if (inTauri && !connected()) return;
-    fetchRecent(inTauri).then(
+    fetchRecent().then(
       (reply) => {
         if (alive && run === seedRun) setState((st) => seedSeries(st, reply, Date.now() / 1000));
       },

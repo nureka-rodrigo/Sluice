@@ -40,7 +40,7 @@ export default function DataPlanCard(props: { inTauri: boolean }) {
     setPlan(next);
     setError(null);
     invoke("prefs_set_plan", { plan: next }).then(
-      () => rereadPlanStatus(props.inTauri),
+      () => rereadPlanStatus(),
       (e) => {
         if (mine !== latest) return;
         setError(typeof e === "string" && e ? e : "Could not change the setting.");

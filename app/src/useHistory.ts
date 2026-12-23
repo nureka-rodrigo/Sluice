@@ -33,35 +33,34 @@ interface Entry<R> {
  * or after a read for a new key failed. `failed` is true after a read that
  * did not work, until one does.
  */
-export function createHistory(spec: Accessor<HistorySpec | null>, inTauri: boolean) {
+export function createHistory(spec: Accessor<HistorySpec | null>) {
   return createReading(
     spec,
-    (query: HistoryQuery) => fetchHistory(query, inTauri),
+    fetchHistory,
     (query) => query.bucket_secs,
     () => REFRESH_MS,
   );
 }
 
-/** The traffic analytics for `spec`, read the same way. The bucket is the one the service used, which may be coarser than asked. */
 /** The last few minutes in fine buckets, read at the live rate. `spec` gives the key only: there is no query. */
-export function createRecent(spec: Accessor<Spec<null> | null>, inTauri: boolean) {
+export function createRecent(spec: Accessor<Spec<null> | null>) {
   return createReading(
     spec,
-    () => fetchRecent(inTauri),
+    () => fetchRecent(),
     (_query, reply: RecentReply) => reply.bucket_secs,
     () => TRAFFIC_REFRESH_MS,
   );
 }
 
+/** The traffic analytics for `spec`, read the same way. The bucket is the one the service used, which may be coarser than asked. */
 export function createTraffic(
   spec: Accessor<Spec<TrafficQuery> | null>,
-  inTauri: boolean,
   /** How often to read again. Defaults to the live rate; a slower rate suits a reading that only backs a strip. */
   refreshMs: Accessor<number> = () => TRAFFIC_REFRESH_MS,
 ) {
   return createReading(
     spec,
-    (query: TrafficQuery) => fetchTraffic(query, inTauri),
+    fetchTraffic,
     (_query, reply: TrafficReply) => reply.bucket_secs,
     refreshMs,
   );

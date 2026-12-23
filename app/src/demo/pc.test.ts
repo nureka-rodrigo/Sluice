@@ -1,0 +1,95 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import type { Connection, LimitsReply, RecentReply, TrafficQuery, TrafficReply } from "../types";
+import { createPc, NO_ANSWER } from "./pc.ts";
+import { PROGRAMS } from "./programs.ts";
+import { keyConnections } from "../connections.ts";
+
+const NOW = Date.UTC(2026, 11, 23, 14, 30);
+const [CHROME, ONEDRIVE] = PROGRAMS.map((p) => p.app);
+
+function sources(dir: URL): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? sources(new URL(`${e.name}/`, dir))
+      : /\.tsx?$/.test(e.name) && !e.name.includes(".test.")
+        ? [readFileSync(new URL(e.name, dir), "utf8")]
+        : [],
+  );
+}
+
+// A command the demo does not know would leave a screen empty in the browser, and nobody would see why.
+test("the demo answers every command the app calls", () => {
+  const called = new Set(
+    sources(new URL("../", import.meta.url)).flatMap((s) => [...s.matchAll(/invoke(?:<[^(]*>)?\(\s*"([a-z_]+)"/g)].map((m) => m[1])),
+  );
+  assert.ok(called.size > 30, `only ${called.size} commands found`);
+  const pc = createPc({ now: NOW });
+  const args = { app: CHROME, apps: [CHROME], ip: "203.0.113.5", name: "hosts", id: 1, shown: 1, on: true, path: CHROME, program: "x", key: "x", offer: null, failed: false, unit: "bits", keep: true };
+  const query = { start: NOW / 1000 - 300, end: NOW / 1000, bucket_secs: 60, utc_offset_secs: 0, app: null, filter: { apps: [], hosts: [], kinds: [], scope: null } };
+  const change = { kind: "unblock", app: CHROME };
+  const silent = [...called].filter((c) => pc.answer(c, { ...args, query, change, action: "start", plan: null }, NOW) === NO_ANSWER);
+  assert.deepEqual(silent, []);
+});
+
+function traffic(pc: ReturnType<typeof createPc>, change: Partial<TrafficQuery["filter"]>, hours = 6): TrafficReply {
+  const end = NOW / 1000;
+  const filter = { apps: [], hosts: [], kinds: [], scope: null, ...change };
+  return pc.answer("traffic_query", { query: { start: end - hours * 3600, end, bucket_secs: 300, utc_offset_secs: 0, filter } }, NOW) as TrafficReply;
+}
+
+test("made-up traffic adds up like the service's, under every filter", () => {
+  const pc = createPc({ now: NOW });
+  const host = traffic(pc, {}).hosts[0].host;
+  for (const filter of [{}, { apps: [CHROME] }, { hosts: [host] }, { kinds: ["HTTPS"], scope: "internet" as const }]) {
+    const r = traffic(pc, filter);
+    assert.ok(r.streams.length > 0);
+    r.buckets.forEach((b, i) => {
+      assert.equal(r.streams.reduce((n, s) => n + s.up[i], 0), b.up);
+      assert.equal(r.streams.reduce((n, s) => n + s.down[i], 0), b.down);
+    });
+  }
+  const all = traffic(pc, {});
+  const sum = (rows: { up: number; down: number }[]) => rows.reduce((n, r) => n + r.up + r.down, 0);
+  assert.equal(sum(all.buckets), sum(all.apps));
+  assert.equal(sum(all.buckets), sum(all.hosts));
+  assert.equal(sum(all.buckets), sum(all.kinds));
+});
+
+test("the last minutes lead up to the live numbers", () => {
+  const pc = createPc({ now: NOW });
+  const { rates } = pc.answer("recent_query", { rates: true }, NOW) as RecentReply;
+  assert.ok(rates && rates.at.length === 360);
+  const live = pc.snapshot(rates.at[359]);
+  const chrome = rates.apps.find((a) => a.app === CHROME)!;
+  assert.equal(chrome.down[359], live.apps.find((a) => a.app === CHROME)!.rate.down_bps);
+});
+
+test("a cap holds uploads back, a block stops an app, and undoing brings it back", () => {
+  const pc = createPc({ now: NOW });
+  const rate = (app: string, at: number) => pc.snapshot(at).apps.find((a) => a.app === app)?.rate ?? { up_bps: 0, down_bps: 0 };
+  const change = (c: object, at: number) => pc.answer("limits_change", { change: c }, at);
+  assert.ok(rate(CHROME, NOW).down_bps > 0);
+  change({ kind: "block", app: CHROME }, NOW + 1000);
+  assert.deepEqual(rate(CHROME, NOW + 2000), { up_bps: 0, down_bps: 0 });
+  change({ kind: "unblock", app: CHROME }, NOW + 3000);
+  assert.ok(rate(CHROME, NOW + 4000).down_bps > 0);
+  change({ kind: "cap", app: ONEDRIVE, up_bps: 1000 }, NOW + 5000);
+  assert.ok(rate(ONEDRIVE, NOW + 6000).up_bps <= 1000);
+  change({ kind: "lockdown", on: true }, NOW + 7000);
+  assert.equal(pc.snapshot(NOW + 8000).apps.reduce((n, a) => n + a.rate.down_bps + a.rate.up_bps, 0), 0);
+  assert.equal((pc.answer("limits_list", {}, NOW + 8000) as LimitsReply).lockdown, true);
+});
+
+test("the made-up connections cover every kind of row", () => {
+  const { rows } = createPc({ now: NOW }).connections(NOW);
+  const has = (p: (c: Connection) => boolean) => assert.ok(rows.some(p), p.toString());
+  has((c) => c.state === "listening" && c.remote_ip === null && c.scope === null);
+  has((c) => c.state === "closed");
+  has((c) => c.scope === "internet" && c.host !== null);
+  has((c) => c.scope === "local" && c.host === null);
+  has((c) => c.transport === "udp");
+  has((c) => c.before_start);
+  assert.equal(new Set(keyConnections(rows).map((k) => k.id)).size, rows.length);
+});

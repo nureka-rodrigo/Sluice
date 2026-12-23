@@ -2,7 +2,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
 import { keepRows } from "./alerts";
-import { demoAlerts } from "./demo";
 import { showToast } from "./toastStore.ts";
 import type { Alert } from "./types";
 
@@ -26,22 +25,14 @@ async function read(): Promise<void> {
   }
 }
 
-let demo = false;
-
 /** Read the alerts now and as long as the screen lives. Returns the way to stop. */
-export function watchAlerts(inTauri: boolean): () => void {
-  if (!inTauri) {
-    demo = true;
-    setAlerts(demoAlerts());
-    return () => {};
-  }
+export function watchAlerts(): () => void {
   void read();
   const timer = setInterval(() => void read(), EVERY_MS);
   return () => clearInterval(timer);
 }
 
-async function change(command: string, args: Record<string, unknown>, inDemo: () => void): Promise<void> {
-  if (demo) return inDemo();
+async function change(command: string, args: Record<string, unknown>): Promise<void> {
   try {
     await invoke(command, args);
   } catch {
@@ -50,16 +41,10 @@ async function change(command: string, args: Record<string, unknown>, inDemo: ()
   await read();
 }
 
-export const ignoreAlert = (id: number) =>
-  change("alert_ignore", { id }, () => setAlerts((all) => all.filter((a) => a.id !== id)));
+export const ignoreAlert = (id: number) => change("alert_ignore", { id });
 
-export const clearAlerts = () =>
-  change("alerts_clear", { shown: alerts()[0]?.id ?? 0 }, () => setAlerts([]));
+export const clearAlerts = () => change("alerts_clear", { shown: alerts()[0]?.id ?? 0 });
 
-export const muteApp = (app: string) =>
-  change("alert_mute", { app }, () =>
-    setAlerts((all) => all.filter((a) => a.kind !== "unusual_upload" || a.app !== app)),
-  );
+export const muteApp = (app: string) => change("alert_mute", { app });
 
-export const unmuteProgram = (program: string) =>
-  change("alert_unmute", { program }, () => setMuted((all) => all.filter((m) => m !== program)));
+export const unmuteProgram = (program: string) => change("alert_unmute", { program });

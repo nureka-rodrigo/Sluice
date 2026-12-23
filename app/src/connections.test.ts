@@ -15,7 +15,6 @@ import {
   toggleApp,
   visibleRows,
 } from "./connections.ts";
-import { demoConnections } from "./demo.ts";
 import type { ConnState, Connection } from "./types.ts";
 
 const ALL = { text: "", tcp: true, udp: true, internet: true, local: true };
@@ -226,24 +225,6 @@ test("keys_are_stable_and_unique", () => {
   assert.equal(new Set(keyed.map((k) => k.id)).size, 3);
   assert.equal(keyed[0].id, connectionKey(l), "the first of a pair keeps the plain key");
   assert.deepEqual(keyed.map((k) => k.row), [l, { ...l }, a]);
-});
-
-test("demo_frame_is_plausible", () => {
-  const f = demoConnections(1_800_000_000_000);
-  assert.ok(f.rows.length >= 20 && f.rows.length <= 30, `${f.rows.length} rows`);
-  assert.equal(f.unix_ms, 1_800_000_000_000);
-  const has = (p: (c: Connection) => boolean) => f.rows.some(p);
-  assert.ok(has((c) => c.state === "listening" && c.remote_ip === null && c.scope === null));
-  assert.ok(has((c) => c.state === "closed"));
-  assert.ok(has((c) => c.scope === "internet") && has((c) => c.scope === "local"));
-  assert.ok(has((c) => c.transport === "udp") && has((c) => c.transport === "tcp"));
-  assert.ok(has((c) => c.host !== null) && has((c) => c.host === null && c.remote_ip !== null));
-  assert.ok(has((c) => c.before_start));
-  assert.equal(new Set(keyConnections(f.rows).map((k) => k.id)).size, f.rows.length);
-  for (const c of f.rows) {
-    assert.ok(c.first_seen_ms <= f.unix_ms);
-    if (c.state === "closed" || c.state === "listening") assert.deepEqual(c.rate, rate(0));
-  }
 });
 
 test("emptyMessage puts a stopped service before the search", () => {

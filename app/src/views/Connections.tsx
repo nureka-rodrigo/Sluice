@@ -21,7 +21,6 @@ import {
 } from "../connections";
 import { connectionStream } from "../connectionsStream";
 import { hostPingText, type HostPing } from "../ping";
-import { demoConnections } from "../demo";
 import { formatRate } from "../format";
 import { rateUnit } from "../rateUnitStore";
 import Loading from "../Loading";
@@ -96,16 +95,8 @@ export default function Connections(props: Props) {
 
   // The stream runs only while this view is mounted and the window is shown.
   onMount(() => {
-    if (props.inTauri) {
-      void countryList.load();
-      void blockList.load();
-    }
-    if (!props.inTauri) {
-      accept(demoConnections());
-      const id = setInterval(() => accept(demoConnections()), 1000);
-      onCleanup(() => clearInterval(id));
-      return;
-    }
+    void countryList.load();
+    void blockList.load();
 
     const stream = connectionStream(
       {

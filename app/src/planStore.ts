@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
 import type { PlanStatus } from "./types";
 
-/** How the cycle in progress stands. `null` with no plan, and in a plain browser. */
+/** How the cycle in progress stands. `null` with no plan. */
 export const [planStatus, setPlanStatus] = createSignal<PlanStatus | null>(null);
 /** The last read did not work, so the reading is an old one. */
 export const [planStale, setPlanStale] = createSignal(false);
@@ -11,8 +11,7 @@ export const [planStale, setPlanStale] = createSignal(false);
 // Only the newest read counts: an older one may answer later.
 let latest = 0;
 
-export async function readPlanStatus(inTauri: boolean): Promise<void> {
-  if (!inTauri) return;
+export async function readPlanStatus(): Promise<void> {
   const mine = ++latest;
   try {
     const status = await invoke<PlanStatus | null>("plan_status");
@@ -29,7 +28,7 @@ export async function readPlanStatus(inTauri: boolean): Promise<void> {
 }
 
 /** After the plan was changed: the old reading is for the old plan. */
-export function rereadPlanStatus(inTauri: boolean): void {
+export function rereadPlanStatus(): void {
   setPlanStatus(null);
-  void readPlanStatus(inTauri);
+  void readPlanStatus();
 }
