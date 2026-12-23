@@ -8,6 +8,7 @@ const LOOKS_FOR: Partial<Record<Screen, string>> = {
   now: "Find an app",
   connections: "Find an app, host or address",
   limits: "Find an app",
+  log: "Find an alert",
 };
 const LOOKS_IN = { apps: "Find an app", hosts: "Find a host", types: "Find a type of traffic" };
 

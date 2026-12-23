@@ -1,0 +1,157 @@
+/* The log: a line down through each day, with a mark for every alert. */
+.log {
+  padding: 0 1.4rem 2rem var(--side);
+}
+.log:focus {
+  outline: none;
+}
+.log__title {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  margin: 0;
+  padding: 0.9rem 0 0.45rem;
+  background: var(--water);
+  font: 480 calc(1.5rem * var(--display-scale)) / 1.15 var(--display-font);
+}
+.log__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.log__one {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3.4rem 0.8rem 2rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 1rem;
+  padding: 0.75rem 0 0.9rem;
+}
+:root[data-spacing="compact"] .log__one {
+  padding-block: 0.4rem 0.5rem;
+}
+.log__when {
+  color: var(--soft);
+  font-size: calc(1.25rem * var(--display-scale));
+  line-height: 1.2;
+}
+/* The line from one alert to the next. */
+.log__one::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(4.8rem - 1px);
+  width: 2px;
+  background: var(--line);
+}
+.log__one:first-child::before {
+  top: 1.2rem;
+}
+.log__one:last-child::before {
+  bottom: calc(100% - 1.4rem);
+}
+.log__one:only-child::before {
+  display: none;
+}
+.log__mark {
+  z-index: 1;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-top: 0.3rem;
+  border: 2px solid var(--soft);
+  border-radius: 50%;
+  background: var(--water);
+}
+.log__one--new .log__mark {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.log__one--new :is(.log__when, .log__what) {
+  color: var(--ink);
+  font-weight: 640;
+}
+.log__sign {
+  display: grid;
+  place-items: center;
+  height: 2rem;
+}
+.log .appicon {
+  margin-top: 0.1rem;
+}
+.log__words {
+  display: grid;
+  justify-items: start;
+  gap: 0.1rem;
+}
+.log__what {
+  margin: 0;
+  font-size: 1.07rem;
+  font-weight: 540;
+}
+.log__text,
+.log__warn {
+  max-width: 44rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.log__app {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-decoration-color: var(--soft);
+  text-underline-offset: 0.2em;
+}
+.log__app:hover {
+  text-decoration-color: var(--ink);
+}
+.log__warn {
+  display: flex;
+  gap: 0.4rem;
+  font-weight: 520;
+}
+.log__warn svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+.log__acts {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.log__remove {
+  color: var(--soft);
+}
+.log__remove:hover {
+  color: var(--ink);
+}
+@container sheet (max-width: 42rem) {
+  .log__one {
+    grid-template-columns: 2.8rem 0.8rem minmax(0, 1fr) auto;
+    gap: 0 0.8rem;
+  }
+  .log__one::before {
+    left: calc(4rem - 1px);
+  }
+  .log__one > :is(.appicon, .log__sign) {
+    display: none;
+  }
+}
+
+.silenced {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.silenced__one {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.silenced__name {
+  overflow-wrap: anywhere;
+}

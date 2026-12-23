@@ -108,7 +108,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
   let alerts: Alert[] = ([
     [4, "unusual_upload", named("onedrive"), 420e6],
     [95, "new_app", named("sync-helper"), 0],
-    [60 * 9, "dns_changed", null, 1],
+    [60 * 9, "dns_changed", null, 0],
     [60 * 26, "new_app", named("vlc"), 0],
     [60 * 30, "unusual_upload", named("dropbox"), 1.9e9],
     [60 * 52, "new_device", null, 0],
@@ -120,7 +120,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
     at: nowS - minutes * 60,
     kind,
     app: p?.app ?? "",
-    name: p?.name ?? (kind === "new_device" ? "Kitchen tablet" : ""),
+    name: p?.name ?? (kind === "new_device" ? "Kitchen tablet" : kind === "dns_changed" ? "192.0.2.53" : ""),
     bytes,
     program: p?.app,
   }));

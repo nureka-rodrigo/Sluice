@@ -43,6 +43,7 @@ import { hostPingText, type HostPing } from "../ping";
 import PingPane from "../PingPane";
 import { go, openApp, query, setQuery } from "../place";
 import Rate from "../Rate";
+import { createReach } from "../reach";
 import { service } from "../serviceStore";
 import Split, { Pane } from "../Split";
 import Toggle from "../Toggle";
@@ -120,12 +121,7 @@ export default function Connections() {
     return { shape, ids: hold ? (grouped() ? was.ids : holdOrder(was.ids, next)) : next };
   });
   const byId = createMemo(() => new Map(entries().map((e) => [e.id, e])));
-  const [built, setBuilt] = createSignal(BATCH);
-  const build = (e: Event & { currentTarget: HTMLElement }) => {
-    const { scrollTop, clientHeight } = e.currentTarget;
-    const line = e.currentTarget.querySelector<HTMLElement>(".conns__row")?.offsetHeight || 30;
-    setBuilt(Math.ceil((scrollTop + 2 * clientHeight) / line / BATCH) * BATCH);
-  };
+  const { built, onScroll } = createReach(BATCH, ".conns__row");
 
   // By address, so that a result stays with every row that leads there.
   const [pings, setPings] = createSignal<ReadonlyMap<string, HostPing>>(new Map());
@@ -169,7 +165,7 @@ export default function Connections() {
   return (
     <Split
       title={title()}
-      onScroll={build}
+      onScroll={onScroll}
       under={
         <Show when={connected() && frame() !== null}>
           <Rate bps={sums().down_bps} way="down" />

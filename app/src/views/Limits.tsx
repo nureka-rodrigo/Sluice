@@ -1,8 +1,9 @@
 // Every limit in one list. Each row ends at its app's gate in the wall, and shows where that gate
 // stands through the day.
-import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createMemo, createUniqueId, For, Show } from "solid-js";
 import AppIcon from "../AppIcon";
 import Bed, { BedNote } from "../Bed";
+import { createClock } from "../clock";
 import CutOff from "../CutOff";
 import { filterApps } from "../filter";
 import { formatBytes } from "../format";
@@ -35,9 +36,7 @@ type Named = { app: string; name: string };
 const NOBODY: ReadonlyMap<string, Named> = new Map();
 
 export default function Limits() {
-  const [now, setNow] = createSignal(new Date());
-  const tick = setInterval(() => setNow(new Date()), TICK_MS);
-  onCleanup(() => clearInterval(tick));
+  const now = createClock(TICK_MS);
 
   const ready = () => connected() && limits() !== null;
   const rules = () => limits()?.rules ?? [];

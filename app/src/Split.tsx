@@ -1,5 +1,5 @@
 // A screen that is a list on the water, with what goes with it on the bank. Both scroll on their own.
-import { type JSX } from "solid-js";
+import { Show, type JSX } from "solid-js";
 import { covered } from "./place";
 
 interface Props {
@@ -22,7 +22,9 @@ export default function Split(props: Props) {
         <header class="view__sea">
           <div class="view__words">
             <h1 class="view__title">{props.title || "\u00a0"}</h1>
-            <div class="view__totals">{props.under}</div>
+            <Show when={"under" in props}>
+              <div class="view__totals">{props.under}</div>
+            </Show>
           </div>
         </header>
         <div class="split__body" classList={{ "split__body--gates": props.gates }} onScroll={(e) => props.onScroll?.(e)}>
@@ -40,15 +42,12 @@ export default function Split(props: Props) {
 }
 
 /** One matter on the bank. */
-export function Pane(props: { title?: string; side?: JSX.Element; children: JSX.Element }) {
+export function Pane(props: { title?: string; children: JSX.Element }) {
   return (
     <section class="pane" aria-label={props.title}>
-      {props.title && (
-        <div class="pane__head">
-          <h2 class="pane__title">{props.title}</h2>
-          {props.side}
-        </div>
-      )}
+      <Show when={props.title}>
+        <h2 class="pane__title">{props.title}</h2>
+      </Show>
       {props.children}
     </section>
   );

@@ -43,12 +43,6 @@
 .pane > :not(.link, .do, .choice) {
   width: 100%;
 }
-.pane__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-}
 .pane__title {
   margin: 0;
   font: 480 calc(1.5rem * var(--display-scale)) / 1.15 var(--display-font);

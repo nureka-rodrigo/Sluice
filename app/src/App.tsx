@@ -1,7 +1,5 @@
-import { createEffect, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
-import AlertList from "./AlertList";
-import { alerts, clearAlerts, seeAll, watchAlerts } from "./alertsStore";
-import CapDialog from "./CapDialog";
+import { createEffect, Match, onCleanup, onMount, Switch, type JSX } from "solid-js";
+import { watchAlerts } from "./alertsStore";
 import { refreshLimits, setLimits } from "./limitsStore";
 import { connected, followService } from "./liveStore";
 import { shown } from "./look/lookStore";
@@ -13,6 +11,7 @@ import { setTheme } from "./themeStore";
 import Connections from "./views/Connections";
 import History from "./views/History";
 import Limits from "./views/Limits";
+import Log from "./views/Log";
 import Now from "./views/Now";
 import Settings from "./views/Settings";
 
@@ -55,9 +54,7 @@ export default function App() {
           <Limits />
         </Match>
         <Match when={screen() === "log"}>
-          <Old>
-            <OldLog />
-          </Old>
+          <Log />
         </Match>
         <Match when={screen() === "settings"}>
           <Old>
@@ -65,25 +62,9 @@ export default function App() {
           </Old>
         </Match>
       </Switch>
-      <CapDialog />
     </Shell>
   );
 }
 
 const Old = (props: { children: JSX.Element }) => <div class="content old">{props.children}</div>;
 
-function OldLog() {
-  createEffect(() => {
-    if (alerts().length > 0) seeAll();
-  });
-  return (
-    <section class="card">
-      <Show when={alerts().length > 0} fallback={<p class="panel__empty">No alerts.</p>}>
-        <button type="button" class="text-btn" onClick={() => void clearAlerts()}>
-          Clear all
-        </button>
-        <AlertList alerts={alerts()} />
-      </Show>
-    </section>
-  );
-}
