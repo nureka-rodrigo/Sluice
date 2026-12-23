@@ -65,7 +65,7 @@ jobs:
       # whole history.
       - name: release-please (draft release)
         id: rp
-        uses: googleapis/release-please-action@v4
+        uses: googleapis/release-please-action@v5
         with:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
@@ -76,7 +76,7 @@ jobs:
       - name: release-please (release PR)
         id: rp-pr
         if: steps.rp.outputs.release_created != 'true'
-        uses: googleapis/release-please-action@v4
+        uses: googleapis/release-please-action@v5
         with:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
