@@ -186,9 +186,9 @@ The GUI and CLI must not depend on capture or limit crates; they talk to the dae
 
 ### 8.0 Target UI (user mockup, 2026-12-17)
 
-The finished v1 app should look and feel like this mockup: a rich Material Design 3 dashboard, not a bare table. Reference image: [`docs/design/2026-12-17-dashboard-mockup.png`](../../design/2026-12-17-dashboard-mockup.png), rendered from the design canvas "Sluice dashboard shell" (light theme; the dark theme uses the same layout).
+The finished v1 app should look and feel like this: a rich Material Design 3 dashboard, not a bare table. Reference image: [`docs/design/2026-12-17-dashboard-mockup.png`](../../design/2026-12-17-dashboard-mockup.png), a screenshot of the app (dark theme. The light theme uses the same layout). It replaced the original mockup on 2026-12-23.
 
-![Sluice dashboard mockup](../../design/2026-12-17-dashboard-mockup.png)
+![Sluice dashboard](../../design/2026-12-17-dashboard-mockup.png)
 
 **App shell**
 - **Navigation drawer** (M3 standard drawer, always visible on desktop widths; collapses to a navigation rail on narrow windows):
