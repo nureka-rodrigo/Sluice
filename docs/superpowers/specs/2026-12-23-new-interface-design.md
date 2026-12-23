@@ -134,6 +134,10 @@ These are a list on the water and what goes with it on the bank, each with its o
 - **Everything cut off:** all gates are shut, the headline says so, and the button turns into "Let traffic through". Cutting off keeps its confirmation, because remote desktop is cut as well.
 - **Nothing on the network:** "The network is quiet".
 
+### 4.9 The popup next to the clock
+
+Now in small, 440 x 500, for a look and a quick block: the totals over forty seconds of the river, about five apps with working gates, what the plan or the day came to, "Cut everything off" and "Open Sluice". It draws the picture that is chosen in the window. Where that is the table, for which it is too small, it draws the bars. A click on an app goes on in the window, at that app's page. It grows with the text size, but never beyond the desktop. It closes when it loses the keyboard, except to a prompt of Windows that it caused itself, and on Esc.
+
 ## 5. Look
 
 - **Two surfaces**, water and land. No cards, no shadows. Controls have 4 px corners.
@@ -165,7 +169,7 @@ Rules every theme must pass, checked by a test:
 | Theme | The eight, or your own. Light, dark, or match Windows |
 | Make your own | Pick a water and a land colour. Sluice works out the rest and keeps text readable |
 | Picture | River, Chart, Bars, Table |
-| Font | Sluice, Windows, High legibility, Monospace, or any font on this PC |
+| Font | Sluice, Windows, High legibility, Monospace, or any font on this PC, from a list that shows each in itself |
 | Text size | 90 to 150% |
 | Spacing | Roomy or compact |
 | Motion | Match Windows, full, calm (no flow lines), still (one step a second) |
@@ -183,9 +187,9 @@ Kept in the browser store under `sluice.look`, as the window needs it before the
 - **Minutes for the last day.** The store answers from its minutes for a window that starts up to half an hour before the last 24 hours, as a window of "24 hours" does when it begins on a whole bucket. It fell back to hours before, which put a day into 24 steps.
 - **Limits in one change.** `SetLimit`, and `sluiced limit set` on the command line, replace the block, the cap, the times and the amount of an app together, so one admin prompt is enough and a block for the night does not start by blocking at once.
 - **Who signed a program** is answered for any program on a drive of this PC, not only for those with an alert.
-- **Title bar:** the Windows title bar stays and takes the colour of the water on Windows 11. On Windows 10 it is light or dark. An own title bar would lose the snap layouts menu.
-- **Tray:** the graph next to the clock uses the theme's down and up colours, kept in the app's preferences.
-- **Fonts on this PC** are listed by the app shell, not by the page.
+- **Title bar:** the Windows title bar stays and takes the colour of the water on Windows 11. On Windows 10 it is light or dark. Under a contrast theme it is left to Windows. An own title bar would lose the snap layouts menu.
+- **Tray:** the graph next to the clock uses the theme's down and up colours, those for a light or for a dark taskbar as Windows has it, whatever the window shows. They and the text size, which the popup needs before it opens, are kept in the app's preferences.
+- **Fonts on this PC** are listed by the app shell, as a page cannot ask for them. Symbol fonts and the old raster fonts are left out.
 
 ## 7. Limits to hold
 
