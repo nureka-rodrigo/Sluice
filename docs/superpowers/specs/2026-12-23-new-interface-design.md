@@ -39,7 +39,7 @@ Every screen has the same three parts.
 
 - **Water**, on the left: the picture, or the screen's main content.
 - **Wall**, a dark band 6 px wide. On Now and History it has one gate per app.
-- **Bank**, on the right: the list of apps, or the screen's controls. 400 px wide, down to 320 px in a narrow window.
+- **Bank**, on the right: the list of apps, or the screen's controls. It takes 28% of the window, between 370 and 460 px at 100% text. Where it lists apps it folds into a strip of icons, on the user's wish, and that is remembered. The strip unfolds while Find is in use, and when "Cut everything off" did not reach the firewall and needs a choice.
 
 Screens: **Now**, **History**, **Connections**, **Limits**, **Log**, **Settings**. The bar at the top holds the name, the screens and the Look button on the water, and Find on the bank.
 
@@ -48,13 +48,13 @@ Screens: **Now**, **History**, **Connections**, **Limits**, **Log**, **Settings*
 - **Headline:** one plain sentence about the traffic right now, then the download and upload rates. The sentence speaks of a share of the current traffic. Sluice does not know the speed of the line and never claims to. It holds for at least 5 s, so it does not flicker.
 - **Picture**, with its switch at the top right, next to the wall.
 - **Bank:** the newest unread alert with its actions, "7 apps on the network", the apps, and "Cut everything off" at the bottom.
-- **Facts** along the bottom: used today, plan, ping, connections. Each opens the screen it belongs to. A fact without data is not shown.
+- **Facts** along the bottom: used today, plan (this month without one), ping, connections, peak today. Each opens the screen it belongs to. A fact without data is not shown, and those that do not fit are left out.
 
 ### 4.2 The four pictures
 
 They share the data, the gates and the position of the rows.
 
-- **River.** Each app is a stream as thick as its traffic, over the last 75 s. Upload lies on top of download. The streams run side by side and fan out to their gates. Names are written on the thicker streams. A scale bar gives the measure. Pointing at a moment, or moving to it with the arrow keys, shows the exact values.
+- **River.** Each app is a stream as thick as its traffic, over the last 75 s. Upload lies on top of download. The streams run side by side and fan out to their gates. Names are written on the thicker streams and float along with the moment they belong to. A scale bar gives the measure. Pointing at a moment, or moving to it with the arrow keys, shows the exact values.
 - **Chart.** Download and upload as two lines on one axis, with a crosshair. Pointing at an app shows that app's lines and dims the total.
 - **Bars.** One bar per app growing out of its gate, with a mark where its cap is.
 - **Table.** The last minute, down, up and used today for every app, lined up with the bank. This is the full list, and the picture a screen reader should use.
@@ -63,6 +63,9 @@ One setting holds the choice, for Now and History alike.
 
 ### 4.3 Rules for the river
 
+- The river lies high in its bed, so that water runs level or down to its gates and never climbs.
+- The internet is on the left and this PC on the right. Lines on the water run that way with the download and the other way with the upload. They fade out where the water is thin.
+- What nobody measured is not drawn. The water fades in where the first measurement is.
 - Thickness is linear. Only in the last stretch before the wall does a stream narrow to fit its gate. An app that is alive but thinner than 1.2 px is drawn 1.2 px thick.
 - The scale eases and never drops below about 1 Mbps, so background chatter stays a trickle.
 - The order follows the traffic over the visible time, not the instant. Neighbours swap only when the lower one leads by a quarter, at most one swap every 10 s, and never while the bank is pointed at or has the focus. New apps join at the bottom.
@@ -70,6 +73,7 @@ One setting holds the choice, for Now and History alike.
 - An app gets its shade of blue when it joins and keeps it. If a swap puts two equal shades side by side, the one that moved takes a free one.
 - A blocked app keeps its place, with a dotted dry bed.
 - 30 frames a second at rest, full rate during a drag or a change, none while the window is hidden or another screen is open.
+- The graphics card draws the water (WebGL 2). Filling the same shapes on a plain canvas took more processor time than 0.15.0's whole window. The plain canvas stays as the way out for a PC where the card cannot be used, and both look the same.
 
 ### 4.4 The gate
 
@@ -118,6 +122,7 @@ Clicking an app turns the bank into the page of that app and dims the other stre
 - **Italic for what flows**, as on maps: rates, amounts, times and the names on the water. Names in lists and controls are upright.
 - **Type:** Ysabeau Office for the headline and figures, Geologica for everything else, both with figures of equal width. Atkinson Hyperlegible Next for the "High legibility" choice. All bundled, all under the SIL Open Font License.
 - **Motion:** time flowing is the only movement nobody asked for. Everything else answers an action.
+- **Scrollbars:** a slim thumb in the soft ink of its ground, without a track. The bar is wider than the thumb, so it is as easy to catch as any other.
 - **Icons:** the existing outline set, 24 px grid, 2 px round strokes. Apps show their own icon.
 - **Words:** sentence case, plain verbs, everyday programs in examples. User-facing text has no semicolons.
 
@@ -146,6 +151,7 @@ Rules every theme must pass, checked by a test:
 | Spacing | Roomy or compact |
 | Motion | Match Windows, full, calm (no flow lines), still (one step a second) |
 | Speed units | Bits or bytes per second |
+| Bank | Names, or only icons. The button is on the bank itself |
 
 The Look button opens these over the current screen, so changes show on your own traffic at once. Settings has the same panel.
 
@@ -153,7 +159,7 @@ Kept in the browser store under `sluice.look`, as the window needs it before the
 
 ## 6. Service and app shell
 
-- **Protocol 17.** `RecentReply.rates` holds the time of each of the last 360 ticks and, for each app, its up and down rate at each. The service keeps it in memory for at most 64 apps and folds the rest into one row. It is not saved. Without it the river would be empty when the window opens.
+- **Protocol 17.** `RecentReply.rates` holds the time of each of the last 360 ticks and, for each app, its up and down rate at each. It is only sent when a client asks for it, as it is large and a window needs it once. The service keeps it in memory for at most 64 apps and folds the rest into one row. It is not saved. Without it the river would be empty when the window opens.
 - `TrafficReply.streams` holds up and down per bucket for the 8 busiest apps of the query and one row for the rest, lined up with `buckets`. Under every filter the streams add up to the buckets.
 - **Title bar:** the Windows title bar stays and takes the colour of the water on Windows 11. On Windows 10 it is light or dark. An own title bar would lose the snap layouts menu.
 - **Tray:** the graph next to the clock uses the theme's down and up colours, kept in the app's preferences.
@@ -161,7 +167,7 @@ Kept in the browser store under `sluice.look`, as the window needs it before the
 
 ## 7. Limits to hold
 
-- WCAG 2.1 AA. Everything works by keyboard. Readable at 150% scaling. Reduced motion and Windows contrast themes are respected.
+- WCAG 2.1 AA. Everything works by keyboard. Readable at 150% scaling. Reduced motion and Windows contrast themes are respected: under a contrast theme the text and the grounds take the user's colours, and download, upload, the wall and the gates take those of Ink.
 - Window from 800 x 520 up.
 - No remote fonts, scripts or images.
 - At rest the window uses no more processor time than 0.15.0's live chart. The service stays under 30 MB and 1%.
