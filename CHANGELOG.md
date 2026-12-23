@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.15.0...v1.0.0) (2026-12-23)
+
+
+### Features
+
+* draw traffic as a river with a gate for every app ([#84](https://github.com/nureka-rodrigo/Sluice/issues/84)) ([2ecb515](https://github.com/nureka-rodrigo/Sluice/commit/2ecb5156ece6755b855862dba059439b40a70937))
+
+
+### Documentation
+
+* replace the screenshots with the current dashboard ([#82](https://github.com/nureka-rodrigo/Sluice/issues/82)) ([9d90d79](https://github.com/nureka-rodrigo/Sluice/commit/9d90d79457ef9b703549e311aafdc842a278a032))
+
 ## [0.15.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.14.0...v0.15.0) (2026-12-23)
 
 
