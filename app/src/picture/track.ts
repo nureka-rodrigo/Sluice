@@ -6,6 +6,11 @@ export function fanWidth(wall: number): number {
   return Math.min(215, Math.max(least, wall * 0.2));
 }
 
+/** How many columns a picture of this width is drawn in, so that a bend shows no corners. */
+export function columnsIn(width: number): number {
+  return Math.round(Math.min(720, Math.max(150, width / 2.4)));
+}
+
 /** Of labels this wide and this far apart, every how many there is room for. */
 export function everyNth(wide: number, apart: number): number {
   return apart > 0 ? Math.max(1, Math.ceil(wide / apart)) : 1;

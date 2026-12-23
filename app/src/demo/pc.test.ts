@@ -88,6 +88,14 @@ test("the last minutes lead up to the live numbers", () => {
   assert.equal(chrome.down[359], live.apps.find((a) => a.app === CHROME)!.rate.down_bps);
 });
 
+test("the last minutes and the live numbers are of the same clock, one second after the other", () => {
+  const pc = createPc({ now: NOW });
+  const { rates } = pc.answer("recent_query", { rates: true }, NOW + 3_700) as RecentReply;
+  assert.equal(rates!.at[359], NOW + 3_000, "the last second that is over");
+  // A timer is never quite on time.
+  assert.deepEqual([4_012, 4_996].map((ms) => pc.snapshot(NOW + ms).unix_ms), [NOW + 4_000, NOW + 5_000]);
+});
+
 test("a cap holds uploads back, a block stops an app, and undoing brings it back", () => {
   const pc = createPc({ now: NOW });
   const rate = (app: string, at: number) => pc.snapshot(at).apps.find((a) => a.app === app)?.rate ?? { up_bps: 0, down_bps: 0 };

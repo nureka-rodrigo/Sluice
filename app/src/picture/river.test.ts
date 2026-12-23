@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calm, fitScale, leave, stack, surface, through, THREAD, turn, type Band } from "./river.ts";
+import { calm, fitScale, leave, stack, surface, through, THREAD, turn, type Band, type Flow } from "./river.ts";
 
 const height = (b: Band) => b.low - b.top;
 
@@ -18,6 +18,27 @@ test("an app that is barely alive is a thread, one that is silent is nothing", (
   const [a, b] = stack([{ down: 0.001, up: 0.001 }, { down: 0, up: 0 }], 1, () => 100, 4);
   assert.ok(Math.abs(height(a) - THREAD) < 1e-9);
   assert.equal(height(b), 0);
+});
+
+test("a stream that begins or ends makes room little by little", () => {
+  for (const place of [0, 1, 2]) {
+    const lay = (there: number) => {
+      const flows: Flow[] = [{ down: 100, up: 20 }, { down: 80, up: 0 }];
+      flows.splice(place, 0, { down: there * 0.01, up: 0, there });
+      return stack(flows, 1, (h) => 300 - h / 2, 4);
+    };
+    let before = lay(0);
+    assert.equal(height(before[place]), 0);
+    for (let i = 1; i <= 100; i++) {
+      const bands = lay(i / 100);
+      bands.forEach((b, k) => {
+        const step = Math.max(Math.abs(b.top - before[k].top), Math.abs(b.low - before[k].low));
+        assert.ok(step < 0.1, `number ${k} jumps by ${step.toFixed(2)} px as number ${place} begins`);
+      });
+      before = bands;
+    }
+    assert.ok(Math.abs(height(before[place]) - THREAD) < 1e-9, "a thread in the end");
+  }
 });
 
 test("a thin stream takes less of a gap, so threads do not push the river apart", () => {
@@ -51,24 +72,39 @@ test("a thin stream goes through the middle of the opening", () => {
 });
 
 test("a stream leaves the picture in the direction it had", () => {
-  const level = leave({ top: 10, mid: 20, low: 50 }, { top: 10, mid: 20, low: 50 }, 4, 90);
-  assert.deepEqual(level, { reach: 90, slope: { top: 0, mid: 0, low: 0 } });
-  const falling = leave({ top: 12, mid: 22, low: 52 }, { top: 10, mid: 20, low: 50 }, 4, 90);
-  assert.deepEqual(falling.slope, { top: 0.5, mid: 0.5, low: 0.5 });
+  const band = { top: 10, mid: 20, low: 50 };
+  assert.deepEqual(leave([band], [band], 4, 90), { reach: 90, bands: [band] });
+  const { reach, bands } = leave([{ top: 12, mid: 22, low: 52 }], [band], 4, 90);
+  assert.deepEqual(bands, [{ top: 12 + reach / 2, mid: 22 + reach / 2, low: 52 + reach / 2 }]);
 });
 
-test("a steep stream turns soon", () => {
-  const steep = leave({ top: 50, mid: 60, low: 90 }, { top: 10, mid: 20, low: 50 }, 4, 90);
-  assert.ok(steep.reach * steep.slope.top <= 60, `${steep.reach} px`);
-  assert.ok(steep.reach < 90);
+test("steep streams turn soon, all of them at the same place", () => {
+  const { reach, bands } = leave([{ top: 0, mid: 5, low: 10 }, { top: 50, mid: 60, low: 90 }], [{ top: 0, mid: 5, low: 10 }, { top: 10, mid: 20, low: 50 }], 4, 90);
+  assert.ok(reach < 90 && bands[1].top - 50 <= 60, `${reach} px`);
+  assert.deepEqual(bands[0], { top: 0, mid: 5, low: 10 }, "a level one goes on level");
 });
 
 test("a stream that gets thinner does not cross itself on the way", () => {
-  const band = { top: 20, mid: 25, low: 40 };
-  const { reach, slope } = leave(band, { top: 18, mid: 24, low: 42 }, 4, 90);
-  const left = band.low + slope.low * reach - (band.top + slope.top * reach);
-  assert.ok(left >= 20 * 0.35, `${left} px`);
-  assert.equal(leave({ top: 30, mid: 30, low: 30 }, { top: 18, mid: 24, low: 42 }, 4, 90).reach, 0, "a dry one has no way to go");
+  const { bands } = leave([{ top: 20, mid: 25, low: 40 }], [{ top: 18, mid: 24, low: 42 }], 4, 90);
+  assert.ok(height(bands[0]) >= 20 * 0.35, `${height(bands[0])} px`);
+  assert.ok(bands[0].top <= bands[0].mid && bands[0].mid <= bands[0].low);
+});
+
+test("streams never run into each other on the way to their gates", () => {
+  // The third is drying up, so those below it come up steeply.
+  const lay = (flows: number[]) => stack(flows.map((down) => ({ down, up: down / 4 })), 1, () => 20, 4);
+  const [before, bands] = [lay([90, 40, 60, 30, 2, 12]), lay([84, 46, 6, 28, 0.4, 16])];
+  const way = leave(bands, before, 3, 90);
+  const ways = bands.map((band, i) =>
+    turn({ x: 600, band }, { x: 600 + way.reach, band: way.bands[i] }, { x: 780, band: through(band, { y: 40 + 60 * i, open: 38, shut: 0 })! }),
+  );
+  for (let i = 1; i < ways.length; i++) {
+    ways[i].xs.forEach((x, k) => {
+      assert.equal(x, ways[0].xs[k], "all take the same columns");
+      const gap = ways[i].bands[k].top - ways[i - 1].bands[k].low;
+      assert.ok(gap > 0.4, `${gap.toFixed(1)} px between ${i - 1} and ${i} at ${x.toFixed()}`);
+    });
+  }
 });
 
 test("the river has a calm surface, and what changes is its depth", () => {
@@ -90,18 +126,29 @@ test("water runs level or down to its gates, not up", () => {
 });
 
 test("the lines on the water do not follow every wave", () => {
-  const wave = Array.from({ length: 101 }, (_, i) => 50 + (Math.abs(i - 50) < 6 ? 40 : 0));
-  const line = calm(wave, 16);
+  const xs = Array.from({ length: 101 }, (_, i) => i * 3);
+  const wave = xs.map((x) => 50 + (Math.abs(x - 150) < 18 ? 40 : 0));
+  const line = calm(xs, wave, 48);
   assert.ok(Math.max(...line) < 70, `${Math.max(...line)}`);
   assert.equal(line.length, wave.length);
-  const slope = calm(Array.from({ length: 101 }, (_, i) => i * 2), 16);
-  assert.ok(slope.every((y, i) => Math.abs(y - i * 2) < 1e-6), "but they do follow the stream");
+  const slope = calm(xs, xs.map((x) => x * 2), 48);
+  assert.ok(slope.every((y, i) => Math.abs(y - xs[i] * 2) < 1e-6), "but they do follow the stream");
+});
+
+test("a line on the water has no corner where the columns get wider, as on the way to the gates", () => {
+  const xs = [...Array.from({ length: 101 }, (_, i) => i * 2), ...Array.from({ length: 40 }, (_, i) => 205 + i * 5)];
+  // Down to the last column of the picture, and up from there.
+  const line = calm(xs, xs.map((x) => Math.abs(x - 200)), 40);
+  const slopes = xs.slice(1).map((x, i) => (line[i + 1] - line[i]) / (x - xs[i]));
+  const bends = slopes.slice(1).map((s, i) => Math.abs(s - slopes[i]));
+  assert.ok(Math.max(...bends) < 0.15, `bends by ${Math.max(...bends).toFixed(2)}`);
+  assert.deepEqual([line[0], line[line.length - 1]], [200, 200], "it starts and ends where the stream does");
 });
 
 test("a stream turns to its gate without a corner", () => {
   const band = { top: 100, mid: 110, low: 140 };
   const end = { top: 300, mid: 304, low: 330 };
-  const way = { reach: 20, slope: { top: 0.5, mid: 0.5, low: 0.5 } };
+  const way = { x: 1020, band: { top: 110, mid: 120, low: 150 } };
   const { xs, bands } = turn({ x: 1000, band }, way, { x: 1200, band: end });
   assert.ok(xs.every((x, i) => x > (xs[i - 1] ?? 1000)), "always onwards");
   assert.equal(xs[xs.length - 1], 1200);

@@ -67,6 +67,7 @@ One setting holds the choice, for Now and History alike.
 - The internet is on the left and this PC on the right. Lines on the water run that way with the download and the other way with the upload. They fade out where the water is thin.
 - What nobody measured is not drawn. The water fades in where the first measurement is.
 - Thickness is linear. Only in the last stretch before the wall does a stream narrow to fit its gate. An app that is alive but thinner than 1.2 px is drawn 1.2 px thick.
+- Water has no corners. It runs in curves from second to second, so a burst of a single second is a quarter lower and a little longer, with as much in it. A stream that begins or ends swells or dries up within a second. For this the live picture trails the newest measurement by 1.75 s. The chart goes through every value, and pointing gives the exact ones in both.
 - The scale eases and never drops below about 1 Mbps, so background chatter stays a trickle.
 - The order follows the traffic over the visible time, not the instant. Neighbours swap only when the lower one leads by a quarter, at most one swap every 10 s, and never while the bank is pointed at or has the focus. New apps join at the bottom.
 - As many apps as fit, 8 at most, then "and 5 more", which opens the Table.

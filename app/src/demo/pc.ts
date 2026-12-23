@@ -277,7 +277,11 @@ export function createPc(options: { now: number; scene?: Scene }) {
     }
   }
 
-  function snapshot(ms: number): Snapshot {
+  /** The service measures once a second. The last time it did, as a timer that is a little early still means its own second. */
+  const measured = (ms: number) => began + Math.floor((ms - began + 100) / 1000) * 1000;
+
+  function snapshot(now: number): Snapshot {
+    const ms = measured(now);
     const apps = PROGRAMS.map((p, i) => {
       const r = rateAt(p, ms);
       add(totals[i], r);
@@ -344,7 +348,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
       for (const p of PROGRAMS) for (let s = 0; s < 5; s++) add(sum, rateAt(p, (start + s) * 1000));
       buckets.push({ start, ...sum });
     }
-    const at = Array.from({ length: LIVE_S }, (_, i) => ms - (LIVE_S - 1 - i) * 1000).filter((t) => t / 1000 >= installed);
+    const at = Array.from({ length: LIVE_S }, (_, i) => measured(ms) - (LIVE_S - 1 - i) * 1000).filter((t) => t / 1000 >= installed);
     const apps = PROGRAMS.map((p) => {
       const r = at.map((t) => rateAt(p, t));
       return { app: p.app, name: p.name, up: r.map((b) => b.up), down: r.map((b) => b.down) };

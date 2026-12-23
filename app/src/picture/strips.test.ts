@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createStrips, dashes, ribbon, STRIDE, type Strips } from "./strips.ts";
+import { berth, createStrips, dashes, ribbon, STRIDE, type Strips } from "./strips.ts";
 
 interface Vertex {
   x: number;
@@ -96,9 +96,28 @@ test("a dash follows the line it is on", () => {
   assert.ok(d.xs.length >= 4, "in several pieces, as it bends");
 });
 
+test("a dash bends without corners", () => {
+  const xs = Array.from({ length: 101 }, (_, i) => i * 2);
+  const [d] = dashes(xs, xs.map((x) => (x - 100) ** 2 / 40), xs.map(() => 9), { on: 26, off: 300, shift: 87 });
+  for (let i = 1; i < d.xs.length; i++) {
+    const middle = (d.xs[i - 1] + d.xs[i]) / 2;
+    const off = Math.abs((d.ys[i - 1] + d.ys[i]) / 2 - (middle - 100) ** 2 / 40);
+    assert.ok(off < 0.15, `${off.toFixed(2)} px off the line at ${middle}`);
+  }
+});
+
 test("a dash knows how little water there is along it, as there may be none", () => {
   const list = dashes([0, 100, 200], [0, 0, 0], [10, 0, 10], { on: 40, off: 40, shift: 0 });
   assert.deepEqual(list.map((d) => [d.xs[0], Math.round(d.room)]), [[0, 6], [80, 0], [160, 6]]);
+});
+
+test("a line knows how far it is from the bank, straight across to it", () => {
+  const xs = [0, 10, 20];
+  const level = berth(xs, [6, 6, 6], [0, 0, 0], [30, 30, 30]);
+  assert.deepEqual(level, [6, 6, 6]);
+  const steep = berth(xs, [6, 16, 26], [0, 10, 20], [30, 40, 50]);
+  near(steep[1], 6 / Math.SQRT2, 1e-9);
+  assert.ok(berth(xs, [-4, -4, -4], [0, 0, 0], [30, 30, 30])[1] < 0, "and that it is on land");
 });
 
 test("a line is as thick where it is steep as where it is level", () => {

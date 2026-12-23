@@ -110,19 +110,24 @@ export function createStrips(): Strips {
   };
 }
 
+/** How far a line on the water is from the nearer bank at each column, straight across to it. Less than nothing is on land. */
+export function berth(xs: number[], ys: number[], upper: number[], lower: number[]): number[] {
+  return ys.map((y, i) => Math.min((y - upper[i]) / stretch(xs, upper, i), (lower[i] - y) / stretch(xs, lower, i)));
+}
+
 export interface Dash {
   xs: number[];
   ys: number[];
-  /** The least water along it. */
+  /** The least room along it. */
   room: number;
 }
 
 /** Straight pieces in a dash. */
-const PIECES = 4;
+const PIECES = 8;
 
 /**
  * The dashes of a line, `on` pixels long and `off` pixels apart. A growing `shift` moves them to the
- * right. `room` is how much water there is at each column.
+ * right. `room` is how much of it there is at each column.
  */
 export function dashes(
   xs: number[],

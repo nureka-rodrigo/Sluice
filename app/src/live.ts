@@ -92,11 +92,12 @@ export function formatClockSeconds(unixS: number): string {
 }
 
 /**
- * How far the live chart's right edge trails the newest sample, in seconds.
- * A sample arrives about once a second, so with a little more than that of
- * delay the curve always reaches the edge instead of stopping short of it.
+ * How far the live picture's right edge trails the newest sample, in seconds.
+ * A sample arrives about once a second, maybe a little late, and the water
+ * bends towards it from half a second before the last one. With less delay
+ * than all of that, water in sight would jump when a sample comes in.
  */
-export const LIVE_DELAY_S = 1.25;
+export const LIVE_DELAY_S = 1.75;
 
 /**
  * Pairs the samples' clock with the local one so the chart's right edge can

@@ -8,9 +8,9 @@ import { createBrush, fadeOut, fit } from "./brush.ts";
 import { along, arcThrough, findSpot, HALF, leaning, lettersOf, type Arc, type Bed } from "./label.ts";
 import type { Lane } from "./lanes.ts";
 import { BEND, calm, fitScale, leave, stack, surface, through, turn, type Band, type Flow } from "./river.ts";
-import { reader, type Water } from "./streams.ts";
-import { dashes, ribbon } from "./strips.ts";
-import { chartSides, everyNth, fanWidth } from "./track.ts";
+import { flowing, reader, type Water } from "./streams.ts";
+import { berth, dashes, ribbon } from "./strips.ts";
+import { chartSides, columnsIn, everyNth, fanWidth } from "./track.ts";
 import type { Mark } from "./times.ts";
 
 /** What the canvas needs to know of the look. */
@@ -88,9 +88,8 @@ export interface Painter {
 const GAP = 4;
 /** How much of its bed the river fills at its busiest moment. */
 const FULL = 0.82;
-const COLUMNS = 300;
-/** Columns on both sides that the lines on the water take their direction from. */
-const CALM = 18;
+/** The lines on the water take their direction from this far to both sides. */
+const CALM = 44;
 /** The lines on the water: where they lie in it, their dashes, and their speed in pixels per second. */
 const LINES = [
   { share: 0.3, on: 26, off: 34, speed: 26 },
@@ -98,8 +97,8 @@ const LINES = [
 ];
 /** Water that is nowhere thicker than this has no lines, at 100% text. */
 const LINES_FROM = 14;
-/** They fade out where it gets thin, between these. */
-const [NO_LINE, FULL_LINE] = [3, 11];
+/** They fade out before they come to its edge, between these. */
+const [NO_LINE, FULL_LINE] = [1.4, 4.5];
 /** How fast things close in on their place, as a share per second: 1 - 1/e to the power of these. */
 const EASE = { gate: 12, place: 9, dim: 10, fade: 9, grow: 1.6, shrink: 5, bar: 4 };
 const DIMMED = 0.2;
@@ -135,8 +134,8 @@ interface Shape {
   place: Place;
   /** 0 to 1 while it comes or goes. */
   there: number;
-  /** How it goes on after the last column. */
-  way: { reach: number; slope: Band };
+  /** Where it sets out for after the last column. */
+  way: { x: number; band: Band };
 }
 
 /** A name on the water. It belongs to a moment, so it floats along with the stream it is on. */
@@ -218,15 +217,16 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     }
     fade = move(fade, 1, EASE.fade, 0.01);
 
+    const read = (values: number[]) => (v.picture === "river" ? flowing : reader)(v.water.at, values, v.holds);
     const reads = new Map(
-      v.water.streams.map((s) => [
-        s.app,
-        { down: reader(v.water.at, s.down, v.holds), up: reader(v.water.at, s.up, v.holds) },
-      ]),
+      v.water.streams.map((s) => {
+        const alive = s.down.map((down, i) => (down + s.up[i] > 0 ? 1 : 0));
+        return [s.app, { down: read(s.down), up: read(s.up), there: alive.includes(0) ? read(alive) : () => 1 }];
+      }),
     );
     const flowOf = (app: string, t: number): Flow => {
       const r = reads.get(app);
-      return r ? { down: r.down(t), up: r.up(t) } : { down: 0, up: 0 };
+      return r ? { down: r.down(t), up: r.up(t), there: r.there(t) } : { down: 0, up: 0 };
     };
     v.lanes.forEach((lane, i) => settle(lane, v.gates?.[i], v.bars(lane.app)));
 
@@ -269,8 +269,10 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
    * that the shapes do not shimmer.
    */
   function moments(): number[] {
-    if (!v.live) return between(v.water.at);
-    const step = (v.to - v.from) / COLUMNS;
+    const { from, to } = track(v);
+    const columns = columnsIn(to - from);
+    if (!v.live) return between(v.water.at, columns);
+    const step = (v.to - v.from) / columns;
     const ts = [v.from];
     for (let t = Math.ceil(v.from / step) * step; t < v.to; t += step) if (t > v.from) ts.push(t);
     ts.push(v.to);
@@ -278,9 +280,9 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   }
 
   /** Every measurement in sight, and the same number of moments from each to the next, so that no peak is missed. */
-  function between(at: number[]): number[] {
+  function between(at: number[], columns: number): number[] {
     const inside = at.filter((t) => t > v.from && t < v.to);
-    const parts = Math.max(1, Math.round(COLUMNS / (inside.length + 1)));
+    const parts = Math.max(1, Math.round(columns / (inside.length + 1)));
     const ends = [v.from, ...inside, v.to];
     const ts = [v.from];
     for (let i = 1; i < ends.length; i++) {
@@ -319,9 +321,9 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     }
     // What has been measured and is about to come into sight.
     let coming = peak;
-    const shown = water.streams.filter((q) => flows.has(q.app));
     for (let i = water.at.length - 1; i >= 0 && water.at[i] > v.to; i--) {
-      coming = Math.max(coming, shown.reduce((n, q) => n + q.up[i] + q.down[i], 0));
+      const soon = all.map((l) => flowOf(l.app, water.at[i]));
+      coming = Math.max(coming, soon.reduce((n, f) => n + f.down + f.up, 0));
     }
     const bed = { top: 6 * s, low: v.height - footOf(ink) };
     const depth = (bed.low - bed.top) * FULL;
@@ -339,22 +341,27 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const now = lay(order);
     const before = was.length > 0 ? lay(was) : null;
     const xs = ts.map(x);
+    const laid = all.map((lane) => {
+      const [a, b] = [before?.get(lane.app), now.get(lane.app)];
+      return {
+        lane,
+        bands: a && b ? b.map((band, k) => part(a[k], band, turned)) : (b ?? a)!,
+        there: !before || (a && b) ? 1 : b ? turned : 1 - turned,
+      };
+    });
     const end = xs.length - 1;
     // Far enough back to tell a direction.
-    const back = xs.findLastIndex((at) => xs[end] - at >= 3);
+    const back = xs.findLastIndex((at) => xs[end] - at >= 0.5);
+    const way = leave(laid.map((l) => l.bands[end]), laid.map((l) => l.bands[back]), xs[end] - xs[back], (v.wall - edge) * BEND);
     shapes = {
       xs,
-      list: all.map((lane) => {
-        const [a, b] = [before?.get(lane.app), now.get(lane.app)];
-        const bands = a && b ? b.map((band, k) => part(a[k], band, turned)) : (b ?? a)!;
-        const place = places.get(lane.app)!;
+      list: laid.map((l, i) => {
+        const place = places.get(l.lane.app)!;
         return {
-          lane,
-          bands,
-          end: v.gates && through(bands[end], { y: place.y, open: v.open, shut: place.shut }),
+          ...l,
+          end: v.gates && through(l.bands[end], { y: place.y, open: v.open, shut: place.shut }),
           place,
-          there: !before || (a && b) ? 1 : b ? turned : 1 - turned,
-          way: leave(bands[end], bands[back], xs[end] - xs[back], (v.wall - edge) * BEND),
+          way: { x: edge + way.reach, band: way.bands[i] },
         };
       }),
     };
@@ -413,13 +420,8 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
       const room = upper.map((y, i) => lower[i] - y);
       if (room.slice(0, n).every((r) => r <= LINES_FROM * ink.scale)) return;
       for (const { share, on, off, speed } of LINES) {
-        const ys = upper.map((y, i) => y + room[i] * share);
-        calm(ys.slice(0, n), CALM).forEach((y, i) => {
-          // It stays in the water.
-          const pad = Math.min(3, room[i] / 2);
-          ys[i] = Math.min(lower[i] - pad, Math.max(upper[i] + pad, y));
-        });
-        for (const d of dashes(xs, ys, room, { on, off, shift: way * (nowMs / 1000) * speed })) {
+        const ys = calm(xs, upper.map((y, i) => y + room[i] * share), CALM);
+        for (const d of dashes(xs, ys, berth(xs, ys, upper, lower), { on, off, shift: way * (nowMs / 1000) * speed })) {
           const seen = Math.min(1, (d.room - NO_LINE) / (FULL_LINE - NO_LINE));
           if (seen <= 0) continue;
           const line = ribbon(d.xs, d.ys, 1.2);

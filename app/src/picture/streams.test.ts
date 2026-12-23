@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { LIVE_DELAY_S } from "../live.ts";
 import type { Snapshot } from "../types";
-import { DRY, fill, KEPT, moment, moved, pour, reader, type Water } from "./streams.ts";
+import { DRY, fill, flowing, KEPT, moment, moved, pour, reader, type Water } from "./streams.ts";
 
 const snap = (s: number, apps: Record<string, [down: number, up: number]>): Snapshot => ({
   unix_ms: s * 1000,
@@ -104,6 +105,55 @@ test("before the first second there is nothing, and the last one holds until an 
   assert.equal(reader([0, 3600], [5, 8], 3600)(7000), 8, "an hour holds for an hour");
   assert.equal(reader([], [])(3), 0);
   assert.equal(reader([10], [5])(10.5), 5);
+});
+
+test("water runs half way between two seconds through the middle of both, and never past either", () => {
+  const at = [0, 1, 2, 3, 4, 5, 6];
+  const v = [0, 0, 100, 20, 60, 60, 60];
+  const read = flowing(at, v);
+  for (let i = 0; i < 6; i++) assert.equal(read(i + 0.5), (v[i] + v[i + 1]) / 2);
+  for (let t = 0; t <= 6; t += 0.05) {
+    const near = v.slice(Math.max(0, Math.round(t) - 1), Math.round(t) + 2);
+    assert.ok(read(t) >= Math.min(...near) - 1e-9 && read(t) <= Math.max(...near) + 1e-9, `${t}: ${read(t)}`);
+  }
+});
+
+test("water has no corners, whatever was measured", () => {
+  const at = [0, 1, 2, 3, 4, 5, 6, 7];
+  const read = flowing(at, [10, 10, 100, 0, 0, 80, 90, 20]);
+  const step = 0.01;
+  for (let t = 0.5; t < 6.5; t += step) {
+    const [before, after] = [read(t) - read(t - step), read(t + step) - read(t)];
+    assert.ok(Math.abs(after - before) / step < 3, `${t}: the slope jumps by ${(after - before) / step}`);
+  }
+});
+
+test("a burst of one second is lower and longer on the water, with as much in it", () => {
+  const read = flowing([0, 1, 2, 3, 4], [0, 0, 100, 0, 0]);
+  assert.equal(read(2), 75);
+  let sum = 0;
+  for (let t = 0.005; t < 4; t += 0.01) sum += read(t) * 0.01;
+  assert.ok(Math.abs(sum - 100) < 0.01, `${sum}`);
+  assert.equal(flowing([0, 1, 2, 3], [0, 100, 100, 0])(1.5), 100, "one of two seconds reaches its height");
+});
+
+test("water that is in sight stays as it is when the next second comes in, even a little late", () => {
+  const [at, v] = [[0, 1, 2, 3, 4], [50, 10, 100, 0, 80]];
+  const [before, after] = [flowing(at.slice(0, 4), v.slice(0, 4)), flowing(at, v)];
+  const edge = at[4] + 0.25 - LIVE_DELAY_S;
+  for (let t = 0; t <= edge; t += 0.05) assert.equal(before(t), after(t), `at ${t.toFixed(2)} of ${edge}`);
+});
+
+test("water stops where nobody knows about the time after", () => {
+  const read = flowing([10, 11, 300, 301], [80, 0, 0, 40]);
+  assert.equal(read(9.9), 0);
+  assert.equal(read(11.5), 0, "it does not trickle on into the gap");
+  assert.equal(read(150), 0);
+  assert.equal(read(299.5), 0);
+  assert.equal(read(301.6), 40, "the last one holds");
+  assert.equal(read(305), 0, "until an answer is overdue");
+  assert.equal(flowing([10], [5])(10.5), 5);
+  assert.equal(flowing([], [])(3), 0);
 });
 
 test("what an app moved in a stretch of time", () => {

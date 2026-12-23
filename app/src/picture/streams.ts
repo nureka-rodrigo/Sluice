@@ -105,6 +105,33 @@ export function reader(at: number[], values: number[], holds = GAP_S): (t: numbe
   };
 }
 
+/**
+ * The same for water: a line from second to second whose corners are rounded off, all the way to the
+ * middle of the next. A burst of one second is a quarter lower on it and a little longer, with as
+ * much in it.
+ */
+export function flowing(at: number[], values: number[], holds = GAP_S): (t: number) => number {
+  const n = at.length;
+  const straight = (k: number, t: number) => values[k] + ((values[k + 1] - values[k]) * (t - at[k])) / (at[k + 1] - at[k]);
+  let i = 0;
+  return (t) => {
+    if (n === 0 || t < at[0] || t > at[n - 1] + holds) return 0;
+    if (n === 1) return values[0];
+    while (at[i] > t) i--;
+    while (i < n - 1 && at[i + 1] <= t) i++;
+    // The nearest corner, and how far it is rounded off. After a gap in time that is not into the gap.
+    const k = i < n - 1 && at[i + 1] - t < t - at[i] ? i + 1 : i;
+    const [before, after] = [k > 0 ? at[k] - at[k - 1] : Infinity, k < n - 1 ? at[k + 1] - at[k] : Infinity];
+    const r = Math.min(before, after) / 2;
+    const x = t - at[k];
+    if (Math.abs(x) >= r) return i < n - 1 ? straight(i, t) : values[i];
+    const a = k > 0 ? straight(k - 1, at[k] - r) : values[k];
+    const b = k < n - 1 ? straight(k, at[k] + r) : values[k];
+    const s = (x + r) / (2 * r);
+    return a * (1 - s) * (1 - s) + 2 * values[k] * s * (1 - s) + b * s * s;
+  };
+}
+
 /** Bytes a stream moved since `from`, both ways. */
 export function moved(at: number[], stream: Stream, from: number): number {
   let sum = 0;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chartSides, everyNth, fanWidth } from "./track.ts";
+import { chartSides, columnsIn, everyNth, fanWidth } from "./track.ts";
 
 test("the way to the gates takes a fifth of a wide picture, and never most of a small one", () => {
   assert.equal(fanWidth(900), 180);
@@ -15,6 +15,15 @@ test("the chart keeps most of a small picture for its lines", () => {
   assert.ok(to - from > 80, `${from} to ${to}`);
   assert.ok(from >= 60, "the numbers of the axis need their room");
   assert.equal(chartSides(900, 1.5).from, 117, "and grow with the text");
+});
+
+test("columns stand close enough that bends have no corners, but not more of them than that takes", () => {
+  for (const width of [420, 700, 1400]) {
+    const apart = width / columnsIn(width);
+    assert.ok(apart > 2 && apart < 3, `${apart} px in ${width}`);
+  }
+  assert.ok(columnsIn(240) >= 140, "in the popup as well");
+  assert.ok(columnsIn(3400) <= 720, "a very wide screen is seen from further away");
 });
 
 test("labels are left out evenly until the rest fit", () => {
