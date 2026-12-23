@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -77,7 +77,11 @@ pub enum Request {
     /// Total traffic of the last few minutes in five-second buckets, from
     /// memory. One request, one [`Response::Recent`]; the connection stays
     /// usable afterwards.
-    Recent,
+    Recent {
+        /// Also each app's rates. They are many numbers and a window needs
+        /// them once, as every snapshot after that brings the next.
+        rates: bool,
+    },
     /// Block an app, or lift its block. Its cap is left as it is. Answered
     /// with [`Response::Ok`] or [`Response::Error`]. Needs an elevated caller
     /// while the prompt is on.
@@ -438,6 +442,38 @@ pub struct TrafficReply {
     pub hosts: Vec<TrafficHost>,
     pub kinds: Vec<TrafficKind>,
     pub scopes: ScopeTotals,
+    /// The same traffic app by app over time. With every filter the streams
+    /// add up to `buckets`.
+    pub streams: Vec<TrafficStream>,
+}
+
+/// One app's bytes in every bucket of a [`TrafficReply`]. The busiest apps
+/// have one each, and the last, with an empty path, is all the others.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TrafficStream {
+    pub app: String,
+    pub name: String,
+    pub up: Vec<i64>,
+    pub down: Vec<i64>,
+}
+
+/// One app's rates at each time in [`RecentRates::at`], in bytes per second.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppRates {
+    pub app: AppId,
+    pub name: String,
+    pub up: Vec<u64>,
+    pub down: Vec<u64>,
+}
+
+/// Each app's rates over the last minutes, one value a second.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RecentRates {
+    /// Unix milliseconds, oldest first.
+    pub at: Vec<u64>,
+    /// Busiest first. If there were too many, the last has an empty path and
+    /// is the rest of them together.
+    pub apps: Vec<AppRates>,
 }
 
 /// The answer to [`Request::Recent`]: total traffic in fine buckets, up to
@@ -450,6 +486,8 @@ pub struct RecentReply {
     /// before it: earlier time was not watched, which is not the same as quiet.
     pub from: i64,
     pub buckets: Vec<HistoryBucket>,
+    /// Only when asked for.
+    pub rates: Option<RecentRates>,
 }
 
 /// Open connections now. Listeners are listed on the connection stream but
@@ -763,7 +801,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":16,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":17,"daemon_version":"1.2.3"}"#
         );
     }
 
@@ -922,6 +960,12 @@ mod tests {
                     internet: ByteTotals { up: 1, down: 2 },
                     ..ScopeTotals::default()
                 },
+                streams: vec![TrafficStream {
+                    app: "a.exe".into(),
+                    name: "A".into(),
+                    up: vec![1],
+                    down: vec![2],
+                }],
             },
         };
         let (mut a, mut b) = tokio::io::duplex(2048);
@@ -972,6 +1016,14 @@ mod tests {
                 })
                 .collect(),
             scopes: ScopeTotals::default(),
+            streams: (0..9)
+                .map(|_| TrafficStream {
+                    app: long.clone(),
+                    name: long.clone(),
+                    up: vec![i64::MAX; 2_000],
+                    down: vec![i64::MAX; 2_000],
+                })
+                .collect(),
         };
         let encoded = serde_json::to_vec(&Response::Traffic { reply }).unwrap();
         assert!(encoded.len() <= MAX_FRAME, "{} bytes", encoded.len());

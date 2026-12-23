@@ -259,10 +259,11 @@ pub async fn alerts_query(after: i64) -> Result<AlertsReply, String> {
 }
 
 /// Ask the service for the last few minutes of total traffic in five-second
-/// buckets. Same timeout and error handling as [`history_query`].
+/// buckets, with each app's rates if `rates`. Same timeout and error handling
+/// as [`history_query`].
 #[tauri::command]
-pub async fn recent_query() -> Result<RecentReply, String> {
-    within(HISTORY_TIMEOUT, query_recent())
+pub async fn recent_query(rates: bool) -> Result<RecentReply, String> {
+    within(HISTORY_TIMEOUT, query_recent(rates))
         .await
         .map_err(|e| e.to_string())
 }

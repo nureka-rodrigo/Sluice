@@ -17,6 +17,7 @@ mod installpath;
 mod limits;
 mod logfile;
 mod peak;
+mod rates;
 mod recent;
 mod selfstats;
 mod server;
@@ -325,6 +326,9 @@ where
                 let elapsed = tick_elapsed(now, last);
                 let mut snapshot = table.tick(elapsed, now, ms);
                 last = now;
+                if let Some(rec) = recorder.as_mut() {
+                    rec.rates.push(ms, &snapshot.apps);
+                }
 
                 let connections_started = Instant::now();
                 flow_deltas.clear();

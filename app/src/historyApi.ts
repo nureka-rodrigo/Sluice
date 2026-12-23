@@ -16,10 +16,10 @@ export async function fetchTraffic(query: TrafficQuery, inTauri: boolean): Promi
   return invoke<TrafficReply>("traffic_query", { query });
 }
 
-/** The last few minutes of total traffic in five-second buckets; in a plain browser, made-up data. Rejects when the service cannot answer. */
-export async function fetchRecent(inTauri: boolean): Promise<RecentReply> {
+/** The last few minutes of total traffic in five-second buckets, with each app's rates if `rates`; in a plain browser, made-up data. Rejects when the service cannot answer. */
+export async function fetchRecent(inTauri: boolean, rates = false): Promise<RecentReply> {
   if (!inTauri) return demoRecent();
-  return invoke<RecentReply>("recent_query");
+  return invoke<RecentReply>("recent_query", { rates });
 }
 
 /**

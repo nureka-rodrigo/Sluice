@@ -20,8 +20,9 @@ pub use alerts::{
 pub use profiles::StoredProfile;
 
 pub use traffic::{
-    HostUsage, KindUsage, OpenMinute, Scope, ScopeTotals, Totals, TrafficFilter, TrafficQuery,
-    TrafficRow, TrafficUsage, MAX_FILTER_BYTES, MAX_FILTER_ENTRIES, OTHER_HOSTS, UNATTRIBUTED,
+    HostUsage, KindUsage, OpenMinute, Scope, ScopeTotals, Stream, Totals, TrafficFilter,
+    TrafficQuery, TrafficRow, TrafficUsage, MAX_FILTER_BYTES, MAX_FILTER_ENTRIES, MAX_STREAMS,
+    OTHER_HOSTS, UNATTRIBUTED,
 };
 
 use std::path::Path;

@@ -142,6 +142,22 @@ pub struct TrafficUsage {
     pub hosts: Vec<HostUsage>,
     pub kinds: Vec<KindUsage>,
     pub scopes: ScopeTotals,
+    /// The same bytes as `buckets`, app by app, busiest first. Unlike
+    /// `apps` they follow the app filter too.
+    pub streams: Vec<Stream>,
+}
+
+/// Most apps with a stream of their own in one answer. The others share one.
+pub const MAX_STREAMS: usize = 8;
+
+/// One app's bytes in every bucket. An empty path stands for all the apps
+/// past [`MAX_STREAMS`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Stream {
+    pub path: String,
+    pub name: String,
+    pub up: Vec<i64>,
+    pub down: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -234,47 +250,122 @@ fn resolve(conn: &Connection, f: &TrafficFilter) -> Result<Resolved> {
     })
 }
 
-fn traffic_buckets(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<(i64, i64, i64)>> {
+/// An app that gets a stream of its own.
+struct Top {
+    id: i64,
+    path: String,
+    name: String,
+}
+
+/// Bytes per bucket, for each app in `top` and for all the others together.
+/// The streams that moved nothing are left out.
+fn traffic_streams(
+    conn: &Connection,
+    plan: &Plan,
+    f: &Resolved,
+    top: Vec<Top>,
+) -> Result<Vec<Stream>> {
+    let ids: Vec<String> = top.iter().map(|t| t.id.to_string()).collect();
     let sql = format!(
-        "SELECT (t.{key} - {lo}) / {step}, SUM(t.up), SUM(t.down)
-             FROM {table} t WHERE {w} GROUP BY 1",
+        "SELECT (t.{key} - {lo}) / {step},
+                CASE WHEN t.app_id IN ({ids}) THEN t.app_id END,
+                SUM(t.up), SUM(t.down)
+             FROM {table} t WHERE {w} GROUP BY 1, 2",
         key = plan.key,
         table = plan.table,
         lo = plan.lo,
         step = plan.step,
+        ids = ids.join(","),
         w = where_clause(plan, f, Dim::None),
     );
+    let n = usize::try_from(plan.n).unwrap_or(0);
+    let row_of: HashMap<i64, usize> = top.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
+    let rest = Top {
+        id: -1,
+        path: String::new(),
+        name: OTHER_NAME.to_owned(),
+    };
+    let mut streams: Vec<Stream> = top
+        .into_iter()
+        .chain([rest])
+        .map(|t| Stream {
+            path: t.path,
+            name: t.name,
+            up: vec![0; n],
+            down: vec![0; n],
+        })
+        .collect();
+    let last = streams.len() - 1;
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(rows)
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        let id: Option<i64> = r.get(1)?;
+        let stream = id.and_then(|id| row_of.get(&id)).copied().unwrap_or(last);
+        let Some(at) = usize::try_from(r.get::<_, i64>(0)?).ok().filter(|&i| i < n) else {
+            continue;
+        };
+        streams[stream].up[at] = r.get(2)?;
+        streams[stream].down[at] = r.get(3)?;
+    }
+    streams.retain(|s| s.up.iter().chain(&s.down).any(|&b| b > 0));
+    Ok(streams)
 }
 
-fn traffic_apps(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<AppUsage>> {
+/// The graph: the streams added up. Reading it from them instead of the
+/// database means the two can never disagree.
+fn traffic_buckets(plan: &Plan, streams: &[Stream]) -> Vec<Bucket> {
+    let sums: Vec<(i64, i64, i64)> = (0..plan.n)
+        .zip(0usize..)
+        .map(|(at, i)| {
+            (
+                at,
+                streams.iter().map(|s| s.up[i]).sum(),
+                streams.iter().map(|s| s.down[i]).sum(),
+            )
+        })
+        .collect();
+    plan.buckets(&sums)
+}
+
+/// The apps list, and the busiest apps the filter lets through.
+fn traffic_apps(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<(Vec<AppUsage>, Vec<Top>)> {
     let sql = format!(
-        "SELECT a.path, COALESCE(a.display_name, a.path), SUM(t.up), SUM(t.down)
+        "SELECT t.app_id, a.path, COALESCE(a.display_name, a.path), SUM(t.up), SUM(t.down)
              FROM {table} t JOIN apps a ON a.id = t.app_id
              WHERE {w} GROUP BY t.app_id",
         table = plan.table,
         w = where_clause(plan, f, Dim::App),
     );
     let mut stmt = conn.prepare(&sql)?;
-    let mut apps = stmt
+    let mut found = stmt
         .query_map([], |r| {
-            Ok(AppUsage {
-                path: r.get(0)?,
-                name: r.get(1)?,
-                up: r.get(2)?,
-                down: r.get(3)?,
-            })
+            Ok((
+                r.get::<_, i64>(0)?,
+                AppUsage {
+                    path: r.get(1)?,
+                    name: r.get(2)?,
+                    up: r.get(3)?,
+                    down: r.get(4)?,
+                },
+            ))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    apps.sort_by(|a, b| {
+    found.sort_by(|(_, a), (_, b)| {
         (b.up + b.down)
             .cmp(&(a.up + a.down))
             .then_with(|| a.path.cmp(&b.path))
     });
+    let top = found
+        .iter()
+        .filter(|(id, _)| f.apps.as_ref().is_none_or(|ids| ids.contains(id)))
+        .take(MAX_STREAMS)
+        .map(|(id, a)| Top {
+            id: *id,
+            path: a.path.clone(),
+            name: a.name.clone(),
+        })
+        .collect();
+    let mut apps: Vec<AppUsage> = found.into_iter().map(|(_, a)| a).collect();
     if apps.len() > MAX_APP_ROWS {
         let rest = apps.split_off(MAX_APP_ROWS);
         apps.push(AppUsage {
@@ -284,7 +375,7 @@ fn traffic_apps(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<AppU
             down: rest.iter().map(|a| a.down).sum(),
         });
     }
-    Ok(apps)
+    Ok((apps, top))
 }
 
 fn traffic_hosts(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<HostUsage>> {
@@ -479,14 +570,16 @@ pub struct OpenMinute<'a> {
 fn run_query(conn: &Connection, q: &TrafficQuery) -> Result<TrafficUsage> {
     let plan = traffic_plan(q)?;
     let filter = resolve(conn, &q.filter)?;
-    let buckets = traffic_buckets(conn, &plan, &filter)?;
+    let (apps, top) = traffic_apps(conn, &plan, &filter)?;
+    let streams = traffic_streams(conn, &plan, &filter, top)?;
     Ok(TrafficUsage {
         bucket_secs: plan.span,
-        buckets: plan.buckets(&buckets),
-        apps: traffic_apps(conn, &plan, &filter)?,
+        buckets: traffic_buckets(&plan, &streams),
+        apps,
         hosts: traffic_hosts(conn, &plan, &filter)?,
         kinds: traffic_kinds(conn, &plan, &filter)?,
         scopes: traffic_scopes(conn, &plan, &filter)?,
+        streams,
     })
 }
 
@@ -718,6 +811,7 @@ mod tests {
         assert_eq!(total, sum(u.apps.iter().map(|a| (a.up, a.down))), "apps");
         assert_eq!(total, sum(u.hosts.iter().map(|h| (h.up, h.down))), "hosts");
         assert_eq!(total, sum(u.kinds.iter().map(|k| (k.up, k.down))), "kinds");
+        assert_streams_add_up(u);
         let s = &u.scopes;
         assert_eq!(
             total,
@@ -728,6 +822,21 @@ mod tests {
             "scopes"
         );
         total
+    }
+
+    /// In every bucket the streams hold the bytes the graph shows.
+    fn assert_streams_add_up(u: &TrafficUsage) {
+        for s in &u.streams {
+            assert_eq!(
+                (s.up.len(), s.down.len()),
+                (u.buckets.len(), u.buckets.len())
+            );
+        }
+        for (i, b) in u.buckets.iter().enumerate() {
+            let up: i64 = u.streams.iter().map(|s| s.up[i]).sum();
+            let down: i64 = u.streams.iter().map(|s| s.down[i]).sum();
+            assert_eq!((up, down), (b.up, b.down), "bucket {i}");
+        }
     }
 
     fn sample(store: &mut Store, at: i64) {
@@ -835,6 +944,74 @@ mod tests {
         assert_eq!(sum(u.buckets.iter().map(|b| (b.up, b.down))), 55);
         // Scope totals leave out the scope filter: both sides stay visible.
         assert!(u.scopes.internet.down > 0 && u.scopes.local.down > 0);
+    }
+
+    #[test]
+    fn each_app_has_a_stream_that_follows_every_filter() {
+        let mut store = Store::open_in_memory().unwrap();
+        sample(&mut store, T0);
+        sample(&mut store, T0 + 120);
+        let mut query = q(T0, T0 + 180, 60, T0 + 180);
+
+        let u = store.query_traffic(&query).unwrap();
+
+        let names: Vec<_> = u.streams.iter().map(|s| s.path.as_str()).collect();
+        assert_eq!(names, ["steam.exe", "chrome.exe"]); // busiest first
+        assert_eq!(u.streams[0].down, [1_120, 0, 1_120]);
+        assert_eq!(u.streams[1].up, [3, 0, 3]);
+
+        for filter in [
+            TrafficFilter {
+                apps: vec!["chrome.exe".into()],
+                ..TrafficFilter::default()
+            },
+            TrafficFilter {
+                hosts: vec!["cdn.steam.com".into()],
+                ..TrafficFilter::default()
+            },
+            TrafficFilter {
+                kinds: vec!["DNS".into(), "SMB".into()],
+                scope: Some(Scope::Local),
+                ..TrafficFilter::default()
+            },
+            TrafficFilter {
+                apps: vec!["no-such-app.exe".into()],
+                ..TrafficFilter::default()
+            },
+        ] {
+            query.filter = filter;
+            let u = store.query_traffic(&query).unwrap();
+            assert_streams_add_up(&u);
+            assert!(u.streams.iter().all(|s| sum(s
+                .up
+                .iter()
+                .copied()
+                .zip(s.down.iter().copied()))
+                > 0));
+        }
+    }
+
+    #[test]
+    fn apps_past_the_limit_share_the_last_stream() {
+        let mut store = Store::open_in_memory().unwrap();
+        let names: Vec<String> = (0..MAX_STREAMS + 3)
+            .map(|i| format!("app{i}.exe"))
+            .collect();
+        let rows: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| row(n, "h", "HTTPS", Scope::Internet, 1, 100 - i as u64))
+            .collect();
+        store.add_traffic_batch(T0, 0, &rows).unwrap();
+
+        let u = store.query_traffic(&q(T0, T0 + 60, 60, T0 + 60)).unwrap();
+
+        assert_streams_add_up(&u);
+        assert_eq!(u.streams.len(), MAX_STREAMS + 1);
+        assert_eq!(u.streams[0].path, "app0.exe");
+        let rest = u.streams.last().unwrap();
+        assert_eq!((rest.path.as_str(), rest.name.as_str()), ("", OTHER_NAME));
+        assert_eq!(rest.up, [3]);
     }
 
     #[test]

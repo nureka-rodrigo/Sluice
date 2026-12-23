@@ -177,6 +177,24 @@ export interface RecentReply {
   /** When the service began to count, in unix seconds. Earlier time is unknown, not quiet. */
   from: number;
   buckets: HistoryBucket[];
+  /** Only when asked for. */
+  rates: RecentRates | null;
+}
+
+/** Each app's rates over the last minutes, one value a second. */
+export interface RecentRates {
+  /** Unix milliseconds, oldest first. */
+  at: number[];
+  /** Busiest first. A last one with an empty id is all the others together. */
+  apps: AppRates[];
+}
+
+/** Bytes per second at each time in `RecentRates.at`. */
+export interface AppRates {
+  app: string;
+  name: string;
+  up: number[];
+  down: number[];
 }
 
 export interface ByteTotals {
@@ -216,6 +234,16 @@ export interface TrafficReply {
   hosts: TrafficHost[];
   kinds: TrafficKind[];
   scopes: ScopeTotals;
+  /** The same traffic app by app. With every filter the streams add up to `buckets`. */
+  streams: TrafficStream[];
+}
+
+/** One app's bytes in every bucket. The last may have an empty id: all the others together. */
+export interface TrafficStream {
+  app: string;
+  name: string;
+  up: number[];
+  down: number[];
 }
 
 // Mirrors the Tauri backend's ServiceState (the command `service_state`): where

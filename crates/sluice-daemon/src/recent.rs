@@ -134,6 +134,7 @@ impl RecentRing {
             bucket_secs: BUCKET_SECS,
             from,
             buckets,
+            rates: None,
         }
     }
 }

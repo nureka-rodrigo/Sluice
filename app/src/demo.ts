@@ -196,7 +196,7 @@ export function demoRecent(): RecentReply {
     const burst = 0.6 + 0.4 * Math.sin(start / 7) * Math.sin(start / 23) + 0.5 * Math.max(0, Math.sin(start / 41)) ** 4;
     buckets.push({ start, up: Math.round(up * burst), down: Math.round(down * burst) });
   }
-  return { bucket_secs: bucket, from: last - 360, buckets };
+  return { bucket_secs: bucket, from: last - 360, buckets, rates: null };
 }
 
 /** Where each demo app sends its bytes: a host, a traffic type, a side of the router, and a share of the app's traffic. */
@@ -283,6 +283,7 @@ export function demoTraffic(q: TrafficQuery): TrafficReply {
       .sort(byBytes),
     kinds: [...kinds].map(([kind, t]) => ({ kind, ...t })).sort(byBytes),
     scopes,
+    streams: [],
   };
 }
 
