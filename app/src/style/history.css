@@ -95,7 +95,11 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 1rem;
+  gap: 0.5rem;
+}
+/* Both stay on one line in most windows. */
+.history__bank .choice__face {
+  padding-inline: 0.6rem;
 }
 
 /* A row with its amount along the foot. */
