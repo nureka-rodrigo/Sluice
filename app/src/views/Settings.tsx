@@ -29,8 +29,8 @@ import ProfilesCard from "./ProfilesCard";
 import WifiCard from "./WifiCard";
 import { changeLimit, hasRules, limits, pending } from "../limitsStore";
 import { chooseRateUnit, rateUnit } from "../rateUnitStore";
-import { choosePreference, preference } from "../themeStore";
-import type { ThemePreference } from "../theme";
+import type { ModeChoice } from "../look/look";
+import { changeLook, look } from "../look/lookStore";
 import { updateText } from "../update";
 import { appVersion, autoCheck, checkNow, chooseAutoCheck, loadVersion, openReleasePage, updateCheck } from "../updateStore";
 import type { Elevated, ElevatedAction, Prefs, ServiceState } from "../types";
@@ -50,8 +50,8 @@ const UNITS: { value: RateUnit; label: string }[] = [
   { value: "bytes", label: "Bytes per second" },
 ];
 
-const THEMES: { value: ThemePreference; label: string }[] = [
-  { value: "system", label: "Follow Windows" },
+const THEMES: { value: ModeChoice; label: string }[] = [
+  { value: "windows", label: "Follow Windows" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
@@ -339,7 +339,7 @@ export default function Settings(props: Props) {
           labelId="settings-theme"
           helper="Follow Windows matches your Windows colour mode."
         >
-          <Segmented name="theme" labelledBy="settings-theme" options={THEMES} value={preference()} onChange={choosePreference} />
+          <Segmented name="theme" labelledBy="settings-theme" options={THEMES} value={look().mode} onChange={(mode) => changeLook({ mode })} />
         </SettingRow>
         <SettingRow
           label="Speed units"

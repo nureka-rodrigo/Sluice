@@ -34,6 +34,7 @@ test("what is saved comes back", () => {
     font: "pc:Comic Sans MS",
     size: 125,
     spacing: "compact",
+    bank: "icons",
     motion: "still",
   };
   const s = storage();
@@ -101,6 +102,9 @@ test("the palette is the theme's, or worked out for an own theme", () => {
 test("a Windows contrast theme gets the theme with the most contrast", () => {
   const ink = THEMES.find((t) => t.key === "ink")!;
   assert.equal(resolve(DEFAULT_LOOK, { ...windows, contrastTheme: true, dark: true }).palette.water, ink.dark.water);
+  // Windows paints the page in its own colours then, so the picture has to go with those.
+  const light = { ...DEFAULT_LOOK, mode: "light" as const };
+  assert.equal(resolve(light, { ...windows, contrastTheme: true, dark: true }).mode, "dark");
 });
 
 test("motion follows Windows until one is picked", () => {
@@ -117,4 +121,10 @@ test("every font choice names a family and ends in one that is always there", ()
   }
   assert.match(resolve({ ...DEFAULT_LOOK, font: "pc:Segoe Print" }, windows).fonts.text, /^"Segoe Print", /);
   assert.notEqual(resolve(DEFAULT_LOOK, windows).fonts.display, resolve(DEFAULT_LOOK, windows).fonts.text);
+});
+
+test("the bank shows names unless only icons were asked for", () => {
+  assert.equal(parseLook(null, null).bank, "names");
+  assert.equal(parseLook('{"bank":"icons"}', null).bank, "icons");
+  assert.equal(parseLook('{"bank":"nothing"}', null).bank, "names");
 });

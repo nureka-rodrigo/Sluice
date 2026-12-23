@@ -3,13 +3,17 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { render } from "solid-js/web";
 import App from "./App";
 import Popup from "./views/Popup";
-import "./theme.css";
-import "./styles.css";
-import { initTheme } from "./themeStore";
+import "./style/old.css";
+import "./look/fonts.css";
+import "./style/base.css";
+import "./style/shell.css";
+import "./style/now.css";
+import "./style/look.css";
 import { keepsNativeMenu } from "./contextMenu";
+import { initLook } from "./look/lookStore";
 
-// The CSP blocks inline scripts, so the theme is applied here, before the first paint of the app.
-initTheme();
+// The CSP blocks inline scripts, so the look is applied here, before the first paint of the app.
+initLook();
 
 // Hide the webview's right-click menu (Refresh, Save as, Print, Inspect) outside text fields.
 document.addEventListener("contextmenu", (e) => {

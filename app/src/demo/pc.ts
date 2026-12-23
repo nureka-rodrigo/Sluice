@@ -67,6 +67,9 @@ const add = (to: Bytes, b: Bytes) => {
 };
 const busiest = (a: Bytes, b: Bytes) => b.up + b.down - (a.up + a.down);
 
+/** The commands that the service answers. The rest is known to the window. */
+const ASKS_SERVICE = new Set(["recent_query", "history_query", "traffic_query", "limits_list", "plan_status"]);
+
 export function createPc(options: { now: number; scene?: Scene }) {
   const scene = options.scene ?? "busy";
   const began = options.now;
@@ -117,7 +120,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
     bytes,
     program: p?.app,
   }));
-  if (scene === "fresh") alerts = [];
+  if (scene === "fresh" || scene === "not_installed" || scene === "stopped" || scene === "mismatch") alerts = [];
 
   function note(app: string, from: number): void {
     const r = rules.get(app);
@@ -209,6 +212,25 @@ export function createPc(options: { now: number; scene?: Scene }) {
     return { up: Math.round((sum.up / steps) * secs), down: Math.round((sum.down / steps) * secs) };
   }
 
+  const hours = new Map<string, Bytes>();
+
+  /** Bytes in an hour, or in what has passed of it. Read at fixed times, so that a total never falls. */
+  function bytesInHour(p: Program, start: number, offset: number, now: number): Bytes {
+    const key = `${p.app} ${start} ${offset}`;
+    const known = hours.get(key);
+    if (known) return known;
+    const sum = { up: 0, down: 0 };
+    const step = 120;
+    for (let t = start + step / 2; t < Math.min(start + HOUR, now); t += step) {
+      const r = rateAt(p, t * 1000);
+      const share = usage(p, t, offset) * step;
+      sum.up += Math.round(r.up * share);
+      sum.down += Math.round(r.down * share);
+    }
+    if (start + HOUR <= now) hours.set(key, sum);
+    return sum;
+  }
+
   const totals = PROGRAMS.map((p) => {
     const b = bytesIn(p, began / 1000 - 5 * HOUR, 5 * HOUR, 0);
     return { up: b.up, down: b.down };
@@ -292,14 +314,20 @@ export function createPc(options: { now: number; scene?: Scene }) {
     return { bucket_secs: 5, from: last - 3600, buckets, rates: rates ? { at, apps } : null };
   }
 
-  function history(q: HistoryQuery): HistoryReply {
+  function history(q: HistoryQuery, ms: number): HistoryReply {
+    // Nothing is known of the time to come.
+    const known = Math.min(q.end, ms / 1000);
     const first = Math.floor((q.start + q.utc_offset_secs) / q.bucket_secs) * q.bucket_secs - q.utc_offset_secs;
     const apps = PROGRAMS.map((p) => ({ app: p.app, name: p.name, up: 0, down: 0 }));
     const buckets = [];
     for (let start = first; start < q.end; start += q.bucket_secs) {
       const sum = { up: 0, down: 0 };
+      const end = Math.min(start + q.bucket_secs, known);
       PROGRAMS.forEach((p, i) => {
-        const b = bytesIn(p, start, Math.min(q.bucket_secs, q.end - start), q.utc_offset_secs);
+        const b = { up: 0, down: 0 };
+        if (q.bucket_secs < HOUR) {
+          if (end > start) add(b, bytesIn(p, start, end - start, q.utc_offset_secs));
+        } else for (let t = start; t < end; t += HOUR) add(b, bytesInHour(p, t, q.utc_offset_secs, known));
         add(apps[i], b);
         if (q.app === null || q.app === p.app) add(sum, b);
       });
@@ -460,6 +488,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
 
   /** The backend's answer to a command, `NO_ANSWER` if there is no such command. Throws when the service would refuse. */
   function answer(command: string, args: Record<string, any>, ms: number): unknown {
+    if (ASKS_SERVICE.has(command) && status().state !== "connected") throw "not running";
     switch (command) {
       case "daemon_status": return status();
       case "service_state": return service;
@@ -469,13 +498,11 @@ export function createPc(options: { now: number; scene?: Scene }) {
       case "recent_query":
         if (scene === "no_history") throw "history unavailable";
         return recent(ms, args.rates === true);
-      case "history_query": return history(args.query);
+      case "history_query": return history(args.query, ms);
       case "traffic_query":
         if (scene === "no_history") throw "history unavailable";
         return traffic(args.query);
-      case "limits_list":
-        if (status().state !== "connected") throw "not running";
-        return limitsReply(ms);
+      case "limits_list": return limitsReply(ms);
       case "limits_change": return change(args.change, ms);
       case "lockdown_state": return lockdown ? "on" : "off";
       case "alerts_list": return alerts.map((a) => ({ ...a }));

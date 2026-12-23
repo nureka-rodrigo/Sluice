@@ -65,6 +65,26 @@ export const HistoryIcon = icon(() => (
   </>
 ));
 
+/** The Limits screen: a gate, half down, with water going under it. */
+export const LimitsIcon = icon(() => (
+  <>
+    <path d="M4 3v18M20 3v18" />
+    <path d="M8 3h8v9H8z" />
+    <path d="M8 18c1.300-1.200 2.700-1.200 4 0s2.700 1.200 4 0" />
+  </>
+));
+
+/** The bank beside the wall. */
+export const BankIcon = icon(() => (
+  <>
+    <rect x="3" y="4.500" width="18" height="15" rx="2" />
+    <path d="M14.500 4.500v15M17.500 8.500h.500M17.500 12h.500M17.500 15.500h.500" />
+  </>
+));
+
+/** The Log screen: lines, each with its moment. */
+export const LogIcon = icon(() => <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />);
+
 /** Settings: three sliders. */
 export const SettingsIcon = icon(() => (
   <>

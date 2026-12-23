@@ -1,0 +1,162 @@
+/* The Look panel. It lies on the bank, so the picture stays in sight while it changes. */
+.look {
+  position: fixed;
+  z-index: 10;
+  inset: 0 0 0 auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: var(--bank-open);
+  background: var(--land);
+  animation: comein 0.2s var(--glide);
+}
+.look:focus-visible {
+  outline: none;
+}
+@keyframes comein {
+  from {
+    opacity: 0;
+  }
+}
+.look__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 3.7rem;
+  padding: 0 1.1rem 0 var(--side);
+}
+.look__title {
+  margin: 0;
+  font: 480 calc(1.9rem * var(--display-scale)) / 1 var(--display-font);
+}
+.look__body {
+  overflow-y: auto;
+  padding: 0.4rem 1.4rem 2rem var(--side);
+}
+.look__part {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  margin-bottom: 1.6rem;
+}
+.look__what {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 560;
+}
+.look__note {
+  margin: 0;
+  color: var(--soft);
+}
+.look .choice__face {
+  padding-inline: 0.7rem;
+}
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+  width: 100%;
+}
+.themes__one {
+  display: grid;
+  gap: 0.25rem;
+  text-align: center;
+}
+.themes__picture {
+  overflow: hidden;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+}
+.themes__picture svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 96 / 60;
+}
+.themes__one:hover .themes__picture {
+  border-color: var(--ink);
+}
+.themes__one input:checked + .themes__picture {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 1.5px;
+}
+.themes__one input:checked ~ .themes__name {
+  font-weight: 600;
+}
+.themes__one input:focus-visible + .themes__picture {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.6rem;
+}
+.own__one {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.own__one input {
+  width: 3.4rem;
+  height: 2.2rem;
+  padding: 0;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+  background: none;
+}
+.own__one input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.own__one input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 3px;
+}
+
+.fonts {
+  display: grid;
+  width: 100%;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+}
+.fonts__one {
+  position: relative;
+}
+.fonts__one + .fonts__one {
+  border-top: 1px solid var(--line);
+}
+.fonts__face {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0.85rem;
+}
+.fonts__figures {
+  font-style: italic;
+}
+.fonts__one:hover .fonts__face {
+  background: color-mix(in srgb, var(--line) 40%, transparent);
+}
+.fonts__one input:checked + .fonts__face {
+  background: var(--ink);
+  color: var(--ground);
+}
+.fonts__one input:focus-visible + .fonts__face {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.slider {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+}
+.slider input {
+  accent-color: var(--ink);
+}
+.slider output {
+  text-align: right;
+}

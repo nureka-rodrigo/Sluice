@@ -93,12 +93,23 @@ export function windowQuery(from: number, to: number | null, now: Date, filter: 
   };
 }
 
-/** The request behind "Used this month": local days from the 1st to today. */
+/** The request behind "This month": local days from the 1st to today. */
 export function monthQuery(now: Date): HistoryQuery {
-  const start = new Date(now.getFullYear(), now.getMonth(), 1, 12).getTime() / 1000;
+  return daysFrom(new Date(now.getFullYear(), now.getMonth(), 1, 12), now);
+}
+
+/** The request behind "Used today". */
+export function todayQuery(now: Date): HistoryQuery {
+  return daysFrom(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12), now);
+}
+
+/** Whole local days, from the one that `noon` is in. Noon is that day in summer and winter time alike. */
+function daysFrom(noon: Date, now: Date): HistoryQuery {
+  const start = noon.getTime() / 1000;
   return {
     start,
-    end: Math.floor(now.getTime() / 1000),
+    // Before noon today's start is still to come, and an end must follow it. The day counts as a whole.
+    end: Math.max(Math.floor(now.getTime() / 1000), start + 1),
     bucket_secs: DAY,
     utc_offset_secs: utcOffsetSecs(now),
     app: null,

@@ -11,6 +11,7 @@ import {
   hostsCsv,
   kindsCsv,
   monthQuery,
+  todayQuery,
   rangeQuery,
   replySeries,
   totals,
@@ -74,10 +75,22 @@ test("the month query starts at noon on the 1st", () => {
   assert.equal(q.end, Math.floor(NOW.getTime() / 1000));
 });
 
-test("the month query works on the 1st itself", () => {
-  const first = new Date(2026, 11, 1, 0, 5);
-  const q = monthQuery(first);
-  assert.ok(q.end <= q.start + 86400, "one day at most");
+test("the month and today's query work at any hour, the morning of the 1st included", () => {
+  for (const now of [new Date(2026, 11, 1, 0, 0, 0), new Date(2026, 11, 1, 8, 5), new Date(2026, 11, 1, 23, 59)]) {
+    for (const q of [monthQuery(now), todayQuery(now)]) {
+      // The service turns down a query that ends before it starts.
+      assert.ok(q.end > q.start, now.toString());
+      assert.ok(q.end <= q.start + 86400, "one day at most");
+      assert.equal(new Date(q.start * 1000).toDateString(), now.toDateString());
+    }
+  }
+});
+
+test("today's query is one local day", () => {
+  const q = todayQuery(NOW);
+  assert.equal(new Date(q.start * 1000).toDateString(), NOW.toDateString());
+  assert.equal(q.bucket_secs, 86400);
+  assert.equal(q.app, null);
 });
 
 test("totals add every bucket", () => {

@@ -1,0 +1,67 @@
+// What the day and the month came to, along the bottom of Now. Each opens the screen it belongs to.
+import { createMemo, For, onCleanup, onMount } from "solid-js";
+import { formatBytes, formatClock, formatRate } from "./format";
+import { monthQuery, totals } from "./historyData";
+import { connected, snap } from "./liveStore";
+import { msText } from "./ping";
+import { followPing, ping } from "./pingStore";
+import { go, type Screen } from "./place";
+import { planStatus, readPlanStatus } from "./planStore";
+import { rateUnit } from "./rateUnitStore";
+import type { HistoryReply } from "./types";
+import { createHistory } from "./useHistory";
+
+const PLAN_EVERY_MS = 30_000;
+
+interface Fact {
+  what: string;
+  value: string;
+  opens: Screen;
+}
+
+export default function Facts(props: { today: HistoryReply | null }) {
+  followPing();
+  onMount(() => {
+    void readPlanStatus();
+    const timer = setInterval(() => void readPlanStatus(), PLAN_EVERY_MS);
+    onCleanup(() => clearInterval(timer));
+  });
+  // A plan says more about the month than its sum, so the sum is only read without one.
+  const month = createHistory(() => (connected() && planStatus() === null ? { key: "month", build: monthQuery } : null));
+
+  const facts = createMemo<Fact[]>(() => {
+    const list: Fact[] = [];
+    const add = (what: string, value: string | null, opens: Screen) => value !== null && list.push({ what, value, opens });
+    const sum = (reply: HistoryReply | null) => {
+      if (reply === null) return null;
+      const { up, down } = totals(reply);
+      return formatBytes(up + down);
+    };
+    const plan = planStatus();
+    const answer = ping()?.on ? ping()!.last : null;
+    const { down, up } = snap().peak_today;
+    const peak = down.bps >= up.bps ? down : up;
+    add("Used today", sum(props.today), "history");
+    if (plan) add("Plan", `${formatBytes(plan.up + plan.down)} of ${formatBytes(plan.allowance)}`, "settings");
+    else add("This month", sum(month.data()), "history");
+    add("Ping", answer && msText(answer.internet_ms), "connections");
+    add("Connections", connected() && snap().unix_ms > 0 ? String(snap().connections.total) : null, "connections");
+    add("Peak today", peak.bps > 0 ? `${formatRate(peak.bps, rateUnit())}, ${formatClock(peak.unix_ms)}` : null, "history");
+    return list;
+  });
+  // By what they are about, so that a new number does not make a new button under the pointer.
+  const kinds = createMemo(() => facts().map((f) => f.what), [], { equals: (a, b) => a.join() === b.join() });
+  const fact = (what: string) => facts().find((f) => f.what === what);
+
+  return (
+    <div class="facts">
+      <For each={kinds()}>
+        {(what) => (
+          <button type="button" class="fact" onClick={() => go(fact(what)?.opens ?? "history")}>
+            <span class="fact__what">{what}</span> <span class="fact__value flow">{fact(what)?.value}</span>
+          </button>
+        )}
+      </For>
+    </div>
+  );
+}

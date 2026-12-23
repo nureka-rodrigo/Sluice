@@ -10,6 +10,7 @@ export type Picture = (typeof PICTURES)[number];
 const MODES = ["windows", "light", "dark"] as const;
 const SPACINGS = ["roomy", "compact"] as const;
 const MOTIONS = ["windows", "full", "calm", "still"] as const;
+const BANKS = ["names", "icons"] as const;
 export type ModeChoice = (typeof MODES)[number];
 export type Spacing = (typeof SPACINGS)[number];
 export type MotionChoice = (typeof MOTIONS)[number];
@@ -28,6 +29,8 @@ export interface Look {
   size: number;
   spacing: Spacing;
   motion: MotionChoice;
+  /** What stands beside the gates: names with their numbers, or a strip of icons that leaves the room to the picture. */
+  bank: (typeof BANKS)[number];
 }
 
 export const LOOK_KEY = "sluice.look";
@@ -45,6 +48,7 @@ export const DEFAULT_LOOK: Look = {
   size: 100,
   spacing: "roomy",
   motion: "windows",
+  bank: "names",
 };
 
 interface Font {
@@ -127,6 +131,7 @@ export function parseLook(raw: string | null, oldTheme: string | null): Look {
     size: sizeOf(saved.size),
     spacing: oneOf(SPACINGS, saved.spacing, d.spacing),
     motion: oneOf(MOTIONS, saved.motion, d.motion),
+    bank: oneOf(BANKS, saved.bank, d.bank),
   };
 }
 
@@ -178,7 +183,7 @@ export interface Resolved {
 }
 
 export function resolve(look: Look, pc: Surroundings): Resolved {
-  const mode: Mode = look.mode === "windows" ? (pc.dark ? "dark" : "light") : look.mode;
+  const mode: Mode = look.mode === "windows" || pc.contrastTheme ? (pc.dark ? "dark" : "light") : look.mode;
   const base = pc.contrastTheme
     ? themeOf("ink")[mode]
     : look.theme === "own"

@@ -4,10 +4,12 @@
 //
 // In the address: ?demo=quiet, fresh, not_installed, stopped, mismatch, cutoff, update or
 // no_history picks a state to look at, &refuse says no to every admin prompt, &popup opens the
-// tray popup.
+// tray popup, and &look=theme:dusk,mode:dark,size:125 starts with that look.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { DaemonStatus } from "../types";
+import { LOOK_KEY } from "../look/look";
+import { saveAutoCheck } from "../update";
 import { createPc, NO_ANSWER, type Scene } from "./pc";
 import { PROGRAMS } from "./programs";
 
@@ -37,8 +39,17 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 function start(): void {
   const wanted = new URLSearchParams(location.search);
-  const pc = createPc({ now: Date.now(), scene: (wanted.get("demo") ?? "busy") as Scene });
+  const scene = (wanted.get("demo") ?? "busy") as Scene;
+  const pc = createPc({ now: Date.now(), scene });
   let connections = false;
+  // The offer only comes to those who asked Sluice to look for it.
+  if (scene === "update") saveAutoCheck(localStorage, true);
+
+  const look = wanted.get("look");
+  if (look) {
+    const parts = look.split(",").map((part) => part.split(":"));
+    localStorage.setItem(LOOK_KEY, JSON.stringify(Object.fromEntries(parts.map(([key, v]) => [key, /^\d+$/.test(v) ? Number(v) : v]))));
+  }
 
   mockWindows(wanted.has("popup") ? "popup" : "main");
   mockIPC(

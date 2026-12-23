@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import type { Connection, LimitsReply, RecentReply, TrafficQuery, TrafficReply } from "../types";
+import type { Connection, HistoryReply, LimitsReply, RecentReply, TrafficQuery, TrafficReply } from "../types";
 import { createPc, NO_ANSWER } from "./pc.ts";
 import { PROGRAMS } from "./programs.ts";
 import { keyConnections } from "../connections.ts";
@@ -80,6 +80,30 @@ test("a cap holds uploads back, a block stops an app, and undoing brings it back
   change({ kind: "lockdown", on: true }, NOW + 7000);
   assert.equal(pc.snapshot(NOW + 8000).apps.reduce((n, a) => n + a.rate.down_bps + a.rate.up_bps, 0), 0);
   assert.equal((pc.answer("limits_list", {}, NOW + 8000) as LimitsReply).lockdown, true);
+});
+
+test("what was used today only grows, whatever is cut off", () => {
+  const pc = createPc({ now: NOW });
+  const start = Date.UTC(2026, 11, 23) / 1000;
+  const query = { start, end: start + 86_400, bucket_secs: 86_400, utc_offset_secs: 0, app: null };
+  const used = (at: number) => {
+    const { apps } = pc.answer("history_query", { query }, at) as HistoryReply;
+    return apps.reduce((n, a) => n + a.up + a.down, 0);
+  };
+  const before = used(NOW);
+  pc.answer("limits_change", { change: { kind: "lockdown", on: true } }, NOW + 1000);
+  const after = used(NOW + 2000);
+  assert.ok(after >= before && after < before * 1.01, `${before} became ${after}`);
+});
+
+test("without the service nothing is known", () => {
+  for (const scene of ["not_installed", "stopped", "mismatch"] as const) {
+    const pc = createPc({ now: NOW, scene });
+    assert.deepEqual(pc.answer("alerts_list", {}, NOW), []);
+    for (const c of ["recent_query", "history_query", "traffic_query", "limits_list", "plan_status"]) {
+      assert.throws(() => pc.answer(c, {}, NOW), (e) => e === "not running", `${c} while ${scene}`);
+    }
+  }
 });
 
 test("the made-up connections cover every kind of row", () => {
