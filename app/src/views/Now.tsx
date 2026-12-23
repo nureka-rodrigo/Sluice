@@ -24,7 +24,7 @@ import Picture from "../picture/Picture";
 import { layRows, MOST_LANES, rowMiddle } from "../picture/rows";
 import { moved, type Stream } from "../picture/streams";
 import { keepPlaces, sparkLine, tableRows } from "../picture/table";
-import { iconsOnly, lookOpen, query } from "../place";
+import { covered, iconsOnly, openApp, opened, query } from "../place";
 import Rate from "../Rate";
 import { act, service, serviceNote } from "../serviceStore";
 import { elevatedAction } from "../settings";
@@ -58,7 +58,10 @@ export default function Now() {
   const [onWater, setOnWater] = createSignal<string | null>(null);
   const [onBank, setOnBank] = createSignal<string | null>(null);
   // A plate that is dragged matters more than what the pointer passes on the way.
-  const only = () => dragged()?.app ?? onBank();
+  const only = () => {
+    const app = dragged()?.app ?? onBank() ?? opened()?.app ?? null;
+    return lanes().list.some((l) => l.app === app) ? app : null;
+  };
 
   const today = createHistory(() => (connected() ? { key: "today", build: todayQuery } : null));
 
@@ -194,14 +197,14 @@ export default function Now() {
           </div>
           <Choice name="picture" label="Picture" options={KINDS} value={shown().picture} onPick={(picture) => changeLook({ picture })} />
         </div>
-        <div class="now__news onland" inert={lookOpen()}>
+        <div class="now__news onland" inert={covered()}>
           <Show when={!iconsOnly()}>
             <News />
           </Show>
         </div>
       </div>
 
-      <div class="stage" classList={{ "stage--table": table() }} ref={stage} style={sizes(rows())}>
+      <div class="stage" classList={{ "stage--table": table(), "stage--named": named() }} ref={stage} style={sizes(rows())}>
         <Show when={!table()}>
           <Picture
             picture={shown().picture as Exclude<Kind, "table">}
@@ -212,6 +215,7 @@ export default function Now() {
             span={SPAN_S}
             only={only()}
             onPoint={setOnWater}
+            onPick={(app) => app !== null && openApp(app, nameOf().get(app) ?? "")}
           />
         </Show>
         <Show when={!connected() && serviceNote()}>
@@ -238,7 +242,7 @@ export default function Now() {
           <div class="stage__list" role={table() ? "table" : "list"} aria-label="Apps" {...bank.handlers}>
             <Show when={table()}>
               <div class="stage__heads" role="row">
-                <Show when={iconsOnly()}>
+                <Show when={named()}>
                   <span aria-hidden="true">App</span>
                 </Show>
                 <span role="columnheader" class="lane__line">Last minute</span>
@@ -273,7 +277,7 @@ export default function Now() {
               class="link stage__more onland"
               style={{ "--shown": apps().length }}
               aria-label={`Show ${more()} more apps`}
-              inert={lookOpen()}
+              inert={covered()}
               onClick={() => changeLook({ picture: "table" })}
             >
               {iconsOnly() ? `+${more()}` : `and ${more()} more`}
@@ -289,6 +293,9 @@ export default function Now() {
     </div>
   );
 }
+
+/** Whether the names beside the gates are out of sight, so that the picture has to say them. */
+const named = () => iconsOnly() || covered();
 
 const sizes = (r: ReturnType<typeof layRows>) => ({
   "--first": `${r.first}px`,
@@ -322,12 +329,13 @@ function Row(props: RowProps) {
     return sum(s.up) > sum(s.down) ? "up" : "down";
   });
   const noteId = createUniqueId();
+  const nameId = createUniqueId();
   const cell = () => (props.table ? "cell" : undefined);
   const silent = () => props.rate.down_bps + props.rate.up_bps === 0;
   return (
     <div
       class="lane"
-      classList={{ "lane--pointed": props.pointed, "lane--silent": silent() }}
+      classList={{ "lane--pointed": props.pointed, "lane--silent": silent(), "lane--open": opened()?.app === props.app }}
       role={props.table ? "row" : "listitem"}
       style={{ "--i": props.i }}
       onPointerEnter={() => props.onPoint(true)}
@@ -335,16 +343,19 @@ function Row(props: RowProps) {
       onFocusIn={(e) => e.target.matches(":focus-visible") && props.onPoint(true)}
       onFocusOut={() => props.onPoint(false)}
     >
-      <div class="lane__app onland" role={props.table ? "rowheader" : undefined}>
+      <div class="lane__app onland" role={props.table ? "rowheader" : undefined} inert={covered()}>
         <AppIcon app={props.app} name={props.name} />
         <span class="lane__words">
-          <span class="lane__name" title={props.app || undefined}>{props.name}</span>
+          <span class="lane__name" id={nameId}>{props.name}</span>
           <Show when={gate().note}>
             <span class="lane__note" id={noteId}>{gate().note}</span>
           </Show>
         </span>
         <Show when={!(gate().on && silent())}>
           <Rate bps={way() === "up" ? props.rate.up_bps : props.rate.down_bps} way={way()} />
+        </Show>
+        <Show when={props.app !== ""}>
+          <button type="button" class="lane__open" aria-labelledby={nameId} title={props.app} onClick={() => openApp(props.app, props.name)} />
         </Show>
       </div>
       <div class="lane__gate" role={cell()}>
@@ -360,7 +371,7 @@ function Row(props: RowProps) {
       </div>
       <Show when={props.table}>
         <div class="lane__cells" role="none">
-          <Show when={iconsOnly()}>
+          <Show when={named()}>
             <span class="lane__name" aria-hidden="true">{props.name}</span>
           </Show>
           <span role="cell" class="lane__line"><Line stream={props.stream} /></span>

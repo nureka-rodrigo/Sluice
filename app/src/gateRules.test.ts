@@ -123,6 +123,8 @@ test("the words beside a plate in motion, and after the change", () => {
   assert.equal(said(cap, cap, "bits"), "Uploads capped at 4 Mbps");
   assert.equal(said({ blocked: true, cap: null }, NONE, "bits"), "Unblock");
   assert.equal(said({ blocked: true, cap: null }, { blocked: true, cap: null }, "bits"), "Blocked");
+  assert.equal(said({ blocked: true, cap: null }, cap, "bits"), "Cap uploads at 4 Mbps", "a blocked app dragged up to a cap");
+  assert.equal(said({ blocked: true, cap: cap.cap }, cap, "bits"), "Cap uploads at 4 Mbps", "the cap it had before it was blocked");
   assert.equal(said(NONE, NONE, "bits"), "No limit");
   assert.equal(said(NONE, cap, "bytes"), "Cap uploads at 500 KB/s");
 });

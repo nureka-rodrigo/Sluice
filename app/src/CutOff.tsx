@@ -3,7 +3,7 @@ import { createMemo, Show, type JSX } from "solid-js";
 import { BlockIcon } from "./icons";
 import { lockdownText } from "./limits";
 import { changeLimit, confirmLockdown, limits, lockdown, pending, setConfirmLockdown } from "./limitsStore";
-import { iconsOnly, lookOpen } from "./place";
+import { covered, iconsOnly } from "./place";
 import Question from "./Question";
 
 const cut = (on: boolean) => void changeLimit({ kind: "lockdown", on }, "");
@@ -13,7 +13,7 @@ export default function CutOff() {
   // Chosen and not in the firewall: it can be tried again or dropped.
   const missing = () => lockdown().chosen === true && lockdown().rules === "off";
   return (
-    <div class="cutoff onland" inert={lookOpen()}>
+    <div class="cutoff onland" inert={covered()}>
       <Show
         when={said()}
         fallback={

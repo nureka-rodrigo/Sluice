@@ -9,6 +9,7 @@ import {
   holdOrder,
   nameServices,
   nameTip,
+  openOf,
   keyConnections,
   sortConnections,
   stateLabel,
@@ -266,4 +267,15 @@ test("the search finds a country by name", () => {
   const rows = [conn({ remote_ip: "1.0.4.1", country: "AU" }), conn({ remote_ip: "8.8.8.8" })];
   const found = filterConnections(rows, { text: "austral", tcp: true, udp: true, internet: true, local: true });
   assert.deepEqual(found, [rows[0]]);
+});
+
+test("an app's open connections, the busiest first", () => {
+  const mine = [
+    conn({ app: "a", local_port: 1, rate: { up_bps: 0, down_bps: 5 } }),
+    conn({ app: "a", local_port: 2, state: "listening", remote_ip: null }),
+    conn({ app: "a", local_port: 3, rate: { up_bps: 9, down_bps: 0 } }),
+    conn({ app: "a", local_port: 4, state: "closed" }),
+  ];
+  const open = openOf([conn({ app: "b" }), ...mine], "a");
+  assert.deepEqual(open.map((c) => c.local_port), [3, 1]);
 });

@@ -1,13 +1,14 @@
 // The window: the bar at the top, what needs attention, and the screen below.
 import { For, Show, type JSX } from "solid-js";
 import { news } from "./alertsStore";
+import AppPage from "./AppPage";
 import { CutOffQuestion } from "./CutOff";
 import Find from "./Find";
 import { AppearanceIcon, BankIcon, ConnectionsIcon, HistoryIcon, LimitsIcon, LiveIcon, LogIcon, SettingsIcon } from "./icons";
 import { limits } from "./limitsStore";
 import LookPanel from "./LookPanel";
 import Message from "./Message";
-import { fold, folds, go, iconsOnly, lookOpen, screen, setLookOpen, type Screen } from "./place";
+import { covered, fold, folds, go, iconsOnly, lookOpen, opened, screen, setLookOpen, type Screen } from "./place";
 import Strip from "./Strip";
 
 interface Entry {
@@ -30,7 +31,7 @@ const SCREENS: Entry[] = [
 
 export default function Shell(props: { children: JSX.Element }) {
   return (
-    <div class="win" classList={{ "win--icons": iconsOnly() }}>
+    <div class="win" classList={{ "win--icons": iconsOnly(), "win--covered": covered() }}>
       <header class="bar">
         <div class="bar__water">
           <span class="bar__brand">Sluice</span>
@@ -62,7 +63,7 @@ export default function Shell(props: { children: JSX.Element }) {
             <span class="tab__label">Look</span>
           </button>
         </div>
-        <div class="bar__bank onland" inert={lookOpen()}>
+        <div class="bar__bank onland" inert={covered()}>
           <Find />
           <Show when={folds()}>
             <button
@@ -79,6 +80,9 @@ export default function Shell(props: { children: JSX.Element }) {
       </header>
       <Strip />
       <main class="screen">{props.children}</main>
+      <Show when={opened()} keyed>
+        {(o) => <AppPage app={o.app} name={o.name} />}
+      </Show>
       <Show when={lookOpen()}>
         <LookPanel />
       </Show>

@@ -128,10 +128,10 @@ export function drop(depth: number, from: Limit, unit: RateUnit): Limit {
 
 /** What letting go will do, for beside the plate. */
 export function said(from: Limit, to: Limit, unit: RateUnit): string {
-  if (from.blocked !== to.blocked) return to.blocked ? "Block" : "Unblock";
-  if (from.blocked) return "Blocked";
-  if (from.cap === to.cap) return to.cap === null ? "No limit" : `Uploads capped at ${capText(to.cap, unit)}`;
-  return to.cap === null ? "Remove the cap" : `Cap uploads at ${capText(to.cap, unit)}`;
+  if (to.blocked) return from.blocked ? "Blocked" : "Block";
+  if (to.cap === null) return from.blocked ? "Unblock" : from.cap === null ? "No limit" : "Remove the cap";
+  const same = !from.blocked && from.cap === to.cap;
+  return `${same ? "Uploads capped" : "Cap uploads"} at ${capText(to.cap, unit)}`;
 }
 
 /** The message once it is done: what holds now, and when. */

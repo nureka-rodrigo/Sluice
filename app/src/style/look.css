@@ -12,11 +12,6 @@
 .look:focus-visible {
   outline: none;
 }
-@keyframes comein {
-  from {
-    opacity: 0;
-  }
-}
 .look__head {
   display: flex;
   align-items: center;

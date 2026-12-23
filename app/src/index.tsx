@@ -8,6 +8,7 @@ import "./look/fonts.css";
 import "./style/base.css";
 import "./style/shell.css";
 import "./style/now.css";
+import "./style/about.css";
 import "./style/look.css";
 import { keepsNativeMenu } from "./contextMenu";
 import { initLook } from "./look/lookStore";

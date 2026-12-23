@@ -1,6 +1,6 @@
 import { createEffect, onCleanup, onMount, Show } from "solid-js";
 import { CloseIcon, SearchIcon } from "./icons";
-import { finding, iconsOnly, query, screen, setFinding, setQuery, type Screen } from "./place";
+import { closeApp, finding, iconsOnly, query, screen, setFinding, setLookOpen, setQuery, type Screen } from "./place";
 
 /** What Find looks through on each screen. The others have nothing to narrow. */
 const LOOKS_FOR: Partial<Record<Screen, string>> = {
@@ -25,6 +25,9 @@ export default function Find() {
   const what = () => LOOKS_FOR[screen()];
   const open = () => {
     if (!what()) return;
+    // The field is on the bank, under whatever lies there.
+    setLookOpen(false);
+    closeApp();
     // With only icons on the bank this is what brings the field.
     setFinding(true);
     field?.select();

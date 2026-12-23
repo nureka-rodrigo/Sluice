@@ -125,6 +125,14 @@ export function isServiceHost(c: Connection): boolean {
   return c.app.toLowerCase().endsWith("\\svchost.exe");
 }
 
+/** What an app has open now, the busiest first. */
+export function openOf(rows: Connection[], app: string): Connection[] {
+  const open = rows.filter((c) => c.app === app && c.state !== "closed" && c.state !== "listening");
+  return sortConnections(open, "down", "desc").sort((a, b) => busy(b) - busy(a));
+}
+
+const busy = (c: Connection) => c.rate.down_bps + c.rate.up_bps;
+
 /** What a process is called by its services: two in full, then a count. */
 function serviceLabel(names: string[]): string {
   return names.length > 2 ? `${names[0]} and ${names.length - 1} more` : names.join(", ");

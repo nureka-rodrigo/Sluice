@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BLOCK_HINT, blockDidNothing, CAP_PRESETS, blockNewHelper, capDidNothing, capFromField, capFromSlider, capLabel, capRefusal, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
+import { BLOCK_HINT, blockDidNothing, CAP_PRESETS, blockNewHelper, capDidNothing, capFromField, capFromSlider, capLabel, capRefusal, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, whyNever, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
 import type { AppStat, LimitsReply, LimitStatus } from "./types";
 
 function rule(app: string, extra: Partial<LimitStatus> = {}): LimitStatus {
@@ -210,3 +210,12 @@ test("a profile's name and line", () => {
   assert.equal(profileHelper({ name: "H", apps: 3, network: "Cafe" }, null), "Limits 3 programs. Switches on when you join Cafe.");
 });
 
+
+test("an app that is never limited says why, and only such an app", () => {
+  assert.equal(whyNever("C:\\Program Files\\Google\\Chrome\\chrome.exe"), null);
+  assert.match(whyNever("c:\\windows\\system32\\svchost.exe")!, /services/);
+  assert.match(whyNever("system")!, /Windows itself/);
+  assert.match(whyNever("c:\\program files\\sluice\\sluiced.exe")!, /Sluice itself/);
+  assert.match(whyNever("unknown")!, /which program/);
+  assert.match(whyNever("\\\\server\\share\\tool.exe")!, /drive of this PC/);
+});

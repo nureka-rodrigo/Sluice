@@ -16,6 +16,17 @@ export function limitable(app: string): boolean {
   return !NEVER.includes(parts[parts.length - 1].toLowerCase());
 }
 
+/** Why this app is never limited, or `null` when it can be. */
+export function whyNever(app: string): string | null {
+  if (limitable(app)) return null;
+  const exe = app.slice(app.lastIndexOf("\\") + 1).toLowerCase();
+  if (app === "system") return "This is Windows itself, so Sluice does not limit it.";
+  if (app === "unknown") return "This program had closed before Sluice could tell which program it was, so there is nothing to limit.";
+  if (exe === "svchost.exe") return "Windows needs the services that share this program, so Sluice does not limit it.";
+  if (NEVER.includes(exe)) return "This is Sluice itself, so there is no limit to set.";
+  return "Sluice can only limit programs on a drive of this PC.";
+}
+
 export function limitOf(reply: LimitsReply | null, app: string): LimitStatus | undefined {
   return reply?.rules.find((r) => r.app === app);
 }

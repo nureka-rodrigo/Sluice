@@ -365,6 +365,13 @@ output {
   }
 }
 
+/* What comes to lie over the bank. */
+@keyframes comein {
+  from {
+    opacity: 0;
+  }
+}
+
 /* A contrast theme of Windows puts its own colours in place of these. The theme is Ink then, and
    what is told by colour alone keeps the one it has there. */
 @media (forced-colors: active) {
@@ -376,7 +383,7 @@ output {
   .message--error::before {
     forced-color-adjust: none;
   }
-  :is(.choice__one, .fonts__one) input:checked + * {
+  :is(.choice__one, .fonts__one, .day) input:checked + * {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;

@@ -29,6 +29,8 @@ interface Props {
   only: string | null;
   /** The app under the pointer, on a stream or beside a bar. */
   onPoint: (app: string | null) => void;
+  /** A click, and the app it was on. */
+  onPick: (app: string | null) => void;
 }
 
 interface Reading {
@@ -215,6 +217,7 @@ export default function Picture(props: Props) {
   return (
     <div
       class="picture"
+      classList={{ "picture--on": reading()?.app != null }}
       ref={box}
       role={timed() ? "slider" : undefined}
       tabindex={timed() ? 0 : undefined}
@@ -231,6 +234,7 @@ export default function Picture(props: Props) {
         setPointer({ x: e.clientX - r.left, y: e.clientY - r.top });
       }}
       onPointerLeave={() => setPointer(null)}
+      onClick={() => props.onPick(reading()?.app ?? null)}
     >
       <canvas ref={canvas} aria-hidden="true" />
       <Show when={reading()}>

@@ -91,13 +91,16 @@ It replaces the Block switch, the cap chip and the cap dialog.
 
 - Click, Space or Enter: block or unblock. It is a switch for assistive technology, named "Block Chrome".
 - Drag down: cap uploads. The label beside it says what letting go will do, "Cap uploads at 4 Mbps", then "Block" at the bottom. Esc cancels.
-- Every change is followed by a message with Undo.
+- Drag up from blocked: a cap, or no limit at the top.
+- Every change is followed by a message with Undo, which brings back all of the limit, its times and its amount too.
 - Caps hold back uploads only, so upload lies on top of each stream, where the plate meets it first.
 - Dragging is a shortcut. Exact values, times and amounts are on the app's page.
 
 ### 4.5 App page
 
-Clicking an app turns the bank into the page of that app and dims the other streams. It shows the rates now, what was used today and this month, the publisher's signature, a large gate, the cap as a slider and a number, the times, the amount, the hosts it talks to, its open connections and its alerts. Back, or Esc, returns to the list. It opens from every screen that names an app.
+Clicking an app turns the bank into the page of that app and dims the other streams. It shows the rates now, what was used today and this month, the publisher's signature, its limit, the hosts it talks to, its open connections and its alerts. Back, or Esc, returns to the list. It opens from every screen that names an app. The gates in the wall stay in use beside it.
+
+The limit is a large gate seen from the front, with uploads flowing above downloads, so it shows what a cap holds back. Its plate is the slider for the cap and can be moved with the arrow keys. Beside it is the cap as a number, and under it the times and the amount. Nothing takes effect before Save, which changes all of it at once and asks Windows once. An app that is never limited has a sentence that says why.
 
 ### 4.6 The other screens
 
@@ -161,6 +164,8 @@ Kept in the browser store under `sluice.look`, as the window needs it before the
 
 - **Protocol 17.** `RecentReply.rates` holds the time of each of the last 360 ticks and, for each app, its up and down rate at each. It is only sent when a client asks for it, as it is large and a window needs it once. The service keeps it in memory for at most 64 apps and folds the rest into one row. It is not saved. Without it the river would be empty when the window opens.
 - `TrafficReply.streams` holds up and down per bucket for the 8 busiest apps of the query and one row for the rest, lined up with `buckets`. Under every filter the streams add up to the buckets.
+- **Limits in one change.** `SetLimit`, and `sluiced limit set` on the command line, replace the block, the cap, the times and the amount of an app together, so one admin prompt is enough and a block for the night does not start by blocking at once.
+- **Who signed a program** is answered for any program on a drive of this PC, not only for those with an alert.
 - **Title bar:** the Windows title bar stays and takes the colour of the water on Windows 11. On Windows 10 it is light or dark. An own title bar would lose the snap layouts menu.
 - **Tray:** the graph next to the clock uses the theme's down and up colours, kept in the app's preferences.
 - **Fonts on this PC** are listed by the app shell, not by the page.
