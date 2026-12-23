@@ -18,6 +18,7 @@ import {
   liveRange,
   peakLine,
   peakSince,
+  perByte,
   settled,
   SHRINK_AFTER_MS,
   topApps,
@@ -279,4 +280,12 @@ test("held rows keep their places while their numbers move", () => {
     { ...row("a", 9), rate: { up_bps: 0, down_bps: 0 } },
     row("b", 5),
   ]);
+});
+
+test("an axis of amounts is in bytes, without the second", () => {
+  assert.equal(axisRate(50e6, 50e6, "amount"), "50 MB");
+  assert.equal(axisRate(1.25e9, 5e9, "amount"), "1.25 GB");
+  assert.equal(axisRate(0, 2e9, "amount"), "0 GB");
+  assert.deepEqual(yScale(4.2e9, "amount"), yScale(4.2e9, "bytes"));
+  assert.deepEqual([perByte("bits"), perByte("bytes"), perByte("amount")], [8, 1, 1]);
 });

@@ -3,6 +3,12 @@
 import { formatClock, formatRate, type RateUnit } from "./format.ts";
 import type { AppStat, ConnectionCounts, Peak } from "./types";
 
+/** What an axis counts: a speed in one of its units, or an amount in bytes. */
+export type Measure = RateUnit | "amount";
+
+/** How many of the axis's units are in a byte. */
+export const perByte = (unit: Measure) => (unit === "bits" ? 8 : 1);
+
 /** The footnote under a rate card: the day's peak and when it happened. `p.bps` is bytes per second. */
 export function peakLine(p: Peak, unit: RateUnit = "bits"): string {
   if (p.bps === 0) return "No traffic yet today";
@@ -63,8 +69,8 @@ const NICE = [1, 2, 2.5, 5];
  * within 5 steps, and the top, a whole number of steps up. Without traffic it
  * is 8 Kbps (1 KB/s), so an idle chart still has a scale.
  */
-export function yScale(max: number, unit: RateUnit = "bits"): { top: number; step: number } {
-  if (!(max > 0)) return unit === "bytes" ? { top: 1000, step: 250 } : { top: 8000, step: 2000 };
+export function yScale(max: number, unit: Measure = "bits"): { top: number; step: number } {
+  if (!(max > 0)) return unit === "bits" ? { top: 8000, step: 2000 } : { top: 1000, step: 250 };
   const target = max * 1.05;
   const first = Math.max(0, Math.floor(Math.log10(target)) - 1);
   for (let e = first; ; e++) {
@@ -78,14 +84,15 @@ export function yScale(max: number, unit: RateUnit = "bits"): { top: number; ste
 
 const RATE_UNITS = ["bps", "Kbps", "Mbps", "Gbps", "Tbps"];
 const BYTE_UNITS = ["B/s", "KB/s", "MB/s", "GB/s", "TB/s"];
+const AMOUNT_UNITS = ["B", "KB", "MB", "GB", "TB"];
 
 /**
  * A y-axis tick, given in the display unit, in the prefix that suits its own
  * size ("250 Kbps", "1.25 MB/s"). Zero has no size of its own, so it takes
  * the prefix of the axis top, `unitOf` ("0 Mbps").
  */
-export function axisRate(value: number, unitOf: number, unit: RateUnit = "bits"): string {
-  const labels = unit === "bytes" ? BYTE_UNITS : RATE_UNITS;
+export function axisRate(value: number, unitOf: number, unit: Measure = "bits"): string {
+  const labels = { bits: RATE_UNITS, bytes: BYTE_UNITS, amount: AMOUNT_UNITS }[unit];
   const rank = (v: number) => {
     let k = 0;
     while (k < labels.length - 1 && v >= 1000 ** (k + 1)) k++;
@@ -219,7 +226,7 @@ export const SHRINK_AFTER_MS = 4000;
  * scale, so a trickle of traffic does not keep rescaling. `prev` is null the
  * first time.
  */
-export function holdScale(prev: AxisHold | null, peak: number, unit: RateUnit, nowMs: number): AxisHold {
+export function holdScale(prev: AxisHold | null, peak: number, unit: Measure, nowMs: number): AxisHold {
   const idle = yScale(0, unit);
   const fit = yScale(peak, unit);
   const wanted = fit.top < idle.top ? idle : fit;

@@ -1,0 +1,33 @@
+import { Show, type JSX } from "solid-js";
+import { connected } from "./liveStore";
+import { act, serviceNote } from "./serviceStore";
+import { elevatedAction } from "./settings";
+
+/** What lies over a river that is dry, and what would fill it again. */
+export function BedNote(props: { text: string; children?: JSX.Element }) {
+  return (
+    <div class="bed" role="status">
+      <p>{props.text}</p>
+      {props.children}
+    </div>
+  );
+}
+
+/** Says why there is no traffic to show, as long as nobody measures it. */
+export default function Bed() {
+  return (
+    <Show when={!connected() && serviceNote()}>
+      {(note) => (
+        <BedNote text={note().text}>
+          <Show when={note().action}>
+            {(a) => (
+              <button type="button" class="do do--main" disabled={a().busy} onClick={() => void act(elevatedAction(a().kind, false), a().kind)}>
+                {a().label}
+              </button>
+            )}
+          </Show>
+        </BedNote>
+      )}
+    </Show>
+  );
+}

@@ -7,6 +7,8 @@ import "./style/old.css";
 import "./look/fonts.css";
 import "./style/base.css";
 import "./style/shell.css";
+import "./style/view.css";
+import "./style/stage.css";
 import "./style/now.css";
 import "./style/about.css";
 import "./style/look.css";

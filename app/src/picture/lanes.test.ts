@@ -106,3 +106,19 @@ test("while the order holds, the list stays the same object, so rows are not bui
   const next = arrange(l, [claim("a", 120), claim("b", 85)], { ...opts, now: 1001 });
   assert.equal(next.list, l.list);
 });
+
+test("a chosen app has a lane, however little it moved", () => {
+  const five = (more = {}) => [claim("a", 900), claim("b", 300), claim("c", 100), claim("d", 30), { ...claim("e", 10), ...more }];
+  const chosen = five({ must: true });
+  assert.equal(order(start(chosen, { room: 3 })), "abe");
+  assert.equal(order(start(five({ must: true, weight: 0 }), { room: 3 })), "abe", "even without any traffic");
+  // Chosen later, it takes the place of the quietest at once, even while the bank is pointed at.
+  let l = start(five(), { room: 3 });
+  assert.equal(order(l), "abc");
+  l = arrange(l, chosen, { ...opts, room: 3, now: 1001, hold: true });
+  assert.equal(order(l), "abe");
+  for (let now = 1002; now < 1060; now += 5) l = arrange(l, chosen, { ...opts, room: 3, now });
+  assert.equal(order(l), "abe", "and keeps it against busier ones");
+  l = arrange(l, five(), { ...opts, room: 3, now: 1100 });
+  assert.equal(order(l), "abc", "until it is not chosen any more");
+});

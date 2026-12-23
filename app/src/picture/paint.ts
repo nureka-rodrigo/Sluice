@@ -1,8 +1,7 @@
 // Draws the pictures: river, chart and bars. The river's water has a canvas of its own, under the one
 // for everything else. A painter keeps what is still moving between frames, such as scales that ease
 // and gates on their way, and reads everything else from the view it is handed. Lengths are CSS pixels.
-import type { RateUnit } from "../format.ts";
-import { axisRate, easeTop, holdScale, type AxisHold } from "../live.ts";
+import { axisRate, easeTop, holdScale, perByte, type AxisHold, type Measure } from "../live.ts";
 import { mix } from "../look/colour.ts";
 import type { Colours } from "../look/themes.ts";
 import { createBrush, fadeOut, fit } from "./brush.ts";
@@ -11,6 +10,7 @@ import type { Lane } from "./lanes.ts";
 import { BEND, calm, fitScale, leave, stack, surface, through, turn, type Band, type Flow } from "./river.ts";
 import { reader, type Water } from "./streams.ts";
 import { dashes, ribbon } from "./strips.ts";
+import type { Mark } from "./times.ts";
 
 /** What the canvas needs to know of the look. */
 export interface Ink {
@@ -30,31 +30,42 @@ export interface GateAt {
   y: number;
   /** How far the plate should be down, 0 to 1. */
   shut: number;
-  /** An upload cap in effect, in bytes per second. */
+  /** An upload cap in effect, in what the bars show. */
   cap: number | null;
 }
 
 export interface View {
   picture: "river" | "chart" | "bars";
+  /** What is on show. Something else comes up anew, the same only moves on. */
+  key: string;
   width: number;
   height: number;
   /** Where the wall begins. Streams go on through it to the end of the canvas. */
   wall: number;
   ink: Ink;
-  unit: RateUnit;
+  unit: Measure;
+  /** What an amount is for, as "per minute". Empty for speeds. */
+  each: string;
+  /** What fills the river at the least, and the share of its width over which it fades out on the left. */
+  floor: number;
+  veil: number;
   water: Water;
+  /** What the bar of a lane shows. */
+  bars: (app: string) => Flow;
   /** How long a value holds when no other follows, in seconds. */
   holds?: number;
   lanes: Lane[];
-  /** One for each lane. */
-  gates: GateAt[];
+  /** One for each lane, or `null` when the streams end at a wall without any. */
+  gates: GateAt[] | null;
   /** Height of an open gate. */
   open: number;
   /** The time on show, in unix seconds. */
   from: number;
   to: number;
-  /** Where the time axis has a label. */
-  marks: { t: number; text: string }[];
+  /** It runs with the clock, so there is always a next frame to finish a movement in. */
+  live: boolean;
+  /** Where the time axis has a label, newest first. */
+  marks: Mark[];
   /** The one app that matters now, if any. The others step back. */
   only: string | null;
   /** The moment that is read, in unix seconds. */
@@ -73,8 +84,6 @@ export interface Painter {
   close: () => void;
 }
 
-/** Quieter traffic than 1 Mbps is not blown up to fill the river. */
-const FLOOR = 125_000;
 const GAP = 4;
 /** How much of its bed the river fills at its busiest moment. */
 const FULL = 0.82;
@@ -90,8 +99,6 @@ const LINES = [
 const LINES_FROM = 14;
 /** They fade out where it gets thin, between these. */
 const [NO_LINE, FULL_LINE] = [3, 11];
-/** The part of the river's width over which it fades out, into the past or into what nobody measured. */
-const VEIL = 0.16;
 /** How fast things close in on their place, as a share per second: 1 - 1/e to the power of these. */
 const EASE = { gate: 12, place: 9, dim: 10, fade: 9, grow: 1.6, shrink: 5, bar: 4 };
 const DIMMED = 0.2;
@@ -101,9 +108,10 @@ const NAME_SIZES = [27, 23, 19, 16];
 const LOOK_MS = 400;
 
 /** The part of the canvas that time runs over. In the river, streams turn to their gates after it. */
-export function track(view: Pick<View, "picture" | "wall" | "ink">): { from: number; to: number } {
+export function track(view: Pick<View, "picture" | "wall" | "ink" | "gates">): { from: number; to: number } {
   const s = view.ink.scale;
   if (view.picture === "chart") return { from: 78 * s, to: view.wall - 46 };
+  if (view.gates === null) return { from: 0, to: view.wall };
   return { from: 0, to: view.wall - Math.min(215, Math.max(110, view.wall * 0.2)) };
 }
 
@@ -154,7 +162,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   const c = canvas.getContext("2d")!;
   const places = new Map<string, Place>();
   let last: number | null = null;
-  let picture: View["picture"] | null = null;
+  let shown: { picture: View["picture"]; key: string } | null = null;
   let fade = 1;
   let scale: number | null = null;
   const axis: Record<"chart" | "bars", { hold: AxisHold | null; top: number | null }> = {
@@ -179,7 +187,9 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
 
   /** `from` on its way to `to`. */
   function drift(from: number, to: number, speed: number, near: number): number {
-    return v.still || Math.abs(to - from) <= near ? to : from + (to - from) * (1 - Math.exp(-dt * speed));
+    const next = v.still || Math.abs(to - from) <= near ? to : from + (to - from) * (1 - Math.exp(-dt * speed));
+    if (next !== to && !v.live) moving = true;
+    return next;
   }
 
   /** The same for what the eye follows, which gets every frame there is. */
@@ -195,9 +205,13 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     nowMs = last = ms;
     moving = false;
     size();
-    if (picture !== v.picture) {
-      fade = picture === null ? 1 : 0;
-      picture = v.picture;
+    if (shown?.picture !== v.picture || shown.key !== v.key) {
+      fade = shown === null ? 1 : 0;
+      if (shown?.key !== v.key) {
+        [scale, order, was, turned] = [null, [], [], 1];
+        for (const a of Object.values(axis)) [a.hold, a.top] = [null, null];
+      }
+      shown = { picture: v.picture, key: v.key };
       shapes = { xs: [], list: [] };
       names.clear();
       looks.clear();
@@ -214,7 +228,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
       const r = reads.get(app);
       return r ? { down: r.down(t), up: r.up(t) } : { down: 0, up: 0 };
     };
-    v.lanes.forEach((lane, i) => settle(lane, v.gates[i], flowOf(lane.app, v.to)));
+    v.lanes.forEach((lane, i) => settle(lane, v.gates?.[i], v.bars(lane.app)));
 
     if (v.picture !== "river" || v.lanes.length === 0) brush.clear();
     c.globalAlpha = fade;
@@ -234,18 +248,20 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   }
 
   /** Moves a lane towards where it should be. */
-  function settle(lane: Lane, gate: GateAt, now: Flow) {
+  function settle(lane: Lane, gate: GateAt | undefined, now: Flow) {
     const dim = v.only === null || v.only === lane.app ? 1 : DIMMED;
+    const { y, shut } = gate ?? { y: 0, shut: 0 };
     const p = places.get(lane.app);
     if (!p) {
-      places.set(lane.app, { y: gate.y, shut: gate.shut, dim, ...now });
+      places.set(lane.app, { y, shut, dim, ...now });
       return;
     }
-    p.y = move(p.y, gate.y, EASE.place, 0.2);
-    p.shut = move(p.shut, gate.shut, EASE.gate);
+    p.y = move(p.y, y, EASE.place, 0.2);
+    p.shut = move(p.shut, shut, EASE.gate);
     p.dim = move(p.dim, dim, EASE.dim, 0.01);
-    p.down = drift(p.down, now.down, EASE.bar, 50);
-    p.up = drift(p.up, now.up, EASE.bar, 50);
+    const near = 50 + (now.down + now.up) / 500;
+    p.down = drift(p.down, now.down, EASE.bar, near);
+    p.up = drift(p.up, now.up, EASE.bar, near);
   }
 
   /**
@@ -253,10 +269,23 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
    * that the shapes do not shimmer.
    */
   function moments(): number[] {
+    if (!v.live) return between(v.water.at);
     const step = (v.to - v.from) / COLUMNS;
     const ts = [v.from];
     for (let t = Math.ceil(v.from / step) * step; t < v.to; t += step) if (t > v.from) ts.push(t);
     ts.push(v.to);
+    return ts;
+  }
+
+  /** Every measurement in sight, and the same number of moments from each to the next, so that no peak is missed. */
+  function between(at: number[]): number[] {
+    const inside = at.filter((t) => t > v.from && t < v.to);
+    const parts = Math.max(1, Math.round(COLUMNS / (inside.length + 1)));
+    const ends = [v.from, ...inside, v.to];
+    const ts = [v.from];
+    for (let i = 1; i < ends.length; i++) {
+      for (let k = 1; k <= parts; k++) ts.push(ends[i - 1] + ((ends[i] - ends[i - 1]) * k) / parts);
+    }
     return ts;
   }
 
@@ -297,10 +326,10 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const bed = { top: 6 * s, low: v.height - footOf(ink) };
     const depth = (bed.low - bed.top) * FULL;
     const room = Math.max(20, depth - GAP * s * all.length);
-    const wanted = fitScale(coming, room, FLOOR);
+    const wanted = fitScale(coming, room, v.floor);
     scale = scale === null ? wanted : drift(scale, wanted, wanted < scale ? EASE.shrink : EASE.grow, wanted * 0.002);
     // Whatever the easing says, nothing leaves the bed.
-    scale = Math.min(scale, fitScale(peak, room, FLOOR));
+    scale = Math.min(scale, fitScale(peak, room, v.floor));
 
     const lay = (list: Lane[]) => {
       const rows = list.map((l) => flows.get(l.app)!);
@@ -317,12 +346,12 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
       xs,
       list: all.map((lane) => {
         const [a, b] = [before?.get(lane.app), now.get(lane.app)];
-        const bands = a && b ? b.map((band, k) => between(a[k], band, turned)) : (b ?? a)!;
+        const bands = a && b ? b.map((band, k) => part(a[k], band, turned)) : (b ?? a)!;
         const place = places.get(lane.app)!;
         return {
           lane,
           bands,
-          end: through(bands[end], { y: place.y, open: v.open, shut: place.shut }),
+          end: v.gates && through(bands[end], { y: place.y, open: v.open, shut: place.shut }),
           place,
           there: !before || (a && b) ? 1 : b ? turned : 1 - turned,
           way: leave(bands[end], bands[back], xs[end] - xs[back], (v.wall - edge) * BEND),
@@ -330,12 +359,13 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
       }),
     };
     const known = Math.max(0, x(water.at[0] ?? v.from));
-    const veil = { from: known, to: known + edge * VEIL };
+    // Never without any width, as nothing is then on either side of it.
+    const veil = { from: known, to: known + Math.max(0.01, edge * v.veil) };
     brush.begin(v.width, v.height, veil);
     for (const shape of shapes.list) stream(shape, edge);
     brush.end();
     shapes.list.forEach((shape, i) => name(shape, i, edge));
-    fadeOut(c, veil, v.height);
+    if (v.veil > 0) fadeOut(c, veil, v.height);
 
     c.globalAlpha = fade;
     times(x);
@@ -359,7 +389,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     brush.strip(xs, top, mid, tint(palette.up), alpha);
 
     // Where nothing gets through, the bed is dry.
-    if (!end && (place.shut > 0.5 || last.low > last.top)) {
+    if (v.gates && !end && (place.shut > 0.5 || last.low > last.top)) {
       const y = (last.top + last.low) / 2;
       const bend = (wall - edge) * BEND;
       const p = new Path2D();
@@ -529,28 +559,32 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     c.fillText(text, x, y);
   }
 
-  /** The moments under the picture, as many as there is room for. The first is "now". */
+  /** The moments under the picture, as many as there is room for. */
   function times(x: (t: number) => number) {
     const s = v.ink.scale;
     const y = v.height - 10 * s;
     c.font = labelFont();
-    const wide = Math.max(...v.marks.map((m) => c.measureText(m.text).width)) + 14 * s;
+    const wide = Math.max(0, ...v.marks.map((m) => c.measureText(m.text).width)) + 14 * s;
     const apart = v.marks.length > 1 ? Math.abs(x(v.marks[1].t) - x(v.marks[0].t)) : Infinity;
     const every = Math.max(1, Math.ceil(wide / apart));
     v.marks.forEach((m, i) => {
       const at = x(m.t);
-      if (i % every === 0 && at > wide / 2) label(m.text, at, y, "center", true);
+      if (i % every === 0 && at > wide / 2 && at < v.wall - wide / 2 + 7 * s) label(m.text, at, y, "center", true);
     });
   }
 
-  /** The bar that says how thick a rate is drawn. */
-  function measure(x: number, low: number) {
+  /** The bar that says how thick a speed or an amount is drawn. */
+  function measure(edge: number, low: number) {
     const { ink, unit } = v;
-    const per = unit === "bytes" ? 1 : 8;
+    const per = perByte(unit);
     const most = (64 * ink.scale * per) / scale!;
     const power = 10 ** Math.floor(Math.log10(most));
     const nice = [5, 2, 1].find((m) => m * power <= most)! * power;
     const h = (nice / per) * scale!;
+    const text = `${axisRate(nice, nice, unit)} ${v.each}`.trim();
+    c.font = labelFont();
+    // Beside the river where there is room, else on it.
+    const x = Math.min(edge, v.wall - c.measureText(text).width - 34);
     const bar = new Path2D();
     for (const y of [low, low - h]) {
       bar.moveTo(x - 4, y);
@@ -564,7 +598,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     c.strokeStyle = ink.palette.waterSoft;
     c.lineWidth = 1.5;
     c.stroke(bar);
-    label(axisRate(nice, nice, unit), x + 13, low - h / 2 + 5 * ink.scale, "left", true);
+    label(text, x + 13, low - h / 2 + 5 * ink.scale, "left", true);
   }
 
   function hair(x: number, top: number, low: number) {
@@ -579,7 +613,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   /** The axis top for a peak in bytes per second. It is steady, and moves in one go when it has to. */
   function topFor(kind: "chart" | "bars", peak: number): { step: number; top: number; unitOf: number } {
     const a = axis[kind];
-    a.hold = holdScale(a.hold, peak * (v.unit === "bytes" ? 1 : 8), v.unit, nowMs);
+    a.hold = holdScale(a.hold, peak * perByte(v.unit), v.unit, nowMs);
     const { top, step } = a.hold.scale;
     a.top = v.still ? top : easeTop(a.top, top, dt * 1000);
     if (a.top !== top) moving = true;
@@ -606,8 +640,8 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const { ink, unit } = v;
     const s = ink.scale;
     const { from: x0, to: x1 } = track(v);
-    const [y0, y1] = [14 * s, v.height - 36 * s];
-    const per = unit === "bytes" ? 1 : 8;
+    const [y0, y1] = [(v.each ? 36 : 14) * s, v.height - 36 * s];
+    const per = perByte(unit);
     // Nothing is said about the time before the first measurement.
     const first = v.water.at[0] ?? v.to;
     const ts = moments().filter((t) => t >= first || t === v.to);
@@ -656,6 +690,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
       rule(x0, at, x1, at);
       label(axisRate(value, scaleTo.unitOf, unit), x0 - 10 * s, at + 4.5 * s, "right");
     }
+    if (v.each) label(v.each, x0, y0 - 14 * s, "left");
 
     c.lineWidth = 2;
     c.lineJoin = "round";
@@ -691,10 +726,10 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   function bars() {
     const { ink, unit } = v;
     const s = ink.scale;
-    const per = unit === "bytes" ? 1 : 8;
+    const per = perByte(unit);
     const base = v.wall - 16;
     const wide = base - 48 * s;
-    const rows = v.lanes.map((lane, i) => ({ p: places.get(lane.app)!, cap: v.gates[i].cap }));
+    const rows = v.lanes.map((lane, i) => ({ p: places.get(lane.app)!, cap: v.gates?.[i].cap ?? null }));
     const scaleTo = topFor("bars", rows.reduce((n, { p, cap }) => Math.max(n, p.down, p.up, cap ?? 0), 0));
     const long = (rate: number) => ((rate * per) / scaleTo.top) * wide;
     for (const value of steps(scaleTo)) {
@@ -738,7 +773,8 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   return { draw, at, close: brush.close };
 }
 
-function between(a: Band, b: Band, t: number): Band {
+/** A band on its way from one place to another. */
+function part(a: Band, b: Band, t: number): Band {
   const mix = (x: number, y: number) => x + (y - x) * t;
   return { top: mix(a.top, b.top), mid: mix(a.mid, b.mid), low: mix(a.low, b.low) };
 }

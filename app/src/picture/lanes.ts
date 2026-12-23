@@ -28,6 +28,8 @@ export interface Claim {
   weight: number;
   /** Blocked, so it has no traffic to show for itself. */
   shut: boolean;
+  /** The user picked it out, so it has a lane whatever it moved. */
+  must?: boolean;
 }
 
 export const NO_LANES: Lanes = { list: [], swapped: -Infinity, weights: new Map(), shades: new Map() };
@@ -49,7 +51,7 @@ export interface Bounds {
 }
 
 export function arrange(lanes: Lanes, claims: Claim[], { room, now, hold, fresh }: Bounds): Lanes {
-  const asking = new Map(claims.filter((c) => c.weight > 0 || c.shut).map((c) => [c.app, c]));
+  const asking = new Map(claims.filter((c) => c.weight > 0 || c.shut || c.must).map((c) => [c.app, c]));
   const weights = new Map(
     claims.map((c) => [c.app, c.shut ? Math.max(c.weight, lanes.weights.get(c.app) ?? 0) : c.weight]),
   );
@@ -57,15 +59,28 @@ export function arrange(lanes: Lanes, claims: Claim[], { room, now, hold, fresh 
 
   let swapped = fresh ? now : lanes.swapped;
   let list = fresh ? [] : lanes.list.filter((l) => hold || asking.has(l.app));
-  const weakest = () => list.reduce((w, l) => (weight(l.app) <= weight(w.app) ? l : w));
+  /** The one to go first. Those that were picked out stay as long as there are others. */
+  const weakest = () => {
+    const free = list.filter((l) => !asking.get(l.app)?.must);
+    return (free.length > 0 ? free : list).reduce((w, l) => (weight(l.app) <= weight(w.app) ? l : w));
+  };
   while (list.length > room) {
     const out = weakest();
     list = list.filter((l) => l !== out);
   }
 
-  const waiting = [...asking.values()]
-    .filter((c) => !list.some((l) => l.app === c.app))
-    .sort((a, b) => weight(b.app) - weight(a.app));
+  const heavier = (a: Claim, b: Claim) => weight(b.app) - weight(a.app);
+  let waiting = [...asking.values()].filter((c) => !list.some((l) => l.app === c.app)).sort(heavier);
+  const musts = waiting.filter((c) => c.must).slice(0, room);
+  if (musts.length > 0) {
+    while (list.length + musts.length > room) {
+      const out = weakest();
+      list = list.filter((l) => l !== out);
+    }
+    const others = waiting.filter((c) => !musts.includes(c));
+    const free = room - list.length - musts.length;
+    waiting = [...[...musts, ...others.slice(0, free)].sort(heavier), ...others.slice(free)];
+  }
   const moved = new Set<string>();
   const join = (c: Claim) => {
     moved.add(c.app);

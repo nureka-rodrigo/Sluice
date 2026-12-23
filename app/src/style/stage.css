@@ -1,0 +1,439 @@
+/* The picture and the rows. The rows lie over both sides, and draw the wall between their gates. */
+.stage {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(to right, var(--water) calc(var(--sea) + var(--wall)), var(--land) 0) var(--water);
+  user-select: none;
+}
+.stage--table {
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* It scrolls along the edge of the window, which is land. */
+  --thumb: var(--land-soft);
+}
+/* The numbers stay where they are in the other pictures. */
+.stage--table .lane__app {
+  padding-right: calc(1.4rem - 12px);
+}
+
+.picture {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--sea) + var(--wall));
+}
+.picture:focus-visible {
+  outline-offset: -3px;
+}
+.picture--on {
+  cursor: pointer;
+}
+.picture canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+
+.readout {
+  --ground: var(--land);
+  --soft: var(--land-soft);
+  --line: var(--land-line);
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  width: 16rem;
+  padding: 0.6rem 0.9rem 0.7rem;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--land);
+  pointer-events: none;
+}
+.readout__when {
+  color: var(--soft);
+}
+.readout__app {
+  font-weight: 550;
+}
+.readout > .rate {
+  font-size: calc(1.35rem * var(--display-scale));
+  line-height: 1.25;
+}
+.readout__apps {
+  margin: 0.4rem 0 0;
+  padding: 0.4rem 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.readout__apps li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.93rem;
+}
+.readout__own {
+  font-weight: 600;
+}
+.readout__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bed {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  gap: 1.2rem;
+  width: var(--sea);
+  padding: 0 var(--side);
+  text-align: center;
+  translate: 0 -60%;
+}
+.bed p {
+  max-width: 36rem;
+  margin: 0;
+  padding: 0.3rem 1rem;
+  background: var(--water);
+  font-size: 1.15rem;
+  text-wrap: balance;
+}
+.bed .do {
+  min-width: 9rem;
+  min-height: 2.9rem;
+  font-size: 1.1rem;
+}
+
+.stage__rows {
+  position: relative;
+  min-height: 100%;
+  /* The picture is under here, and wants the pointer too. */
+  pointer-events: none;
+}
+.stage__list {
+  position: absolute;
+  inset: 0;
+}
+.stage__wall {
+  position: absolute;
+  left: var(--sea);
+  width: var(--wall);
+  background: var(--ink);
+}
+.stage__count {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  height: var(--first);
+  margin: 0 0 0 calc(var(--sea) + var(--wall));
+  padding: 0.35rem 1.4rem 0 var(--side);
+  background: var(--land);
+  color: var(--soft);
+}
+.stage__more {
+  position: absolute;
+  top: calc(var(--first) + var(--shown) * var(--row) + 0.2rem);
+  left: calc(var(--sea) + var(--wall) + var(--side));
+  pointer-events: auto;
+}
+
+.lane {
+  position: absolute;
+  top: calc(var(--first) + var(--i) * var(--row));
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: var(--sea) var(--wall) minmax(0, 1fr);
+  height: var(--row);
+  transition: --i 0.45s var(--glide);
+}
+.lane__app {
+  container: app / inline-size;
+  position: relative;
+  grid-area: 1 / 3;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0 1.4rem 0 var(--side);
+  pointer-events: auto;
+}
+.lane--pointed .lane__app,
+.lane__app:hover {
+  background: color-mix(in srgb, var(--land-line) 40%, transparent);
+}
+/* The name opens the page of the app. All of its row takes the click. */
+.lane__open {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.lane__open:focus-visible {
+  outline-offset: -3px;
+}
+.lane__words {
+  grid-column: 2;
+  display: grid;
+  line-height: 1.28;
+}
+.lane__app > .rate {
+  grid-column: 3;
+}
+/* Three lines fit: a name and two about its limit, or a name that needs two. */
+.lane__name,
+.lane__note {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.lane__name {
+  font-size: 1.07rem;
+  font-weight: 520;
+}
+.lane__words:has(.lane__note) .lane__name {
+  -webkit-line-clamp: 1;
+  overflow-wrap: normal;
+  word-break: break-all;
+}
+.lane__note {
+  color: var(--soft);
+  font-size: 0.92rem;
+  text-wrap: pretty;
+}
+:root[data-spacing="compact"] .lane__note {
+  -webkit-line-clamp: 1;
+}
+@container app (max-width: 19rem) {
+  .win:not(.win--icons) .lane__app .appicon {
+    display: none;
+  }
+}
+/* On a narrow bank the colour says which way, as it does beside the totals, and the name needs the room. */
+@container app (max-width: 23rem) {
+  .rate__way {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+.lane .rate {
+  font-size: calc(1.45rem * var(--display-scale));
+}
+.lane--silent .rate {
+  color: var(--soft);
+}
+.lane--silent .key {
+  opacity: 0.45;
+}
+
+/* The gate of an app. */
+.lane__gate {
+  grid-area: 1 / 2;
+  position: relative;
+}
+.gate__opening {
+  position: absolute;
+  top: calc(50% - var(--open) / 2);
+  width: 100%;
+  height: var(--open);
+}
+.gate__handle {
+  position: absolute;
+  top: calc(50% - var(--open) / 2 - var(--plate) - 3px);
+  left: 50%;
+  width: 36px;
+  height: calc(var(--open) + var(--plate) + 6px);
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: ns-resize;
+  pointer-events: auto;
+  touch-action: none;
+  translate: -50% 0;
+}
+.gate__handle[aria-disabled="true"] {
+  cursor: default;
+}
+.gate__handle:focus-visible {
+  outline-offset: 0;
+}
+.gate__plate,
+.gate__outline {
+  position: absolute;
+  top: 3px;
+  left: calc(50% - 9px);
+  width: 18px;
+  height: calc(var(--plate) + var(--open) * var(--depth));
+  border-radius: 2px;
+}
+.gate__plate {
+  background: var(--ink);
+  transition:
+    --depth 0.2s var(--glide),
+    background-color 0.2s;
+}
+/* Two lines to get hold of. */
+.gate__plate::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 2.5px;
+  left: 4px;
+  height: 4.5px;
+  border-block: 1.5px solid color-mix(in srgb, var(--water) 75%, transparent);
+}
+.gate--held .gate__plate,
+.gate--loose .gate__plate {
+  background: var(--gate);
+}
+.gate--loose .gate__plate {
+  transition-duration: 0s, 0.2s;
+}
+.gate__handle:hover:not([aria-disabled="true"]) .gate__plate {
+  outline: 2px solid var(--ground);
+  outline-offset: 0;
+}
+.gate__outline {
+  border: 1.5px dashed var(--gate);
+}
+/* Set, and not in effect: its lower edge is missing. */
+.gate__outline--broken {
+  border-style: solid;
+  border-bottom: 0;
+  mask: linear-gradient(to bottom, black 55%, transparent 55% 72%, black 72%);
+}
+.gate__says {
+  --ground: var(--land);
+  position: absolute;
+  z-index: 4;
+  top: 50%;
+  right: calc(100% + 18px);
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--land);
+  font-weight: 520;
+  white-space: nowrap;
+  pointer-events: none;
+  translate: 0 -50%;
+}
+
+/* The table picture: one row of numbers for each app, in line with the bank. */
+.stage--table .stage__rows {
+  pointer-events: auto;
+}
+.stage__heads,
+.lane__cells {
+  --number: clamp(5.6rem, 9cqi, 8.5rem);
+  display: grid;
+  grid-template-columns: minmax(4rem, 1fr) repeat(3, var(--number));
+  align-items: center;
+  gap: 1rem;
+  padding: 0 2.2rem 0 var(--side);
+}
+.stage__heads {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  align-items: end;
+  width: var(--sea);
+  height: var(--first);
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--water);
+  color: var(--soft);
+}
+.stage__heads > .lane__line ~ *,
+.lane__cells > .lane__line ~ * {
+  text-align: right;
+}
+.lane__cells {
+  grid-area: 1 / 1;
+  border-bottom: 1px solid var(--line);
+}
+.lane__cells > .flow {
+  font-size: calc(1.45rem * var(--display-scale));
+}
+/* The names are out of sight on the bank. */
+.stage--named :is(.stage__heads, .lane__cells) {
+  grid-template-columns: clamp(6rem, 19cqi, 14rem) minmax(4rem, 1fr) repeat(3, var(--number));
+}
+@container win (max-width: 44rem) {
+  .stage__heads,
+  .lane__cells {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+    padding-right: 1.4rem;
+  }
+  .stage--named :is(.stage__heads, .lane__cells) {
+    grid-template-columns: minmax(6rem, 14rem) repeat(3, minmax(0, 1fr));
+  }
+  .lane__line {
+    display: none;
+  }
+}
+/* Something lies over the bank, whose width is then taken from the table. */
+@container win (max-width: 72rem) {
+  .win--covered :is(.stage__heads, .lane__cells) {
+    grid-template-columns: minmax(6rem, 14rem) repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+    padding-right: 1.4rem;
+  }
+  .win--covered .lane__line {
+    display: none;
+  }
+}
+.line {
+  display: block;
+  width: 100%;
+  height: calc(var(--row) * 0.55);
+  overflow: visible;
+}
+.line path {
+  fill: none;
+  stroke-width: 1.8px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.line__down {
+  stroke: var(--down);
+}
+.line__up {
+  stroke: var(--up);
+}
+
+/* Only icons: each stands at its gate, and says its name when it is pointed at. */
+.win--icons .lane__app {
+  justify-content: center;
+  grid-template-columns: auto;
+  padding: 0;
+}
+.win--icons .lane__app > :not(.appicon, .lane__open) {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.win--icons .stage__more {
+  left: calc(var(--sea) + var(--wall));
+  right: 0;
+}
+.lane__flag {
+  display: grid;
+  gap: 0 0.9rem;
+  grid-template-columns: auto auto;
+  width: max-content;
+  max-width: 19rem;
+  white-space: normal;
+}
+.lane__flag .lane__name,
+.lane__flag .lane__note {
+  grid-column: 1 / -1;
+}
+.lane__flag .rate {
+  font-size: calc(1.25rem * var(--display-scale));
+}
