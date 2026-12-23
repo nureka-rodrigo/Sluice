@@ -111,6 +111,12 @@ export const BlockIcon = icon(() => (
     <path d="M6.4 6.4l11.2 11.2" />
   </>
 ));
+export const WifiIcon = icon(() => (
+  <>
+    <path d="M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0" />
+    <path d="M12 20h.01" />
+  </>
+));
 export const GlobeIcon = icon(() => (
   <>
     <circle cx="12" cy="12" r="9" />

@@ -35,6 +35,8 @@ pub struct Prefs {
     pub notify_device: bool,
     /// Ping the router and the internet, and keep a log. Off until asked for.
     pub ping_watch: bool,
+    /// Watch for look-alike Wi-Fi. Off until asked for.
+    pub wifi_watch: bool,
 }
 
 impl Default for Prefs {
@@ -50,6 +52,7 @@ impl Default for Prefs {
             notify_system: true,
             notify_device: false,
             ping_watch: false,
+            wifi_watch: false,
         }
     }
 }
