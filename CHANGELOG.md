@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.15.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.14.0...v0.15.0) (2026-12-23)
+
+
+### Features
+
+* list a new device on a private network ([#78](https://github.com/nureka-rodrigo/Sluice/issues/78)) ([5de0a7b](https://github.com/nureka-rodrigo/Sluice/commit/5de0a7b4f416a9c10f562eaf53697b4ab2e36796))
+* show countries and mark listed hosts from lists you download ([#79](https://github.com/nureka-rodrigo/Sluice/issues/79)) ([ca5b3c2](https://github.com/nureka-rodrigo/Sluice/commit/ca5b3c2caf4e8a9cbc38ce0beee06aba5de1bf9d))
+* warn when a known Wi-Fi name turns up without its security ([#80](https://github.com/nureka-rodrigo/Sluice/issues/80)) ([035bdea](https://github.com/nureka-rodrigo/Sluice/commit/035bdea5bbe4019032a720642be8bb6d358ee36a))
+
 ## [0.14.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.13.0...v0.14.0) (2026-12-22)
 
 
