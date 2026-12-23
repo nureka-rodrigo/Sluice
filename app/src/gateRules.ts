@@ -2,10 +2,10 @@
 // No Solid, DOM or Tauri imports, so Node can run the tests.
 import type { RateUnit } from "./format.ts";
 import { capFromSlider, capText, sliderFromCap } from "./limits.ts";
-import { STUCK_NOTE, waitingText } from "./schedule.ts";
-import type { LimitChange, LimitStatus } from "./types";
+import { STUCK_NOTE, waitingText, whenText } from "./schedule.ts";
+import type { LimitStatus, WholeLimit } from "./types";
 
-/** What an app is held to. */
+/** What a plate can say of a limit. */
 export interface Limit {
   blocked: boolean;
   /** Bytes per second of upload. */
@@ -38,6 +38,30 @@ const OPEN_WALL: GateView = { plate: null, outline: null, broken: false, held: f
 
 export function limitFrom(rule: LimitStatus | undefined): Limit {
   return { blocked: rule?.blocked ?? false, cap: rule?.up_bps ?? null };
+}
+
+export const NO_LIMIT: WholeLimit = { blocked: false, up_bps: null, schedule: null, quota: null };
+
+export function wholeOf(rule: LimitStatus | undefined): WholeLimit {
+  if (!rule) return NO_LIMIT;
+  return { blocked: rule.blocked, up_bps: rule.up_bps, schedule: rule.schedule ?? null, quota: rule.quota ?? null };
+}
+
+/** The limit once the plate has moved. Its times and amount stay, until there is nothing left to wait for them. */
+export function movedTo(all: WholeLimit, to: Limit): WholeLimit {
+  return to.blocked || to.cap !== null ? { ...all, blocked: to.blocked, up_bps: to.cap } : NO_LIMIT;
+}
+
+export function sameLimit(a: WholeLimit, b: WholeLimit): boolean {
+  return (
+    a.blocked === b.blocked &&
+    a.up_bps === b.up_bps &&
+    a.schedule?.from === b.schedule?.from &&
+    a.schedule?.to === b.schedule?.to &&
+    a.schedule?.days === b.schedule?.days &&
+    a.quota?.bytes === b.quota?.bytes &&
+    a.quota?.period === b.quota?.period
+  );
 }
 
 /** How far down the plate is for a cap. The lower, the slower. */
@@ -96,36 +120,10 @@ function roundCap(bps: number, unit: RateUnit): number {
 
 /** The limit that letting go of the plate at `depth` asks for. */
 export function drop(depth: number, from: Limit, unit: RateUnit): Limit {
-  // A change is one question from Windows, so a blocked app is only unblocked and keeps its cap.
-  if (from.blocked) return depth > CAP_TO ? from : { ...from, blocked: false };
   if (depth > CAP_TO) return { ...from, blocked: true };
   if (depth < CAP_FROM) return { blocked: false, cap: null };
   const slider = SLIDER * (1 - (depth - CAP_FROM) / (CAP_TO - CAP_FROM));
   return { blocked: false, cap: roundCap(capFromSlider(slider), unit) };
-}
-
-/** The change that takes an app from one limit to the other, or `null` when they are the same. */
-export function ask(app: string, from: Limit, to: Limit): LimitChange | null {
-  if (from.blocked !== to.blocked) return { kind: to.blocked ? "block" : "unblock", app };
-  if (from.cap === to.cap) return null;
-  return to.cap === null ? { kind: "uncap", app } : { kind: "cap", app, up_bps: to.cap };
-}
-
-/** What takes a change back, given the limit before it. `null` for a change that is not to one app's limit. */
-export function opposite(change: LimitChange, before: Limit): LimitChange | null {
-  if (!("app" in change)) return null;
-  const { app } = change;
-  switch (change.kind) {
-    case "block":
-      return { kind: "unblock", app };
-    case "unblock":
-      return { kind: "block", app };
-    case "cap":
-    case "uncap":
-      return before.cap === null ? { kind: "uncap", app } : { kind: "cap", app, up_bps: before.cap };
-    default:
-      return null;
-  }
 }
 
 /** What letting go will do, for beside the plate. */
@@ -136,11 +134,17 @@ export function said(from: Limit, to: Limit, unit: RateUnit): string {
   return to.cap === null ? "Remove the cap" : `Cap uploads at ${capText(to.cap, unit)}`;
 }
 
-/** The message once it is done. */
-export function told(name: string, from: Limit, to: Limit, unit: RateUnit): string {
-  if (to.blocked && !from.blocked) return `${name} is blocked.`;
-  if (from.blocked && !to.blocked) {
-    return to.cap === null ? `${name} is unblocked.` : `${name} is unblocked. Its uploads stay capped at ${capText(to.cap, unit)}.`;
+/** The message once it is done: what holds now, and when. */
+export function told(name: string, from: WholeLimit, to: WholeLimit, unit: RateUnit): string {
+  const when = whenText(to);
+  const all = (what: string) => `${[what, when].filter(Boolean).join(" ")}.`;
+  if (to.blocked) return all(`${name} is blocked`);
+  if (to.up_bps !== null) {
+    const cap = capText(to.up_bps, unit);
+    return from.blocked && from.up_bps === to.up_bps
+      ? all(`${name} is unblocked. Its uploads stay capped at ${cap}`)
+      : all(`${name} uploads at ${cap} at most`);
   }
-  return to.cap === null ? `The cap on ${name} is removed.` : `${name} uploads at ${capText(to.cap, unit)} at most.`;
+  if (!from.blocked) return `The cap on ${name} is removed.`;
+  return from.up_bps === null ? `${name} is unblocked.` : `The limits on ${name} are removed.`;
 }

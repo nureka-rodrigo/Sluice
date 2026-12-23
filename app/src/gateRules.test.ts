@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { LimitStatus } from "./types";
-import { ask, depthOf, drop, gateOf, opposite, said, SHUT, told, type Limit } from "./gateRules.ts";
+import type { LimitStatus, WholeLimit } from "./types";
+import { depthOf, drop, gateOf, movedTo, said, SHUT, told, wholeOf, type Limit } from "./gateRules.ts";
 
 const MBPS = 125_000;
 const rule = (r: Partial<LimitStatus>): LimitStatus => ({
@@ -96,24 +96,23 @@ test("caps from a drag are round numbers", () => {
   assert.equal(drop(depthOf(4 * MBPS), NONE, "bits").cap, 4 * MBPS, "a round cap comes back as it was");
 });
 
-test("a blocked app's plate can only be lifted, as one change is one question from Windows", () => {
+test("a blocked app's plate goes to a cap or all the way up in one move", () => {
   const blocked: Limit = { blocked: true, cap: 4 * MBPS };
-  assert.deepEqual(drop(0.5, blocked, "bits"), { blocked: false, cap: 4 * MBPS });
-  assert.deepEqual(drop(0.1, blocked, "bits"), { blocked: false, cap: 4 * MBPS });
+  assert.deepEqual(drop(depthOf(10 * MBPS), blocked, "bits"), { blocked: false, cap: 10 * MBPS });
+  assert.deepEqual(drop(0.01, blocked, "bits"), NONE);
   assert.deepEqual(drop(0.97, blocked, "bits"), blocked);
 });
 
-test("the change to ask for, and the one that undoes it", () => {
-  const cap: Limit = { blocked: false, cap: 4 * MBPS };
-  assert.deepEqual(ask("a", NONE, { blocked: true, cap: null }), { kind: "block", app: "a" });
-  assert.deepEqual(ask("a", { blocked: true, cap: null }, NONE), { kind: "unblock", app: "a" });
-  assert.deepEqual(ask("a", NONE, cap), { kind: "cap", app: "a", up_bps: 4 * MBPS });
-  assert.deepEqual(ask("a", cap, NONE), { kind: "uncap", app: "a" });
-  assert.equal(ask("a", cap, cap), null);
-  assert.deepEqual(opposite({ kind: "block", app: "a" }, NONE), { kind: "unblock", app: "a" });
-  assert.deepEqual(opposite({ kind: "cap", app: "a", up_bps: 1 }, cap), { kind: "cap", app: "a", up_bps: 4 * MBPS });
-  assert.deepEqual(opposite({ kind: "cap", app: "a", up_bps: 1 }, NONE), { kind: "uncap", app: "a" });
-  assert.deepEqual(opposite({ kind: "uncap", app: "a" }, cap), { kind: "cap", app: "a", up_bps: 4 * MBPS });
+const NIGHT = { from: 22 * 60, to: 6 * 60, days: 127 };
+const FIVE_GB = { bytes: 5e9, period: "day" } as const;
+const whole = (l: Partial<WholeLimit>): WholeLimit => ({ blocked: false, up_bps: null, schedule: null, quota: null, ...l });
+
+test("moving the plate keeps what the limit waits for, and lifting it leaves nothing to wait", () => {
+  const all = wholeOf(rule({ blocked: true, up_bps: 4 * MBPS, schedule: NIGHT, quota: FIVE_GB }));
+  assert.deepEqual(all, whole({ blocked: true, up_bps: 4 * MBPS, schedule: NIGHT, quota: FIVE_GB }));
+  assert.deepEqual(movedTo(all, { blocked: false, cap: MBPS }), whole({ up_bps: MBPS, schedule: NIGHT, quota: FIVE_GB }));
+  assert.deepEqual(movedTo(all, NONE), whole({}));
+  assert.deepEqual(wholeOf(undefined), whole({}));
 });
 
 test("the words beside a plate in motion, and after the change", () => {
@@ -126,10 +125,23 @@ test("the words beside a plate in motion, and after the change", () => {
   assert.equal(said({ blocked: true, cap: null }, { blocked: true, cap: null }, "bits"), "Blocked");
   assert.equal(said(NONE, NONE, "bits"), "No limit");
   assert.equal(said(NONE, cap, "bytes"), "Cap uploads at 500 KB/s");
-  const blocked: Limit = { blocked: true, cap: null };
-  assert.equal(told("Chrome", NONE, blocked, "bits"), "Chrome is blocked.");
-  assert.equal(told("Chrome", blocked, NONE, "bits"), "Chrome is unblocked.");
-  assert.equal(told("Chrome", { ...cap, blocked: true }, cap, "bits"), "Chrome is unblocked. Its uploads stay capped at 4 Mbps.");
-  assert.equal(told("Chrome", NONE, cap, "bits"), "Chrome uploads at 4 Mbps at most.");
-  assert.equal(told("Chrome", cap, NONE, "bits"), "The cap on Chrome is removed.");
+});
+
+test("the message after a change says what holds now, and when", () => {
+  const [none, blocked, cap] = [whole({}), whole({ blocked: true }), whole({ up_bps: 4 * MBPS })];
+  const both = { ...cap, blocked: true };
+  const after = (from: WholeLimit, to: WholeLimit) => told("Chrome", from, to, "bits");
+  assert.equal(after(none, blocked), "Chrome is blocked.");
+  assert.equal(after(none, { ...blocked, schedule: NIGHT }), "Chrome is blocked from 22:00 to 06:00, every day.");
+  assert.equal(after(blocked, { ...blocked, quota: FIVE_GB }), "Chrome is blocked after 5 GB a day.");
+  assert.equal(after(blocked, none), "Chrome is unblocked.");
+  assert.equal(after(both, cap), "Chrome is unblocked. Its uploads stay capped at 4 Mbps.");
+  assert.equal(after(both, { ...cap, up_bps: MBPS }), "Chrome uploads at 1 Mbps at most.");
+  assert.equal(after(none, cap), "Chrome uploads at 4 Mbps at most.");
+  assert.equal(
+    after(none, { ...cap, schedule: NIGHT, quota: FIVE_GB }),
+    "Chrome uploads at 4 Mbps at most after 5 GB a day, from 22:00 to 06:00, every day.",
+  );
+  assert.equal(after(cap, none), "The cap on Chrome is removed.");
+  assert.equal(after(both, none), "The limits on Chrome are removed.");
 });

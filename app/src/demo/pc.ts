@@ -438,15 +438,21 @@ export function createPc(options: { now: number; scene?: Scene }) {
       const p = PROGRAMS.find((x) => x.app === c.app);
       if (p) {
         const r = rule(p);
+        const setQuota = (quota: Quota | null) => {
+          r.quota = quota;
+          r.used = quota ? 0.62 * quota.bytes : undefined;
+        };
+        if (c.kind === "set") {
+          const { quota, ...rest } = c.limit;
+          Object.assign(r, rest);
+          setQuota(quota);
+        }
         if (c.kind === "block") r.blocked = true;
         if (c.kind === "unblock") r.blocked = false;
         if (c.kind === "cap") r.up_bps = c.up_bps;
         if (c.kind === "uncap") r.up_bps = null;
         if (c.kind === "schedule") r.schedule = c.schedule;
-        if (c.kind === "quota") {
-          r.quota = c.quota;
-          r.used = c.quota ? 0.62 * c.quota.bytes : undefined;
-        }
+        if (c.kind === "quota") setQuota(c.quota);
         if (!r.blocked && r.up_bps === null) rules.delete(p.app);
         note(p.app, ms);
       }

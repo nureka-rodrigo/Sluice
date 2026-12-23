@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import type { Connection, HistoryReply, LimitsReply, RecentReply, TrafficQuery, TrafficReply } from "../types";
+import type { Connection, HistoryReply, LimitsReply, RecentReply, TrafficQuery, TrafficReply, WholeLimit } from "../types";
 import { createPc, NO_ANSWER } from "./pc.ts";
 import { PROGRAMS } from "./programs.ts";
 import { keyConnections } from "../connections.ts";
@@ -80,6 +80,19 @@ test("a cap holds uploads back, a block stops an app, and undoing brings it back
   change({ kind: "lockdown", on: true }, NOW + 7000);
   assert.equal(pc.snapshot(NOW + 8000).apps.reduce((n, a) => n + a.rate.down_bps + a.rate.up_bps, 0), 0);
   assert.equal((pc.answer("limits_list", {}, NOW + 8000) as LimitsReply).lockdown, true);
+});
+
+test("a whole limit is set in one change, and an empty one leaves nothing", () => {
+  const pc = createPc({ now: NOW });
+  const set = (limit: WholeLimit) => {
+    pc.answer("limits_change", { change: { kind: "set", app: CHROME, limit } }, NOW);
+    return (pc.answer("limits_list", {}, NOW) as LimitsReply).rules.find((r) => r.app === CHROME);
+  };
+  const quota = { bytes: 5e9, period: "day" } as const;
+  const rule = set({ blocked: false, up_bps: 125_000, schedule: null, quota });
+  assert.deepEqual([rule?.up_bps, rule?.quota, rule?.waiting, rule?.cap_active], [125_000, quota, true, false]);
+  assert.equal(set({ blocked: true, up_bps: null, schedule: null, quota: null })?.active, true);
+  assert.equal(set({ blocked: false, up_bps: null, schedule: null, quota: null }), undefined);
 });
 
 test("what was used today only grows, whatever is cut off", () => {

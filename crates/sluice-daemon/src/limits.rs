@@ -15,8 +15,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use sluice_core::{
-    limitable, lower_path, version_key, AppId, Applied, Limiter, Lockdown, Period, Problems, Quota,
-    Schedule, MAX_CAP_BPS, MIN_CAP_BPS,
+    limitable, lower_path, version_key, AppId, Applied, Limit, Limiter, Lockdown, Period, Problems,
+    Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS,
 };
 use sluice_ipc::{LimitStatus, LimitsReply};
 use sluice_store::StoredLimit;
@@ -293,6 +293,18 @@ fn stem(path: &str) -> String {
         .to_owned()
 }
 
+/// The row of an app that is held to nothing.
+fn unlimited(path: &str, name: String) -> StoredLimit {
+    StoredLimit {
+        app: path.to_owned(),
+        name,
+        blocked: false,
+        up_bps: None,
+        schedule: None,
+        quota: None,
+    }
+}
+
 /// A change to one kind of limit.
 #[derive(Clone, Copy)]
 enum Change {
@@ -351,14 +363,9 @@ fn repair(inner: &mut Inner, rules: &[StoredLimit]) {
     } = inner;
     repair.retain(|(change, path)| {
         let listed = rules.iter().find(|r| r.app == *path);
-        let row = listed.cloned().unwrap_or_else(|| StoredLimit {
-            app: path.clone(),
-            name: String::new(),
-            blocked: false,
-            up_bps: None,
-            schedule: None,
-            quota: None,
-        });
+        let row = listed
+            .cloned()
+            .unwrap_or_else(|| unlimited(path, String::new()));
         change.apply(limiter.as_mut(), &row).is_err()
     });
 }
@@ -693,6 +700,102 @@ impl Limits {
         Err(failed.to_owned())
     }
 
+    /// Hold `app` and every other version of it to exactly `limit`. If any of
+    /// it fails, the OS and the list are put back as they were.
+    pub fn set_limit(&self, app: &AppId, limit: Limit) -> Result<(), String> {
+        if limit.is_none() {
+            return self.remove(app);
+        }
+        if !limitable(app) {
+            return Err(REFUSED.to_owned());
+        }
+        if limit
+            .up_bps
+            .is_some_and(|rate| !(MIN_CAP_BPS..=MAX_CAP_BPS).contains(&rate))
+        {
+            return Err(OUT_OF_RANGE.to_owned());
+        }
+        if limit.schedule.is_some_and(|s| !s.valid()) {
+            return Err(BAD_SCHEDULE.to_owned());
+        }
+        if limit.quota.is_some_and(|q| !q.valid()) {
+            return Err(BAD_QUOTA.to_owned());
+        }
+        self.chosen(app);
+        let mut inner = lock(&self.inner);
+        let rules = stored(&self.history)?;
+        if rules.len() >= MAX_RULES && !rules.iter().any(|r| r.app == app.0) {
+            return Err(TOO_MANY.to_owned());
+        }
+        inner.seen = None;
+        let mut tried = Vec::new();
+        let mut failed = None;
+        for path in versions(&rules, app) {
+            let old = rules.iter().find(|r| r.app == path);
+            let before = old
+                .cloned()
+                .unwrap_or_else(|| unlimited(&path, self.name_of(&path)));
+            let row = StoredLimit {
+                blocked: limit.blocked,
+                up_bps: limit.up_bps,
+                schedule: limit.schedule,
+                quota: limit.quota,
+                ..before.clone()
+            };
+            let on = self.effective(&row);
+            // Only the kinds it had or gets: a broken one it lacks is left
+            // alone.
+            let kinds = [
+                (before.blocked || row.blocked).then_some(Change::Block(row.blocked)),
+                (before.up_bps.is_some() || row.up_bps.is_some())
+                    .then_some(Change::Cap(row.up_bps)),
+            ];
+            let kinds: Vec<Change> = kinds.into_iter().flatten().collect();
+            for change in &kinds {
+                if let Err(e) = change.apply(inner.limiter.as_mut(), &on) {
+                    tracing::warn!(error = %e, "could not change a limit");
+                    failed = Some(change.failure());
+                    break;
+                }
+            }
+            if failed.is_none() {
+                if let Err(e) = self.history.with_store(|s| s.put_limit(&row)) {
+                    tracing::warn!(error = %e, "could not save a limit");
+                    failed = Some(UNSAVED);
+                }
+            }
+            tried.push((before, old.is_some(), kinds));
+            if failed.is_some() {
+                break;
+            }
+        }
+        let Some(failed) = failed else {
+            drop(inner);
+            self.refresh_follow();
+            return Ok(());
+        };
+        for (before, listed, kinds) in tried {
+            let restored = self.history.with_store(|s| {
+                if listed {
+                    s.put_limit(&before)
+                } else {
+                    s.delete_limit(&before.app)
+                }
+            });
+            if let Err(e) = restored {
+                tracing::warn!(error = %e, "could not put it back");
+            }
+            let off = self.effective(&before);
+            for change in kinds {
+                if let Err(e) = change.apply(inner.limiter.as_mut(), &off) {
+                    tracing::warn!(error = %e, "could not undo it yet");
+                    inner.repair.push((change, before.app.clone()));
+                }
+            }
+        }
+        Err(failed.to_owned())
+    }
+
     /// Cut every program off from the network, or restore it. Lifting works
     /// even when the choice cannot be saved.
     pub fn set_lockdown(&self, on: bool) -> Result<(), String> {
@@ -873,14 +976,9 @@ impl Limits {
         let sibling = rules.iter().find(|r| key_of(&r.app) == key);
         for path in versions(&rules, app) {
             let old = rules.iter().find(|r| r.app == path);
-            let before = old.cloned().unwrap_or_else(|| StoredLimit {
-                name: self.name_of(&path),
-                app: path.clone(),
-                blocked: false,
-                up_bps: None,
-                schedule: None,
-                quota: None,
-            });
+            let before = old
+                .cloned()
+                .unwrap_or_else(|| unlimited(&path, self.name_of(&path)));
             let mut row = before.clone();
             change.write(&mut row);
             // A version not listed yet has what the others have.
@@ -1378,6 +1476,155 @@ mod tests {
         lock(&limits.schedules).retry_at = None;
         limits.tick();
         assert_eq!(held(&fake, APP), (false, None));
+    }
+
+    const WHOLE: Limit = Limit {
+        blocked: true,
+        up_bps: Some(125_000),
+        schedule: Some(NIGHT),
+        quota: None,
+    };
+
+    #[test]
+    fn a_whole_limit_goes_on_in_one_change_and_only_in_its_hours() {
+        let (limits, fake, _, now) = clocked();
+        limits.set_limit(&id(APP), WHOLE).unwrap();
+        assert_eq!(held(&fake, APP), (false, None), "never blocked at noon");
+        let rule = limits.reply().unwrap().rules.remove(0);
+        assert!(rule.blocked && rule.waiting && !rule.active);
+        assert_eq!((rule.up_bps, rule.schedule), (Some(125_000), Some(NIGHT)));
+
+        *lock(&now) = (0, 1320);
+        limits.tick();
+        assert_eq!(held(&fake, APP), (true, Some(125_000)));
+    }
+
+    #[test]
+    fn a_whole_limit_replaces_the_one_before_and_nothing_removes_it() {
+        let (limits, fake, history, now) = clocked();
+        *lock(&now) = (0, 1380);
+        limits.set_limit(&id(APP), WHOLE).unwrap();
+        let slow = Limit {
+            up_bps: Some(8_000),
+            ..Limit::default()
+        };
+        limits.set_limit(&id(APP), slow).unwrap();
+        assert_eq!(held(&fake, APP), (false, Some(8_000)));
+        let rule = limits.reply().unwrap().rules.remove(0);
+        assert_eq!((rule.blocked, rule.schedule), (false, None));
+
+        // Times alone limit nothing, so they are not kept.
+        let times = Limit {
+            schedule: Some(NIGHT),
+            ..Limit::default()
+        };
+        limits.set_limit(&id(APP), times).unwrap();
+        assert_eq!(held(&fake, APP), (false, None));
+        assert!(history.with_store(|s| s.limits()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_whole_limit_covers_every_version() {
+        let (limits, fake, _, now) = clocked();
+        *lock(&now) = (0, 1380);
+        block(&limits, OLD).unwrap();
+        limits.follow(&id(NEW), "A", |_| true);
+        limits.set_limit(&id(NEW), WHOLE).unwrap();
+        for path in [OLD, NEW] {
+            assert_eq!(held(&fake, path), (true, Some(125_000)), "{path}");
+        }
+        let rules = limits.reply().unwrap().rules;
+        assert_eq!(rules.len(), 2);
+        assert!(rules.iter().all(|r| r.schedule == Some(NIGHT)));
+        limits.set_limit(&id(OLD), Limit::default()).unwrap();
+        assert!(rows(&limits).is_empty() && fake.applied_paths().is_empty());
+    }
+
+    #[test]
+    fn a_whole_limit_that_fails_half_way_changes_nothing() {
+        let (limits, fake, _) = setup(true);
+        cap(&limits, OLD, 250_000).unwrap();
+        limits.follow(&id(NEW), "A", |_| true);
+        let before = rows(&limits);
+        // The block goes on, then the cap is lost and fails.
+        fake.state().drop_next_cap = true;
+        let both = Limit {
+            schedule: None,
+            ..WHOLE
+        };
+        assert_eq!(limits.set_limit(&id(NEW), both), Err(CAP.to_owned()));
+        assert_eq!(rows(&limits), before);
+        for path in [OLD, NEW] {
+            assert_eq!(held(&fake, path), (false, Some(250_000)), "{path}");
+        }
+        // An app without a limit is not left with half of one.
+        fake.state().fail_caps = true;
+        assert_eq!(limits.set_limit(&id(APP), both), Err(CAP.to_owned()));
+        assert_eq!(rows(&limits), before);
+        assert_eq!(held(&fake, APP), (false, None));
+    }
+
+    #[test]
+    fn a_whole_limit_that_cannot_be_undone_at_once_is_undone_later() {
+        let (limits, fake, _) = setup(true);
+        cap(&limits, APP, 250_000).unwrap();
+        fake.state().drop_next_cap = true;
+        fake.state().stall = true;
+        let both = Limit {
+            schedule: None,
+            ..WHOLE
+        };
+        limits.set_limit(&id(APP), both).unwrap_err();
+        assert_eq!(held(&fake, APP), (false, None));
+        fake.state().fail_caps = false;
+        limits.tick();
+        assert_eq!(held(&fake, APP), (false, Some(250_000)));
+    }
+
+    #[test]
+    fn a_whole_limit_is_held_to_the_same_bounds() {
+        let (limits, fake, history) = setup(true);
+        let shared = r"c:\windows\system32\svchost.exe";
+        assert_eq!(
+            limits.set_limit(&id(shared), WHOLE),
+            Err(REFUSED.to_owned())
+        );
+        for (bad, why) in [
+            (
+                Limit {
+                    up_bps: Some(1),
+                    ..WHOLE
+                },
+                OUT_OF_RANGE,
+            ),
+            (
+                Limit {
+                    schedule: Some(Schedule { days: 0, ..NIGHT }),
+                    ..WHOLE
+                },
+                BAD_SCHEDULE,
+            ),
+            (
+                Limit {
+                    quota: Some(Quota {
+                        bytes: 1,
+                        period: Period::Day,
+                    }),
+                    ..WHOLE
+                },
+                BAD_QUOTA,
+            ),
+        ] {
+            assert_eq!(limits.set_limit(&id(APP), bad), Err(why.to_owned()));
+        }
+        assert!(rows(&limits).is_empty() && fake.applied_paths().is_empty());
+        history.with_store(|s| {
+            for i in 0..200 {
+                s.put_limit(&stored(&format!(r"c:\many\{i}.exe"))).unwrap();
+            }
+        });
+        assert_eq!(limits.set_limit(&id(APP), WHOLE), Err(TOO_MANY.to_owned()));
+        limits.set_limit(&id(r"c:\many\0.exe"), WHOLE).unwrap();
     }
 
     /// Count `bytes` of internet traffic for `path` at unix time `at`.

@@ -80,13 +80,14 @@ export async function changeLimit(
     // limit that waits for its hours or amount changes nothing now either.
     let why: string | null = null;
     let waits: string | null = null;
-    if (change.kind === "block" || change.kind === "cap") {
-      const didNothing = change.kind === "block" ? blockDidNothing : capDidNothing;
-      why = didNothing(limits(), change.app);
+    if (change.kind === "block" || change.kind === "cap" || change.kind === "set") {
+      const blocks = change.kind === "set" ? change.limit.blocked : change.kind === "block";
+      why = (blocks ? blockDidNothing : capDidNothing)(limits(), change.app);
       const rule = limitOf(limits(), change.app);
       if (rule?.waiting) waits = waitingText(rule);
     }
-    const said = [why ?? waits ?? done?.text, also].filter(Boolean).join(" ");
+    // `done` says itself when the limit applies.
+    const said = [why ?? done?.text ?? waits, also].filter(Boolean).join(" ");
     const undo = done && { label: "Undo", run: done.undo };
     if (said) showToast(said, why ? "error" : "info", undo);
     return true;

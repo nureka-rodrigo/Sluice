@@ -57,10 +57,10 @@ export function limitsNote(reply: LimitsReply | null): string | null {
 /** Caps offered as one click, in bytes per second. */
 export const CAP_PRESETS = [32_000, 125_000, 250_000, 625_000, 1_250_000];
 // As MIN_CAP_BPS and MAX_CAP_BPS in sluice-core. The service decides.
-const MIN_CAP = 8_000;
+export const MIN_CAP = 8_000;
 const MAX_CAP = 1_250_000_000;
 /** The slider stops at 1 Gbps. The number field goes on to the highest cap. */
-const SLIDER_CAP = 125_000_000;
+export const SLIDER_CAP = 125_000_000;
 const SLIDER_STEPS = 1000;
 
 /** A cap as it was set, where `formatRate` would round 1.25 Mbps to 1.3. */
@@ -81,7 +81,7 @@ export function capLabel(bps: number | null, unit: RateUnit): string {
 }
 
 /** Bytes per second in one of the number field's units, Mbps or MB/s. */
-function fieldUnit(unit: RateUnit): number {
+export function fieldUnit(unit: RateUnit): number {
   return unit === "bytes" ? 1_000_000 : 125_000;
 }
 
@@ -124,6 +124,7 @@ export function sliderFromCap(bps: number): number {
 const NO_DAEMON = "Sluice cannot find sluiced.exe.";
 
 const FAILED_WORDS = {
+  set: { done: "The change", undone: "change the limits of" },
   block: { done: "Block", undone: "block" },
   unblock: { done: "Unblock", undone: "unblock" },
   cap: { done: "Cap", undone: "cap" },

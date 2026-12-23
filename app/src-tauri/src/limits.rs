@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use sluice_core::{
-    limitable, profile_name_ok, AppId, Lockdown, Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS,
+    limitable, profile_name_ok, AppId, Limit, Lockdown, Period, Quota, Schedule, MAX_CAP_BPS,
+    MIN_CAP_BPS,
 };
 use sluice_ipc::{client, LimitsReply, Request};
 
@@ -40,6 +41,11 @@ pub enum Change {
         app: String,
         quota: Option<Quota>,
     },
+    /// All of an app's limit at once, so there is one question from Windows.
+    Set {
+        app: String,
+        limit: Limit,
+    },
     Lockdown {
         on: bool,
     },
@@ -65,6 +71,31 @@ pub enum Change {
     Prompt {
         on: bool,
     },
+}
+
+fn period_word(period: Period) -> &'static str {
+    match period {
+        Period::Day => "day",
+        Period::Month => "month",
+    }
+}
+
+/// The words of `sluiced limit set` for a valid limit.
+fn limit_words(limit: &Limit) -> String {
+    if limit.is_none() {
+        return "off".to_owned();
+    }
+    let words = [
+        limit.blocked.then(|| "block".to_owned()),
+        limit.up_bps.map(|rate| format!("cap {rate}")),
+        limit
+            .schedule
+            .map(|s| format!("between {} {} {}", s.from, s.to, s.days)),
+        limit
+            .quota
+            .map(|q| format!("after {} {}", q.bytes, period_word(q.period))),
+    ];
+    words.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
 /// The elevated command line for a change. An app path from the page goes in
@@ -116,13 +147,12 @@ fn arguments(change: &Change) -> Option<String> {
             .valid()
             .then(|| path("quota", app))
             .flatten()
-            .map(|command| {
-                let period = match q.period {
-                    Period::Day => "day",
-                    Period::Month => "month",
-                };
-                format!("{command} {} {period}", q.bytes)
-            }),
+            .map(|command| format!("{command} {} {}", q.bytes, period_word(q.period))),
+        Change::Set { app, limit } => limit
+            .valid()
+            .then(|| path("set", app))
+            .flatten()
+            .map(|command| format!("{command} {}", limit_words(limit))),
         Change::Lockdown { on } => {
             Some(format!("limit lockdown {}", if *on { "on" } else { "off" }))
         }
@@ -160,6 +190,10 @@ fn unelevated_request(change: &Change) -> Option<Request> {
         Change::Quota { app, quota } => Some(Request::SetQuota {
             app: AppId(app.clone()),
             quota: *quota,
+        }),
+        Change::Set { app, limit } => Some(Request::SetLimit {
+            app: AppId(app.clone()),
+            limit: *limit,
         }),
         Change::Lockdown { on } => Some(Request::SetLockdown { on: *on }),
         Change::BlockNew { on } => Some(Request::SetBlockNew { on: *on }),
@@ -387,6 +421,66 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_limit_reaches_the_command_line_only_when_valid() {
+        let of = |app: &str, limit| {
+            arguments(&Change::Set {
+                app: app.into(),
+                limit,
+            })
+        };
+        let all = Limit {
+            blocked: true,
+            up_bps: Some(125_000),
+            schedule: Some(Schedule {
+                from: 1320,
+                to: 360,
+                days: 127,
+            }),
+            quota: Some(Quota {
+                bytes: 5_000_000,
+                period: Period::Month,
+            }),
+        };
+        assert_eq!(
+            of(r"c:\a b.exe", all).unwrap(),
+            r#"limit set "c:\a b.exe" block cap 125000 between 1320 360 127 after 5000000 month"#
+        );
+        let cap = Limit {
+            up_bps: Some(8_000),
+            ..Limit::default()
+        };
+        assert_eq!(
+            of(r"c:\a.exe", cap).unwrap(),
+            r#"limit set "c:\a.exe" cap 8000"#
+        );
+        // Times alone limit nothing.
+        for none in [
+            Limit::default(),
+            Limit {
+                blocked: false,
+                up_bps: None,
+                ..all
+            },
+        ] {
+            assert_eq!(
+                of(r"c:\a.exe", none).unwrap(),
+                r#"limit set "c:\a.exe" off"#
+            );
+        }
+        assert_eq!(of("c:\\a.exe\" prompt off \"", all), None);
+        assert_eq!(
+            of(
+                r"c:\a.exe",
+                Limit {
+                    up_bps: Some(1),
+                    ..all
+                }
+            ),
+            None
+        );
+    }
+
+    #[test]
     fn each_app_change_is_one_kind_of_request() {
         let app = || r"c:\a.exe".to_owned();
         let id = || AppId(app());
@@ -462,6 +556,31 @@ mod tests {
         assert_eq!(
             parse(r#"{"kind":"uncap","app":"x"}"#).unwrap(),
             Change::Uncap { app: "x".into() }
+        );
+        let set = r#"{"kind":"set","app":"x","limit":{"blocked":true,"up_bps":null,
+            "schedule":{"from":1320,"to":360,"days":127},"quota":null}}"#;
+        let limit = Limit {
+            blocked: true,
+            schedule: Some(Schedule {
+                from: 1320,
+                to: 360,
+                days: 127,
+            }),
+            ..Limit::default()
+        };
+        assert_eq!(
+            parse(set).unwrap(),
+            Change::Set {
+                app: "x".into(),
+                limit
+            }
+        );
+        assert_eq!(
+            unelevated_request(&parse(set).unwrap()),
+            Some(Request::SetLimit {
+                app: AppId("x".into()),
+                limit
+            })
         );
         assert!(parse(r#"{"kind":"cap","app":"x"}"#).is_err());
         assert!(parse(r#"{"kind":"cap","app":"x","up_bps":-1}"#).is_err());

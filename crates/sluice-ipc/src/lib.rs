@@ -8,7 +8,7 @@ use std::net::IpAddr;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sluice_core::{AppId, Counter, Lockdown, Pid, Quota, Rate, Schedule};
+use sluice_core::{AppId, Counter, Limit, Lockdown, Pid, Quota, Rate, Schedule};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub mod client;
@@ -106,6 +106,13 @@ pub enum Request {
     SetQuota {
         app: AppId,
         quota: Option<Quota>,
+    },
+    /// Hold an app to exactly this: block, cap, times and amount in one
+    /// change. One without a block or a cap removes the limit. Answered like
+    /// [`Request::SetBlocked`].
+    SetLimit {
+        app: AppId,
+        limit: Limit,
     },
     /// Cut every program off from the network, or restore it. Answered like
     /// [`Request::SetBlocked`].

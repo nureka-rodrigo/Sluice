@@ -1,6 +1,6 @@
 // The hours a limit is in force. No Solid or Tauri imports, so tests can load it.
 import { formatBytes } from "./format.ts";
-import type { LimitStatus, Schedule } from "./types";
+import type { LimitStatus, Quota, Schedule } from "./types";
 
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const EVERY_DAY = 0b1111111;
@@ -30,6 +30,16 @@ function daysText(days: number): string {
 
 export function scheduleText(s: Schedule): string {
   return `${toClock(s.from)} to ${toClock(s.to)}, ${daysText(s.days)}`;
+}
+
+/** When a limit applies, to go after what it does: "after 5 GB a day, from 22:00 to 06:00, every day". */
+export function whenText({ schedule, quota }: { schedule: Schedule | null; quota: Quota | null }): string | null {
+  const parts = [
+    // As it was typed, where `formatBytes` would say 5.0 GB.
+    quota && `after ${formatQuota(quota.bytes)} GB a ${quota.period}`,
+    schedule && `from ${scheduleText(schedule)}`,
+  ].filter(Boolean);
+  return parts.join(", ") || null;
 }
 
 /** What to say of a limit that is waiting for its hours or its quota. */

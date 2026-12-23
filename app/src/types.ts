@@ -334,7 +334,17 @@ export interface Quota {
   period: "day" | "month";
 }
 
+/** `sluice_core::Limit`: all that one app is held to. Times and an amount alone limit nothing. */
+export interface WholeLimit {
+  blocked: boolean;
+  /** Upload cap in bytes per second. */
+  up_bps: number | null;
+  schedule: Schedule | null;
+  quota: Quota | null;
+}
+
 export type LimitChange =
+  | { kind: "set"; app: string; limit: WholeLimit }
   | { kind: "block"; app: string }
   | { kind: "unblock"; app: string }
   | { kind: "cap"; app: string; up_bps: number }
@@ -345,6 +355,14 @@ export type LimitChange =
   | { kind: "block_new"; on: boolean }
   | { kind: "profile_save" | "profile_apply" | "profile_delete" | "profile_here" | "profile_away"; name: string }
   | { kind: "prompt"; on: boolean };
+
+/** Mirrors the Tauri backend's Publisher (the command `app_signature`). Both empty means nothing is known. */
+export interface Publisher {
+  /** Who signed the program. */
+  by: string | null;
+  /** What is wrong with its signature. */
+  note: string | null;
+}
 
 /** What the Rust side keeps in `prefs.json`. */
 export interface Prefs {

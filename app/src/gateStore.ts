@@ -1,45 +1,51 @@
 // Gates in motion: a plate being dragged, a change Windows is asked for, and all of them falling
 // when everything is cut off.
-import { batch, createSignal } from "solid-js";
-import { ask, gateOf, limitFrom, SHUT, told, type GateView, type Limit } from "./gateRules.ts";
+import { createSignal } from "solid-js";
+import { gateOf, limitFrom, movedTo, sameLimit, SHUT, told, wholeOf, type GateView, type Limit } from "./gateRules.ts";
 import { limitable, limitOf } from "./limits.ts";
 import { changeLimit, limits, lockdown, pending } from "./limitsStore.ts";
 import { plainName } from "./names.ts";
 import { rateUnit } from "./rateUnitStore.ts";
+import type { WholeLimit } from "./types";
 
 /** The plate the user has hold of, and how far down it is. */
 export const [dragged, setDragged] = createSignal<{ app: string; depth: number } | null>(null);
 
-const [asked, setAsked] = createSignal<{ app: string; to: Limit } | null>(null);
+const [asked, setAsked] = createSignal<{ app: string; to: WholeLimit } | null>(null);
 
 /** True while every program is cut off. */
 export const cutOff = () => lockdown().rules === "on";
 
 export const limitNow = (app: string): Limit => limitFrom(limitOf(limits(), app));
+const wholeNow = (app: string): WholeLimit => wholeOf(limitOf(limits(), app));
 
 /** What the gate of an app shows. `cut` is whether its plate has fallen with all the others. */
 export function gateFor(app: string, cut = cutOff()): GateView {
   const rule = limitOf(limits(), app);
   const change = asked();
   const problem = rule?.blocked ? limits()?.problem : limits()?.cap_problem;
-  const view = gateOf(limitable(app), rule, change?.app === app ? change.to : null, rateUnit(), problem);
+  const wanted = change?.app === app ? { blocked: change.to.blocked, cap: change.to.up_bps } : null;
+  const view = gateOf(limitable(app), rule, wanted, rateUnit(), problem);
   return cut ? { ...view, plate: SHUT, outline: null, broken: false, held: true } : view;
 }
 
 /** Whether limits can be changed at all now. */
 export const canChange = () => limits() !== null && pending() === null;
 
-/** Asks Windows for a new limit, and offers the way back once it is there. */
-export async function moveTo(app: string, name: string, to: Limit): Promise<void> {
-  const from = limitNow(app);
+/** The plate was moved, by hand or with a click. */
+export const moveTo = (app: string, name: string, to: Limit) => setLimit(app, name, movedTo(wholeNow(app), to));
+
+/** Asks Windows for a new limit, and offers the way back once it is there. Whether it is. */
+export async function setLimit(app: string, name: string, to: WholeLimit): Promise<boolean> {
+  const from = wholeNow(app);
   // Asking for what is already set is trying again: a limit can be set and not be in effect.
-  const change = ask(app, from, to) ?? (to.blocked ? ({ kind: "block", app } as const) : null);
-  if (change === null || !canChange()) return;
+  if (!canChange() || (sameLimit(from, to) && !gateFor(app, false).broken)) return false;
   const shown = plainName(app, name);
   setAsked({ app, to });
-  await changeLimit(change, shown, undefined, {
+  const done = await changeLimit({ kind: "set", app, limit: to }, shown, undefined, {
     text: told(shown, from, to, rateUnit()),
-    undo: () => void moveTo(app, name, from),
+    undo: () => void setLimit(app, name, from),
   });
-  batch(() => setAsked(null));
+  setAsked(null);
+  return done;
 }
