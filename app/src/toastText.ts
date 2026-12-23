@@ -3,9 +3,9 @@
 
 export type ToastTone = "info" | "error";
 
-/** How long a toast stays, in milliseconds. A failure stays longer: it needs reading. */
-export function toastDuration(tone: ToastTone): number {
-  return tone === "error" ? 8_000 : 5_000;
+/** How long a toast stays, in milliseconds. A failure stays longer, as it needs reading, and so does one with a button. */
+export function toastDuration(tone: ToastTone, button = false): number {
+  return tone === "error" || button ? 8_000 : 5_000;
 }
 
 /** What an export tells the user: where the file went, or why it did not. */

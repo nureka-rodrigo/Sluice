@@ -37,8 +37,13 @@ export async function refreshLimits(): Promise<void> {
 }
 
 /** Make one change. `also` is added to what is said when it went through, as
- * only one message shows at a time. */
-export async function changeLimit(change: LimitChange, name: string, also?: string): Promise<boolean> {
+ * only one message shows at a time. `done` is for a change that simply worked. */
+export async function changeLimit(
+  change: LimitChange,
+  name: string,
+  also?: string,
+  done?: { text: string; undo: () => void },
+): Promise<boolean> {
   if (pending() !== null) return false;
   setPending("app" in change ? change.app : change.kind);
   try {
@@ -81,8 +86,9 @@ export async function changeLimit(change: LimitChange, name: string, also?: stri
       const rule = limitOf(limits(), change.app);
       if (rule?.waiting) waits = waitingText(rule);
     }
-    const said = [why ?? waits, also].filter(Boolean).join(" ");
-    if (said) showToast(said, why ? "error" : "info");
+    const said = [why ?? waits ?? done?.text, also].filter(Boolean).join(" ");
+    const undo = done && { label: "Undo", run: done.undo };
+    if (said) showToast(said, why ? "error" : "info", undo);
     return true;
   } finally {
     setPending(null);

@@ -20,3 +20,8 @@ test("errors stay up longer than confirmations", () => {
   assert.ok(toastDuration("error") > toastDuration("info"));
   assert.ok(toastDuration("info") >= 4_000);
 });
+
+test("a message with a button stays long enough to reach it", () => {
+  assert.ok(toastDuration("info", true) > toastDuration("info"));
+  assert.ok(toastDuration("error", true) >= toastDuration("error"));
+});

@@ -64,7 +64,7 @@ const SLIDER_CAP = 125_000_000;
 const SLIDER_STEPS = 1000;
 
 /** A cap as it was set, where `formatRate` would round 1.25 Mbps to 1.3. */
-function capText(bps: number, unit: RateUnit): string {
+export function capText(bps: number, unit: RateUnit): string {
   const units = unit === "bytes" ? ["B/s", "KB/s", "MB/s", "GB/s"] : ["bps", "Kbps", "Mbps", "Gbps"];
   let value = unit === "bytes" ? bps : bps * 8;
   let step = 0;

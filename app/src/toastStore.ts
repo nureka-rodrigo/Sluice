@@ -3,9 +3,15 @@
 import { createSignal } from "solid-js";
 import { toastDuration, type ToastTone } from "./toastText.ts";
 
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface ToastMessage {
   message: string;
   tone: ToastTone;
+  action?: ToastAction;
 }
 
 export const [toast, setToast] = createSignal<ToastMessage | null>(null);
@@ -18,9 +24,9 @@ export function dismissToast() {
 }
 
 /** Show `message`, replacing any toast already up, and dismiss it after a while. */
-export function showToast(message: string, tone: ToastTone = "info") {
+export function showToast(message: string, tone: ToastTone = "info", action?: ToastAction) {
   clearTimeout(timer);
   // A new object every time, so a repeat of the same text still shows again.
-  setToast({ message, tone });
-  timer = setTimeout(dismissToast, toastDuration(tone));
+  setToast({ message, tone, action });
+  timer = setTimeout(dismissToast, toastDuration(tone, action !== undefined));
 }
