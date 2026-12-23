@@ -31,6 +31,17 @@
     padding-inline: 0.6rem;
   }
 }
+/* A small window with large text: one below the other, and the times in two rows. */
+@container win (max-width: 44rem) {
+  .history .view__sea {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .history .view__choices > :last-child {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+  }
+}
 /* The answer for another range is on its way. A quick one is not worth a flicker. */
 .view :is(.stage__list, .picture, .view__words) {
   transition: opacity 0.15s;

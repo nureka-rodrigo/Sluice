@@ -213,6 +213,7 @@ select.field__in {
 .tick {
   display: flex;
   align-items: center;
+  min-height: 24px;
   gap: 0.7rem;
   margin-top: 1rem;
 }

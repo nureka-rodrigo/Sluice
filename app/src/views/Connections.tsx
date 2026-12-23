@@ -31,6 +31,7 @@ import {
   type Where,
 } from "../connections";
 import { folded, followConnections, followServices, grouped, proto, setFolded, setGrouped, setProto, setSorted, setWhere, sorted, where } from "../connectionsStore";
+import { alongRows } from "../focus";
 import { resting } from "../headline";
 import { showTime } from "../historyStore";
 import { ChevronIcon } from "../icons";
@@ -164,6 +165,7 @@ export default function Connections() {
 
   return (
     <Split
+      long
       title={title()}
       onScroll={onScroll}
       under={
@@ -217,7 +219,7 @@ export default function Connections() {
               aria-rowcount={order().ids.length + 1}
             >
               <Heads onSort={sortBy} />
-              <div role="rowgroup" {...hands.handlers}>
+              <div role="rowgroup" onKeyDown={alongRows} {...hands.handlers}>
                 <For each={order().ids.slice(0, built())}>{(id) => <Line id={id} />}</For>
               </div>
               <div class="conns__below" style={{ "--rows": Math.max(0, order().ids.length - built()) }} role="none" />

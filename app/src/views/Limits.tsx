@@ -6,6 +6,7 @@ import Bed, { BedNote } from "../Bed";
 import { createClock } from "../clock";
 import CutOff from "../CutOff";
 import { filterApps } from "../filter";
+import { alongRows } from "../focus";
 import { formatBytes } from "../format";
 import Gate from "../Gate";
 import { depthOf, SHUT } from "../gateRules";
@@ -108,7 +109,7 @@ export default function Limits() {
       }
     >
       <Show when={ready()} fallback={<Bed also={hasRules() ? STOPPED_NOTE : undefined} />}>
-        <div class="limits">
+        <div class="limits" onKeyDown={alongRows}>
           <Show when={listed().length > 0}>
             <div class="limits__heads" aria-hidden="true">
               <span class="limits__scale">

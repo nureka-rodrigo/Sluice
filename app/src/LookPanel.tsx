@@ -46,7 +46,7 @@ const UNITS: { value: RateUnit; label: string }[] = [
 ];
 
 export default function LookPanel() {
-  let panel!: HTMLElement;
+  let panel!: HTMLDivElement;
   const before = document.activeElement as HTMLElement | null;
   const close = () => setLookOpen(false);
   onMount(() => {
@@ -61,7 +61,7 @@ export default function LookPanel() {
   });
   const own = () => look().theme === "own";
   return (
-    <aside class="look onland" ref={panel} role="dialog" aria-label="Look" tabindex={-1} data-setting="look">
+    <div class="look onland" ref={panel} role="dialog" aria-label="Look" tabindex={-1} data-setting="look">
       <div class="look__head">
         <h2 class="look__title">Look</h2>
         <button type="button" class="plain" aria-label="Close" onClick={close}>
@@ -134,7 +134,7 @@ export default function LookPanel() {
           Reset to the original look
         </button>
       </div>
-    </aside>
+    </div>
   );
 }
 

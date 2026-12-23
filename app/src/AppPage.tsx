@@ -36,7 +36,7 @@ export default function AppPage(props: { app: string; name: string }) {
   const { app } = props;
   const name = plainName(app, props.name);
   const edit = createEdit(app, props.name);
-  let page!: HTMLElement;
+  let page!: HTMLDivElement;
   let save: HTMLButtonElement | undefined;
   /** The buttons go away with what they did, and the focus must not go with them. */
   const stay = () => (save?.isConnected ? save : page).focus({ preventScroll: true });
@@ -100,7 +100,7 @@ export default function AppPage(props: { app: string; name: string }) {
   const told = createMemo(() => alerts().filter((a) => a.app === app));
 
   return (
-    <aside class="about onland" ref={page} role="dialog" aria-label={name} tabindex={-1} inert={lookOpen()}>
+    <div class="about onland" ref={page} role="dialog" aria-label={name} tabindex={-1} inert={lookOpen()}>
       <div class="about__head">
         <button type="button" class="about__back" onClick={closeApp}>
           <ChevronIcon size={20} />
@@ -108,7 +108,7 @@ export default function AppPage(props: { app: string; name: string }) {
         </button>
       </div>
       <div class="about__body">
-        <header class="about__who">
+        <div class="about__who">
           <AppIcon app={app} name={name} />
           <h2 class="about__name">{name}</h2>
           <Show when={signature()}>
@@ -127,7 +127,7 @@ export default function AppPage(props: { app: string; name: string }) {
               <For each={app.split(/(?<=\\)/)}>{(part) => <>{part}<wbr /></>}</For>
             </p>
           </Show>
-        </header>
+        </div>
 
         <Show when={connected()}>
           <div class="about__now">
@@ -221,7 +221,7 @@ export default function AppPage(props: { app: string; name: string }) {
           </div>
         </div>
       </Show>
-    </aside>
+    </div>
   );
 }
 

@@ -24,6 +24,7 @@
   font: 480 calc(1.9rem * var(--display-scale)) / 1 var(--display-font);
 }
 .look__body {
+  container: look / inline-size;
   overflow-y: auto;
   padding: 0.4rem 1.4rem 2rem var(--side);
 }
@@ -51,6 +52,11 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.8rem;
   width: 100%;
+}
+@container look (max-width: 15rem) {
+  .themes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .themes__one {
   display: grid;
@@ -194,6 +200,7 @@
   width: 100%;
 }
 .slider input {
+  min-height: 24px;
   accent-color: var(--ink);
 }
 .slider output {

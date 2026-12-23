@@ -89,6 +89,9 @@
     position: absolute;
     clip-path: inset(50%);
   }
+  .about__what {
+    display: block;
+  }
 }
 .about__past {
   margin-top: 0.5rem;

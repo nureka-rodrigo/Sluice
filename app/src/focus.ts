@@ -19,3 +19,17 @@ export function keepFocus(instead?: () => HTMLElement): () => void {
     if (!none && nobody()) giveFocus(had?.isConnected ? had : instead?.());
   };
 }
+
+const ROW = '[role="row"], [role="listitem"], li';
+
+/** In a list the arrow keys go up and down, to the same button of the next row that has one. */
+export function alongRows(e: KeyboardEvent & { currentTarget: HTMLElement }): void {
+  const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+  const from = (e.target as Element).closest("button");
+  if (by === 0 || from === null || e.altKey || e.ctrlKey || e.shiftKey) return;
+  const same = [...e.currentTarget.querySelectorAll<HTMLElement>(`:is(${ROW}) .${from.classList[0]}:enabled`)];
+  const next = same[same.indexOf(from) + by];
+  if (next === undefined) return;
+  e.preventDefault();
+  next.focus();
+}

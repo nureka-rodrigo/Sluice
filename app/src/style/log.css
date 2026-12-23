@@ -96,7 +96,8 @@
   overflow-wrap: anywhere;
 }
 .log__app {
-  padding: 0;
+  margin: -3px 0;
+  padding: 3px 0;
   border: 0;
   background: none;
   text-decoration: underline;
@@ -136,6 +137,15 @@
   }
   .log__one > :is(.appicon, .log__sign) {
     display: none;
+  }
+}
+@container sheet (max-width: 30rem) {
+  .log__one {
+    grid-template-columns: 2.8rem 0.8rem minmax(0, 1fr);
+  }
+  .log__acts {
+    grid-column: 3;
+    margin-top: 0.4rem;
   }
 }
 

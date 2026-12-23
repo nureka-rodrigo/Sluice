@@ -73,9 +73,13 @@
 }
 .conns__name,
 .conns__to {
+  position: relative;
+  z-index: 1;
   overflow: hidden;
   max-width: 100%;
-  padding: 0;
+  /* Easier to hit than its letters are high. */
+  margin: -3px 0;
+  padding: 3px 0;
   border: 0;
   background: none;
   text-align: left;
@@ -227,6 +231,9 @@
   height: 2.9rem;
   background: var(--water);
 }
+.split__body:has(> .conns--grouped) {
+  scroll-padding-top: 6.4rem;
+}
 .conns__fold {
   display: flex;
   flex: none;
@@ -256,7 +263,6 @@
   background: color-mix(in srgb, var(--line) 38%, var(--water));
 }
 .conns__whose .conns__name {
-  z-index: 1;
   font-weight: 600;
 }
 .conns__count {
@@ -294,6 +300,9 @@
 }
 /* Less still: the host with its app under it. */
 @container sheet (max-width: 58rem) {
+  :root[data-spacing="compact"] .conns:not(.conns--grouped) {
+    --line-h: 2.8rem;
+  }
   .conns__heads,
   .conns__row {
     grid-template-columns: minmax(0, 1fr) var(--port) var(--rest);
@@ -362,6 +371,56 @@
   }
   .conns__group .conns__up {
     grid-column: -2;
+  }
+}
+/* A small window with large text: one speed over the other, each with its colour. */
+@container sheet (max-width: 30rem) {
+  :root[data-spacing="compact"] .conns.conns {
+    --line-h: 3.2rem;
+  }
+  .conns__group {
+    height: var(--line-h);
+  }
+  .conns__row,
+  .conns--grouped :is(.conns__row, .conns__group) {
+    grid-template-columns: minmax(0, 1fr) var(--num);
+    align-content: center;
+  }
+  .conns__heads,
+  .conns--grouped .conns__heads {
+    display: flex;
+    gap: 0.9rem;
+  }
+  .conns__heads .conns__who {
+    display: contents;
+  }
+  .conns__heads .conns__down {
+    margin-left: auto;
+  }
+  .conns__heads .sorter:not(.sorter--on) svg {
+    display: none;
+  }
+  .conns :is(.conns__row, .conns__group) :is(.conns__who, .conns__whose) {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .conns :is(.conns__row, .conns__group) :is(.conns__down, .conns__up) {
+    grid-area: 1 / 2;
+    line-height: 1.25;
+  }
+  .conns :is(.conns__row, .conns__group) .conns__up {
+    grid-row: 2;
+  }
+  .conns :is(.conns__row, .conns__group) :is(.conns__down, .conns__up)::before {
+    content: "";
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.3rem;
+    margin-right: 0.45rem;
+    background: var(--down);
+    vertical-align: 0.25em;
+  }
+  .conns :is(.conns__row, .conns__group) .conns__up::before {
+    background: var(--up);
   }
 }
 

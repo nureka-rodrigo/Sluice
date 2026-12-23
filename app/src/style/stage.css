@@ -9,6 +9,7 @@
 .stage--table {
   overflow-y: auto;
   overflow-x: hidden;
+  scroll-padding: calc(var(--first) + 0.5rem) 0 0.5rem;
   /* It scrolls along the edge of the window, which is land. */
   --thumb: var(--land-soft);
 }

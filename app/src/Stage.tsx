@@ -3,6 +3,7 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import AppIcon from "./AppIcon";
 import { createAttention } from "./attention";
+import { alongRows } from "./focus";
 import Gate from "./Gate";
 import { SHUT } from "./gateRules";
 import { cutOff, dragged, gateFor, limitNow } from "./gateStore";
@@ -120,6 +121,8 @@ export default function Stage(props: Props) {
   onCleanup(() => setListed(new Set<string>()));
   const nameOf = createMemo(() => new Map([...lanes().list, ...props.all].map((a) => [a.app, a.name])));
   const more = () => (table() ? 0 : props.claims.length - lanes().list.length);
+  /** An empty list is none. */
+  const role = () => (table() ? "table" : keys().length > 0 ? "list" : undefined);
 
   // How many gates have fallen since everything was cut off. They rise the same way.
   const [fallen, setFallen] = createSignal(cutOff() ? Infinity : 0);
@@ -201,7 +204,7 @@ export default function Stage(props: Props) {
         <p class="stage__count onland">
           <span classList={{ unseen: iconsOnly() }}>{props.count}</span>
         </p>
-        <div class="stage__list" role={table() ? "table" : "list"} aria-label={props.label} {...bank.handlers}>
+        <div class="stage__list" role={role()} aria-label={role() ? props.label : undefined} onKeyDown={alongRows} {...bank.handlers}>
           <Show when={table()}>
             <div class="stage__heads" role="row">
               <span role="columnheader" class="unseen">Name</span>
@@ -235,7 +238,7 @@ export default function Stage(props: Props) {
             type="button"
             class="link stage__more onland"
             style={{ "--shown": keys().length }}
-            aria-label={`Show ${more()} more`}
+            aria-label={iconsOnly() ? `+${more()} more` : undefined}
             inert={covered()}
             onClick={() => (props.onMore ? props.onMore() : changeLook({ picture: "table" }))}
           >

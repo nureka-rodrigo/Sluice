@@ -53,7 +53,8 @@ export default function Popup() {
 
   return (
     <div class="win win--popup">
-      <main class="view" aria-label="Sluice">
+      <main class="view">
+        <h1 class="unseen">Sluice</h1>
         <div class="view__head">
           <p class="pop__totals">
             <Show when={connected()}>

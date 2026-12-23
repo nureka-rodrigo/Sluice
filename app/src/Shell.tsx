@@ -29,19 +29,21 @@ export default function Shell(props: { children: JSX.Element }) {
               {(s) => {
                 const Icon = SCREEN_ICONS[s.screen];
                 const count = () => COUNTS[s.screen]?.of() ?? 0;
+                const counted = () => (count() > 99 ? "99+" : count());
                 return (
                   <button
                     type="button"
                     class="tab"
                     aria-current={screen() === s.screen ? "page" : undefined}
-                    aria-label={count() > 0 ? `${s.label}, ${count()} ${COUNTS[s.screen]?.what}` : s.label}
+                    aria-label={count() > 0 ? `${s.label} ${counted()} ${COUNTS[s.screen]?.what}` : s.label}
                     title={s.label}
                     onClick={() => go(s.screen)}
                   >
                     <Icon class="tab__icon" size={20} />
                     <span class="tab__label">{s.label}</span>
                     <Show when={count() > 0}>
-                      <span class="tab__count">{count() > 99 ? "99+" : count()}</span>
+                      {" "}
+                      <span class="tab__count">{counted()}</span>
                     </Show>
                   </button>
                 );

@@ -187,6 +187,7 @@ output {
   text-decoration: underline;
   text-decoration-color: var(--soft);
   text-underline-offset: 0.22em;
+  text-align: start;
 }
 .link:hover:enabled {
   text-decoration-color: currentColor;
@@ -212,25 +213,28 @@ output {
   background: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
-/* One of a few, side by side. */
+/* One of a few, side by side, and in more rows where one is too short. The lines between are what
+   lies under them. */
 .choice {
   display: inline-flex;
+  flex-wrap: wrap;
+  gap: 1px;
   max-width: 100%;
   border: 1px solid var(--soft);
   border-radius: 4px;
+  background: var(--line);
 }
 .choice__one {
   position: relative;
-  display: flex;
-  min-width: 0;
-}
-.choice__one + .choice__one {
-  border-left: 1px solid var(--line);
+  display: grid;
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 .choice__face {
   display: grid;
   place-items: center;
   padding: 0.34rem 0.85rem;
+  background: var(--ground);
   color: var(--soft);
   font-weight: 450;
   text-align: center;
@@ -387,6 +391,9 @@ output {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
+  }
+  .choice {
+    background: CanvasText;
   }
   .lane--pointed .lane__app,
   .lane__app:hover {

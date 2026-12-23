@@ -106,7 +106,7 @@ export default function Find() {
       }
     >
       <div class="finder">
-        <label class="find">
+        <label class="find" onPointerDown={() => setFinding(true)}>
           <SearchIcon size={18} />
           <input
             ref={field}
@@ -122,12 +122,12 @@ export default function Find() {
             aria-controls={offered().length > 0 ? id : undefined}
             aria-activedescendant={at() >= 0 ? `${id}-${at()}` : undefined}
             value={query()}
-            onFocus={() => {
-              setFinding(true);
-              setTyping(true);
-            }}
+            onFocus={() => setTyping(true)}
             onBlur={() => setTyping(false)}
-            onInput={(e) => setQuery(e.currentTarget.value)}
+            onInput={(e) => {
+              setFinding(true);
+              setQuery(e.currentTarget.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 if (offered().length === 0) return;

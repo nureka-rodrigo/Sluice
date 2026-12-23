@@ -7,7 +7,7 @@ import { alerts, clearAlerts, ignoreAlert, muteApp, muted, news, seeAll, unmuteP
 import AppIcon from "../AppIcon";
 import { BedNote } from "../Bed";
 import { createClock } from "../clock";
-import { giveFocus } from "../focus";
+import { alongRows, giveFocus } from "../focus";
 import { formatClock } from "../format";
 import { canChange, limitNow, moveTo } from "../gateStore";
 import { CloseIcon, GlobeIcon, WarningIcon, WifiIcon } from "../icons";
@@ -63,6 +63,7 @@ export default function Log() {
 
   return (
     <Split
+      long
       title={logTitle(alerts().length, newOnes())}
       onScroll={reach.onScroll}
       bank={
@@ -121,7 +122,7 @@ export default function Log() {
           </Show>
         }
       >
-        <div class="log" ref={list} tabindex={-1}>
+        <div class="log" ref={list} tabindex={-1} onKeyDown={alongRows}>
           <For each={[...days().keys()]}>
             {(key) => (
               <section>
@@ -197,7 +198,7 @@ function Entry(props: EntryProps) {
           )}
         </Show>
         <Show when={a.kind === "unusual_upload"}>
-          <button type="button" class="link" aria-label={`Do not warn about uploads of ${words().name}`} onClick={(e) => void props.away(e, () => muteApp(a.app))}>
+          <button type="button" class="link" aria-label={`Do not warn about this app, ${words().name}`} onClick={(e) => void props.away(e, () => muteApp(a.app))}>
             Do not warn about this app
           </button>
         </Show>

@@ -193,7 +193,7 @@ Kept in the browser store under `sluice.look`, as the window needs it before the
 
 ## 7. Limits to hold
 
-- WCAG 2.1 AA. Everything works by keyboard. Readable at 150% scaling. Reduced motion and Windows contrast themes are respected: under a contrast theme the text and the grounds take the user's colours, and download, upload, the wall and the gates take those of Ink.
+- WCAG 2.1 AA. Everything works by keyboard: in every list the arrow keys go to the same button of the row above or below, and where a list can be long, the filters on the bank come before it. What has the keyboard is never under a heading that stays at the top. Readable at 150% scaling, and whole in every window from 800 x 520 up, at every text size and in the widest font. Reduced motion and Windows contrast themes are respected: under a contrast theme the text and the grounds take the user's colours, and download, upload, the wall and the gates take those of Ink.
 - Window from 800 x 520 up.
 - No remote fonts, scripts or images.
 - At rest the window uses no more processor time than 0.15.0's live chart. The service stays under 30 MB and 1%.
