@@ -87,6 +87,7 @@ The log keeps every alert for 31 days. Each notification can be switched off, an
 
 - **Eight themes, each light and dark.** Follow Windows or choose for yourself. You can also pick one colour for the water and one for the land. Sluice works out the rest and keeps the text easy to read.
 - **Your font and size.** Sluice's own fonts, the one of Windows, one made for high legibility, a monospaced one or any other on your PC, from 90% to 150%, in roomy or compact rows.
+- **More room for the picture.** Fold the side beyond the wall into a strip of icons. It opens while you use something on it, and folds again after.
 - **As much motion as you want.** A flowing river, a calm one, or a picture that changes once a second. Speeds are in bits or bytes.
 - **Everything from the keyboard.** Press **Ctrl+K** to find any app, screen or setting. Sluice follows the contrast themes and the animation setting of Windows.
 

@@ -15,6 +15,7 @@ Drawn and tried in Chrome with made-up data only (`pnpm --filter sluice-app dev`
 - [ ] The title bar wears the theme on Windows 11, light and dark, also when the theme changes while the window is open. Windows 10 keeps its normal bar.
 - [ ] The small window next to the clock stays open through an admin prompt that one of its gates asked for, and closes on the next click elsewhere.
 - [ ] **Look**, **Another font on this PC** lists the fonts of the PC, and the chosen one is still there after a restart of Sluice.
+- [ ] The folded side with only icons is still folded after a restart of Sluice.
 - [ ] A contrast theme and **Animation effects** off in Windows are followed, also when they change while Sluice is open.
 - [ ] Moving the window between two screens with different scaling, such as 100% and 150%.
 - [ ] Narrator reads the apps, their gates, what a drag would do and the messages.

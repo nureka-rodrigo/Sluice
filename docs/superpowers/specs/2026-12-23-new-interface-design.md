@@ -39,7 +39,7 @@ Every screen has the same three parts.
 
 - **Water**, on the left: the picture, or the screen's main content.
 - **Wall**, a dark band 6 px wide. On Now and History it has one gate per app.
-- **Bank**, on the right: the list of apps, or the screen's controls. It takes 28% of the window, between 370 and 460 px at 100% text. Where it lists apps it folds into a strip of icons, on the user's wish, and that is remembered. The strip unfolds while Find is in use, and when "Cut everything off" did not reach the firewall and needs a choice.
+- **Bank**, on the right: the list of apps, or the screen's controls. It takes 28% of the window, between 370 and 460 px at 100% text. It folds into a strip of icons, on the user's wish, and that holds for every screen and is remembered. Only Hosts and Types on History have no strip, as they have no icons to show. The strip unfolds only as long as it is needed: while Find or one of its controls is in use, and when "Cut everything off" did not reach the firewall and needs a choice.
 
 Screens: **Now**, **History**, **Connections**, **Limits**, **Log**, **Settings**. The bar at the top holds the name, the screens and the Look button on the water, and Find on the bank.
 
@@ -195,7 +195,7 @@ Rules every theme must pass, checked by a test:
 | Spacing | Roomy or compact |
 | Motion | Match Windows, full, calm (no flow lines), still (one step a second) |
 | Speed units | Bits or bytes per second |
-| Bank | Names, or only icons. The button is on the bank itself |
+| Bank | Open, or folded to icons. The button is on the bank itself |
 
 The Look button opens these over the current screen, so changes show on your own traffic at once. Settings has the same panel.
 
