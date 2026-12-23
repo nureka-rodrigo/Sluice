@@ -83,7 +83,7 @@ test("a missing sluiced.exe is said plainly for every action", () => {
 });
 
 test("the pinned texts", () => {
-  assert.equal(RETENTION_TEXT, "Sluice keeps every minute for 31 days and every day for 2 years.");
+  assert.equal(RETENTION_TEXT, "Sluice keeps the last day by the minute, the last 31 days by the hour and the last 2 years by the day.");
   assert.equal(DATA_FOLDER_TEXT, "%ProgramData%\\Sluice");
   assert.equal(startupNote(true), "Sluice starts next to the clock, with no window.");
   assert.equal(startupNote(false), "The window opens when you sign in.");

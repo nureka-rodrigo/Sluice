@@ -5,8 +5,8 @@ import type { Elevated, ElevatedAction, ServiceState } from "./types";
 /** A button on the Service card. Repair and Set up both run `sluiced setup`. */
 export type ServiceAction = "setup" | "start" | "stop" | "repair" | "uninstall";
 
-/** How long history is kept. Mirrors MINUTE_RETENTION_DAYS (31) and DAY_RETENTION_DAYS (730) in sluice-store. */
-export const RETENTION_TEXT = "Sluice keeps every minute for 31 days and every day for 2 years.";
+/** How far back History goes, and how finely. Mirrors the `traffic_*` tables in sluice-store (`traffic.rs`). */
+export const RETENTION_TEXT = "Sluice keeps the last day by the minute, the last 31 days by the hour and the last 2 years by the day.";
 
 /** Where history lives. It is locked to administrators, so this is shown as text, not a link. */
 export const DATA_FOLDER_TEXT = "%ProgramData%\\Sluice";
