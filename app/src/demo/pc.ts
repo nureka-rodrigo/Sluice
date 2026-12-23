@@ -91,7 +91,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
   const prefs: Prefs = {
     keep_in_tray: true,
     rate_unit: "bits",
-    plan: { enabled: true, allowance_bytes: 350e9, reset_day: 1, reset_hour: 0 },
+    plan: { enabled: true, allowance_bytes: 500e9, reset_day: 1, reset_hour: 0 },
     notify_new_app: true,
     notify_upload: true,
     notify_system: true,
@@ -201,17 +201,19 @@ export function createPc(options: { now: number; scene?: Scene }) {
     }),
   );
 
-  /** How much of that it moved at a time further back: spells of use with quiet between them, and quiet nights. */
+  /** How much of that it moved at a time further back. Somebody is at the PC in the morning, in the evening and now. */
   function usage(p: Program, t: number, offset: number): number {
     if (t < installed) return 0;
     const i = PROGRAMS.indexOf(p);
     const hour = ((t + offset) / HOUR) % 24;
-    const awake = hour < 6.5 ? 0.04 : hour > 23 ? 0.25 : 0.4 + 0.6 * Math.sin(((hour - 6.5) / 16.5) * Math.PI);
-    // The spell that is on now began a while ago.
-    const on = Math.max(0, 1 - (began / 1000 - LIVE_S - t) / 400);
-    // Now and then everything is in use at once.
-    const busy = 0.012 + 0.5 * noise(i + 60, t / 2_100) ** 9 + 0.75 * noise(47, t / 3_100) ** 10 * noise(i + 80, t / 1_300);
-    return on + (1 - on) * awake * busy * (0.5 + noise(i + 30, t / 50));
+    const ago = began / 1000 - LIVE_S - t;
+    const between = (from: number, to: number) => Math.max(0, Math.min(1, (hour - from) * 3, (to - hour) * 3));
+    const there = Math.max(between(7.8, 9.6), between(19.2, 22.4) * noise(48, t / DAY), Math.min(1, (1.8 * HOUR - ago) / 900));
+    // Each program is in use for a few minutes at a time. The spell that is on now began a while ago.
+    const spell = Math.max(0, Math.min(1, (noise(i + 60, t / 640) - 0.5) * 5));
+    const on = Math.max(0, 1 - ago / 400);
+    const busy = 0.012 * (hour < 6.5 ? 0.3 : 1) + 0.7 * Math.max(0, there) * spell;
+    return on + (1 - on) * busy * (0.5 + noise(i + 30, t / 50));
   }
 
   /** Bytes in a minute, or in what has passed of it by `end`. */
