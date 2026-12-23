@@ -1,7 +1,7 @@
 // What the Limits screen says of each limit, and at which hours of the day it holds.
 // No Solid, DOM or Tauri imports, so Node can run the tests.
 import { formatBytes, type RateUnit } from "./format.ts";
-import { capText, limitable } from "./limits.ts";
+import { capText, limitable, programOf } from "./limits.ts";
 import { STUCK_NOTE, toClock, whenText } from "./schedule.ts";
 import type { AppStat, HistoryApp, LimitStatus, Schedule } from "./types";
 
@@ -106,9 +106,10 @@ export function limitsTitle(rules: LimitStatus[]): string {
   return `${all} limits, ${on === 0 ? "none" : on < all ? on : all === 2 ? "both" : "all"} in effect now`;
 }
 
-/** Every app that could have a limit and has none, the busiest first. `past` is what was used, `live` who is there now. */
-export function notLimited(live: AppStat[], past: HistoryApp[], limited: ReadonlySet<string>): { app: string; name: string; bytes: number }[] {
+/** Every app that could have a limit and has none, in any of its versions, the busiest first. `past` is what was used, `live` who is there now. */
+export function notLimited(live: AppStat[], past: HistoryApp[], limited: Iterable<string>): { app: string; name: string; bytes: number }[] {
   const all = new Map(past.map((a) => [a.app, { app: a.app, name: a.name, bytes: a.up + a.down }]));
   for (const { app, name } of live) if (!all.has(app)) all.set(app, { app, name, bytes: 0 });
-  return [...all.values()].filter((a) => !limited.has(a.app) && limitable(a.app)).sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
+  const held = new Set([...limited].map(programOf));
+  return [...all.values()].filter((a) => !held.has(programOf(a.app)) && limitable(a.app)).sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
 }

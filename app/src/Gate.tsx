@@ -70,8 +70,11 @@ export default function Gate(props: Props) {
     cancel();
     if (was !== null && moved && to !== null) void moveTo(props.app, props.name, to);
   };
-  const click = () => {
-    if (moved || !usable()) return;
+  const click = (e: MouseEvent) => {
+    // One from the keyboard has no count.
+    const drag = moved && e.detail > 0;
+    moved = false;
+    if (drag || !usable()) return;
     void moveTo(props.app, props.name, { ...limitNow(props.app), blocked: !view().on });
   };
 

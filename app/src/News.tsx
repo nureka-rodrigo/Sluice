@@ -1,10 +1,10 @@
 import { Show } from "solid-js";
-import { createAlertRules } from "./alertRules";
 import { alertText, alertTitle, alertWhen } from "./alerts";
 import { news, putAway } from "./alertsStore";
 import { knowsGates, learnGates } from "./gateHint";
 import { canChange, cutOff, limitNow, moveTo } from "./gateStore";
-import { limitable } from "./limits";
+import { limitable, limitOf } from "./limits";
+import { limits } from "./limitsStore";
 import { connected } from "./liveStore";
 import { go } from "./place";
 import type { Alert } from "./types";
@@ -36,7 +36,7 @@ function Hint() {
 
 /** The newest alert that nobody has looked at yet, with what can be done about it. */
 function Newest() {
-  const ruleOf = createAlertRules();
+  const ruleOf = (a: Alert) => limitOf(limits(), a.app);
   const blocked = (a: Alert) => ruleOf(a)?.blocked === true;
   return (
     <Show when={news()[0]} keyed>
@@ -53,8 +53,8 @@ function Newest() {
                 class="link"
                 disabled={!canChange()}
                 onClick={() => {
-                  putAway(a);
-                  void moveTo(a.app, a.name, { ...limitNow(a.app), blocked: true });
+                  // Not before it is done: Windows may ask first, and be told no.
+                  void moveTo(a.app, a.name, { ...limitNow(a.app), blocked: true }).then((done) => done && putAway(a));
                 }}
               >
                 Block

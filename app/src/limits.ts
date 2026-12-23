@@ -27,8 +27,38 @@ export function whyNever(app: string): string | null {
   return "Sluice can only limit programs on a drive of this PC.";
 }
 
+const programs = new Map<string, string>();
+
+/**
+ * What stays the same when an update moves a program into a folder with another version number: its
+ * path with `*` for that number. The same as `version_key` in the service, which holds every version
+ * of a program to one limit.
+ */
+export function programOf(path: string): string {
+  let program = programs.get(path);
+  if (program === undefined) {
+    const parts = path.split("\\");
+    // The server of `\\server\share` may be an address, not a version. The file keeps its name.
+    const server = path.startsWith("\\\\") ? 2 : -1;
+    program = parts
+      .map((part, i) => (i === parts.length - 1 || i === server ? part : part.split("_").map(withoutVersion).join("_")))
+      .join("\\");
+    programs.set(path, program);
+  }
+  return program;
+}
+
+/** A dotted number at the end becomes `*` when it stands alone or follows `-` or `v`. */
+function withoutVersion(piece: string): string {
+  // A build number may come after it, as in Defender's `4.18.24090.11-0`.
+  const built = /^(.*\d)-\d+$/.exec(piece)?.[1];
+  const text = built?.includes(".") ? built : piece;
+  const [, name, number] = /^(.*?)([\d.]*)$/s.exec(text)!;
+  return /^\d+(\.\d+)+$/.test(number) && /(^|[-v])$/.test(name) ? `${name}*` : text;
+}
+
 export function limitOf(reply: LimitsReply | null, app: string): LimitStatus | undefined {
-  return reply?.rules.find((r) => r.app === app);
+  return reply?.rules.find((r) => r.app === app) ?? reply?.rules.find((r) => programOf(r.app) === programOf(app));
 }
 
 /** `apps`, plus a row for each limited app that has no traffic, so its limit can be found and lifted. */

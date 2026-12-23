@@ -505,12 +505,6 @@ pub fn alerts_clear(state: tauri::State<'_, AlertsState>, shown: i64) {
     state.clear(shown);
 }
 
-/// The key of each path, to tell which limit is on the program of an alert.
-#[tauri::command]
-pub fn program_keys(apps: Vec<String>) -> Vec<String> {
-    apps.iter().map(|app| program(app)).collect()
-}
-
 /// Do not tell about unusual uploads by `app` again, in any version of it.
 #[tauri::command]
 pub fn alert_mute(state: tauri::State<'_, AlertsState>, app: String) {

@@ -94,7 +94,6 @@ fn main() {
             wifi::wifi_set,
             wifi::wifi_trust,
             wifi::open_location_settings,
-            alerts::program_keys,
             prefs::prefs_set_notify,
             plan::plan_status,
             plan::prefs_set_plan,

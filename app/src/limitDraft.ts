@@ -110,6 +110,14 @@ export function pull(d: Draft, depth: number, unit: RateUnit): Draft {
   return to.cap === null ? { ...d, hold: "none" } : withCap(d, to.cap, unit);
 }
 
+/**
+ * Where a move of the plate that began at `before` has got to. Once it shuts the gate, the cap is the
+ * one from before again: those that it passed on its way down were not chosen.
+ */
+export function settle(d: Draft, before: Draft): Draft {
+  return d.hold === "block" ? { ...d, capText: before.capText, cap: before.cap, seat: before.seat } : d;
+}
+
 /** Something was typed in the cap's field. */
 export function typeCap(d: Draft, text: string, unit: RateUnit): Draft {
   const cap = capFromField(text, unit);

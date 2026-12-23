@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BLOCK_HINT, blockDidNothing, blockNewHelper, capDidNothing, capFromField, capFromSlider, capRefusal, capText, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, onOff, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, whyNever, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
+import { BLOCK_HINT, blockDidNothing, blockNewHelper, capDidNothing, capFromField, capFromSlider, capRefusal, capText, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, onOff, programOf, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, whyNever, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
 import type { AppStat, LimitsReply, LimitStatus } from "./types";
 
 function rule(app: string, extra: Partial<LimitStatus> = {}): LimitStatus {
@@ -224,4 +224,34 @@ test("a setting that is not read yet is neither on nor off", () => {
   assert.equal(onOff(true), "On");
   assert.equal(onOff(false), "Off");
   assert.equal(onOff(undefined), null);
+});
+
+test("a program is the same in its next version's folder, as the service sees it", () => {
+  for (const [a, b] of [
+    ["c:\\u\\chat\\app-1.0.9\\chat.exe", "c:\\u\\chat\\app-1.0.10\\chat.exe"],
+    ["c:\\p\\chrome\\131.0.6778.86\\a.exe", "c:\\p\\chrome\\132.0.1\\a.exe"],
+    ["c:\\p\\tool\\v1.2.3\\a.exe", "c:\\p\\tool\\v1.3\\a.exe"],
+    ["c:\\program files\\windowsapps\\v.app_1.2.3.0_x64__abc\\a.exe", "c:\\program files\\windowsapps\\v.app_1.3.0.0_x64__abc\\a.exe"],
+  ]) {
+    assert.equal(programOf(a), programOf(b), a);
+  }
+  for (const [a, b] of [
+    ["c:\\x\\app-1.2\\a.exe", "c:\\y\\app-1.2\\a.exe"],
+    ["c:\\x\\tool-1.2.exe", "c:\\x\\tool-1.3.exe"],
+    ["c:\\apps\\studio 2\\s.exe", "c:\\apps\\studio 3\\s.exe"],
+  ]) {
+    assert.notEqual(programOf(a), programOf(b), a);
+  }
+  assert.equal(programOf("c:\\p\\platform\\4.18.24090.11-0\\a.exe"), "c:\\p\\platform\\*\\a.exe");
+  assert.equal(programOf("\\\\10.0.0.5\\share\\1.2\\a.exe"), "\\\\10.0.0.5\\share\\*\\a.exe");
+  assert.equal(programOf("system"), "system");
+});
+
+test("the limit of a program is found from the path of an older version too", () => {
+  const [old, now] = ["c:\\p\\app-1.0.9\\a.exe", "c:\\p\\app-1.0.10\\a.exe"];
+  const r = rule(now);
+  assert.equal(limitOf(reply(r), old), r);
+  // Its own comes first.
+  const own = rule(old);
+  assert.equal(limitOf(reply(r, own), old), own);
 });

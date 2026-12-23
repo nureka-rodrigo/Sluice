@@ -13,6 +13,8 @@ interface Props {
   marks: { depth: number; text: string }[];
   /** What the plate stands for, in words. */
   says: string;
+  /** The plate was taken hold of, or got the keyboard. */
+  onTake: () => void;
   onPull: (depth: number) => void;
   /** `n` stops further down, or up when it is less than 0. */
   onStep: (n: number) => void;
@@ -31,6 +33,7 @@ export default function TallGate(props: Props) {
   };
   const down = (e: PointerEvent & { currentTarget: HTMLElement }) => {
     if (e.button !== 0) return;
+    props.onTake();
     const target = e.target as Element;
     const mark = target.closest<HTMLElement>("[data-depth]");
     if (mark) {
@@ -64,6 +67,7 @@ export default function TallGate(props: Props) {
       // Up is more, and lets more through.
       aria-valuenow={Math.round(100 * (1 - props.depth))}
       aria-valuetext={props.says}
+      onFocus={() => props.onTake()}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={() => (grip = null)}

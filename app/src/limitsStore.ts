@@ -24,11 +24,20 @@ export const [lockdown, setLockdown] = createSignal<LockdownView>({ chosen: null
 /** Whether the question before cutting off is showing. */
 export const [confirmLockdown, setConfirmLockdown] = createSignal(false);
 
+let reads = 0;
+let misses = 0;
+
 export async function refreshLimits(): Promise<void> {
+  const mine = ++reads;
   const [reply, rules] = await Promise.all([
     invoke<LimitsReply>("limits_list").catch(() => null),
     invoke<LockdownRules>("lockdown_state").catch(() => null),
   ]);
+  // A newer one was asked since, maybe after a change that this one does not know of.
+  if (mine !== reads) return;
+  misses = reply ? 0 : misses + 1;
+  // One that fails says nothing about the gates. They stay as they were until the next.
+  if (misses === 1) return;
   setLimits(reply);
   if (reply) setHasRules(reply.rules.length > 0);
   setLockdown((was) => ({
@@ -52,7 +61,10 @@ const EVERY_MS = 5000;
 export function followLimits(): void {
   createEffect(() => {
     const read = connected() ? refreshLimits : refreshCutOff;
-    if (!connected()) setLimits(null);
+    if (!connected()) {
+      reads += 1;
+      setLimits(null);
+    }
     void read();
     const timer = setInterval(() => void read(), EVERY_MS);
     onCleanup(() => clearInterval(timer));

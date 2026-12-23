@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { WholeLimit } from "./types";
 import { NO_LIMIT, SHUT } from "./gateRules.ts";
-import { chosen, differs, draftOf, inUnit, marksFor, overnight, plateOf, pull, refusals, sentence, step, typeCap, type Draft } from "./limitDraft.ts";
+import { chosen, differs, draftOf, inUnit, marksFor, overnight, plateOf, pull, refusals, sentence, settle, step, typeCap, type Draft } from "./limitDraft.ts";
 
 const MBPS = 125_000;
 const whole = (l: Partial<WholeLimit>): WholeLimit => ({ ...NO_LIMIT, ...l });
@@ -71,6 +71,20 @@ test("pulling the plate picks no limit, a round cap or a block", () => {
   assert.equal(block.hold, "block");
   assert.equal(chosen(block)!.up_bps, cap.cap, "the cap is there again once it is unblocked");
   assert.deepEqual(chosen(pull(block, 0, "bits")), whole({}));
+});
+
+test("the caps that a plate passed on its way to a block were not chosen", () => {
+  const four = typeCap(FREE, "4", "bits");
+  // Dragged down bit by bit, and held at a cap in between.
+  let d = four;
+  for (const depth of [0.6, 0.8, 0.9]) d = settle(pull(d, depth, "bits"), four);
+  assert.equal(d.hold, "cap");
+  assert.notEqual(chosen(d)!.up_bps, four.cap, "a cap that it stops at is chosen");
+  d = settle(pull(d, 1, "bits"), four);
+  assert.deepEqual([d.hold, chosen(d)!.up_bps, d.capText], ["block", four.cap, "4"]);
+  // With the keyboard, and on an app that had no cap.
+  const shut = settle(step(FREE, 100, "bits"), FREE);
+  assert.deepEqual(chosen(shut), whole({ blocked: true }));
 });
 
 test("the plate is where the limit is, and stays there while a cap is being typed", () => {

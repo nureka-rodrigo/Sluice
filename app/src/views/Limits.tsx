@@ -60,7 +60,7 @@ export default function Limits() {
   );
   const others = createMemo(() => {
     if (!looking()) return [];
-    const all = notLimited(snap().apps, past.data()?.apps ?? [], new Set(held().keys()));
+    const all = notLimited(snap().apps, past.data()?.apps ?? [], held().keys());
     return filterApps(all.map((a) => ({ ...a, name: plainName(a.app, a.name) })), query());
   });
   const usedBy = createMemo(() => new Map(others().map((a) => [a.app, a.bytes])));

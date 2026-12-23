@@ -5,7 +5,7 @@ import Choice from "./Choice";
 import { formatBytes } from "./format";
 import { NO_LIMIT, sameLimit, wholeOf } from "./gateRules";
 import { canChange, gateFor, setLimit } from "./gateStore";
-import { chosen, differs, draftOf, inUnit, marksFor, overnight, plateOf, pull, refusals, sentence, step, typeCap, type Draft } from "./limitDraft";
+import { chosen, differs, draftOf, inUnit, marksFor, overnight, plateOf, pull, refusals, sentence, settle, step, typeCap, type Draft } from "./limitDraft";
 import { capText, limitOf } from "./limits";
 import { limits } from "./limitsStore";
 import { rateUnit } from "./rateUnitStore";
@@ -58,6 +58,8 @@ export default function LimitEditor(props: { edit: Edit }) {
   const capNote = createUniqueId();
   const amountNote = createUniqueId();
   const gate = () => gateFor(app, false);
+  // What the plate's move began with.
+  let before = draft();
   const says = () => {
     const { hold, cap } = draft();
     if (hold === "block") return "Blocked";
@@ -78,8 +80,9 @@ export default function LimitEditor(props: { edit: Edit }) {
           pending={changed() || !gate().held}
           marks={marksFor(rateUnit())}
           says={says()}
-          onPull={(depth) => change((d) => pull(d, depth, rateUnit()))}
-          onStep={(n) => change((d) => step(d, n, rateUnit()))}
+          onTake={() => (before = draft())}
+          onPull={(depth) => change((d) => settle(pull(d, depth, rateUnit()), before))}
+          onStep={(n) => change((d) => settle(step(d, n, rateUnit()), before))}
         />
         <div class="limit__cap">
           <label class="field">

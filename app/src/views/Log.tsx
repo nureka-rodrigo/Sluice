@@ -1,7 +1,6 @@
 // What Sluice noticed, by day.
 import { invoke } from "@tauri-apps/api/core";
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
-import { createAlertRules } from "../alertRules";
 import { alertTitle, mutedName } from "../alerts";
 import { alerts, clearAlerts, ignoreAlert, muteApp, muted, news, seeAll, unmuteProgram } from "../alertsStore";
 import AppIcon from "../AppIcon";
@@ -11,7 +10,8 @@ import { alongRows, giveFocus } from "../focus";
 import { formatClock } from "../format";
 import { canChange, limitNow, moveTo } from "../gateStore";
 import { CloseIcon, GlobeIcon, LogIcon, MoreIcon, NewAppIcon, SilencedIcon, UploadIcon, WarningIcon, WifiIcon } from "../icons";
-import { limitable } from "../limits";
+import { limitable, limitOf } from "../limits";
+import { limits } from "../limitsStore";
 import { byDay, kindCounts, LOG_KINDS, logTitle, pickAlerts, wordsOf, type LogKind } from "../logDays";
 import Picks from "../Picks";
 import { openApp, query, setQuery, showSetting } from "../place";
@@ -49,7 +49,7 @@ export default function Log() {
   window.addEventListener("focus", look);
   onCleanup(() => window.removeEventListener("focus", look));
 
-  const ruleOf = createAlertRules();
+  const ruleOf = (a: Alert) => limitOf(limits(), a.app);
   const picked = createMemo(() => pickAlerts(alerts(), kind(), query()));
   const counts = createMemo(() => kindCounts(alerts(), query()));
   const reach = createReach(40, ".log__one");
@@ -171,8 +171,7 @@ function Entry(props: EntryProps) {
     () => invoke<Publisher>("app_signature", { app: a.app }).then((p) => p.note).catch(() => null),
   );
   const block = (on: boolean) => {
-    const app = props.rule?.app ?? a.app;
-    void moveTo(app, a.name, { ...limitNow(app), blocked: on });
+    void moveTo(a.app, a.name, { ...limitNow(a.app), blocked: on });
   };
   const state = (): JSX.Element => (props.rule?.active ? "Blocked now." : props.rule?.waiting ? "A block is set, and waits for its time." : "A block is set, but is not in effect.");
 

@@ -569,7 +569,6 @@ export function createPc(options: { now: number; scene?: Scene }) {
       case "alert_unmute":
         muted = muted.filter((m) => m !== args.program);
         return null;
-      case "program_keys": return args.apps;
       case "app_signature": {
         const by = PROGRAMS.find((p) => p.app === args.app)?.signer ?? null;
         return { by, note: by === null ? "It is not signed by a publisher." : null };

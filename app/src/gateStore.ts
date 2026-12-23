@@ -3,7 +3,7 @@
 import { createSignal } from "solid-js";
 import { learnGates } from "./gateHint.ts";
 import { gateOf, limitFrom, movedTo, sameLimit, SHUT, told, wholeOf, type GateView, type Limit } from "./gateRules.ts";
-import { limitable, limitOf } from "./limits.ts";
+import { limitable, limitOf, programOf } from "./limits.ts";
 import { changeLimit, limits, lockdown, pending } from "./limitsStore.ts";
 import { plainName } from "./names.ts";
 import { rateUnit } from "./rateUnitStore.ts";
@@ -25,7 +25,7 @@ export function gateFor(app: string, cut = cutOff()): GateView {
   const rule = limitOf(limits(), app);
   const change = asked();
   const problem = rule?.blocked ? limits()?.problem : limits()?.cap_problem;
-  const wanted = change?.app === app ? { blocked: change.to.blocked, cap: change.to.up_bps } : null;
+  const wanted = change !== null && programOf(change.app) === programOf(app) ? { blocked: change.to.blocked, cap: change.to.up_bps } : null;
   const view = gateOf(limitable(app), rule, wanted, rateUnit(), problem);
   return cut ? { ...view, plate: SHUT, outline: null, broken: false, held: true } : view;
 }
@@ -39,13 +39,15 @@ export const moveTo = (app: string, name: string, to: Limit) => setLimit(app, na
 /** Asks Windows for a new limit, and offers the way back once it is there. Whether it is. */
 export async function setLimit(app: string, name: string, to: WholeLimit): Promise<boolean> {
   const from = wholeNow(app);
+  // All versions of a program have one limit, and a row of the past may be about an older one.
+  const holder = limitOf(limits(), app)?.app ?? app;
   // Asking for what is already set is trying again: a limit can be set and not be in effect.
   if (!canChange() || (sameLimit(from, to) && !gateFor(app, false).broken)) return false;
   const shown = plainName(app, name);
-  setAsked({ app, to });
-  const done = await changeLimit({ kind: "set", app, limit: to }, shown, undefined, {
+  setAsked({ app: holder, to });
+  const done = await changeLimit({ kind: "set", app: holder, limit: to }, shown, undefined, {
     text: told(shown, from, to, rateUnit()),
-    undo: () => void setLimit(app, name, from),
+    undo: () => void setLimit(holder, name, from),
   });
   setAsked(null);
   if (done) learnGates();

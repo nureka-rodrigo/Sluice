@@ -121,8 +121,8 @@ test("the apps without a limit are those that can have one, the busiest first", 
   const live = (app: string) => ({ app, name: "live", pids: [1], rate: { up_bps: 0, down_bps: 0 }, total: { up: 1, down: 2 } });
   const list = notLimited(
     [live("c:\\apps\\new.exe"), live("c:\\apps\\b.exe"), live("system")],
-    [past("c:\\apps\\a.exe", 10), past("c:\\apps\\b.exe", 40), past("c:\\apps\\held.exe", 90), past("unknown", 99)],
-    new Set(["c:\\apps\\held.exe"]),
+    [past("c:\\apps\\a.exe", 10), past("c:\\apps\\b.exe", 40), past("c:\\apps\\held-1.3\\h.exe", 90), past("c:\\apps\\held-1.2\\h.exe", 80), past("unknown", 99)],
+    ["c:\\apps\\held-1.3\\h.exe"],
   );
   assert.deepEqual(list.map((a) => [a.app, a.bytes]), [["c:\\apps\\b.exe", 40], ["c:\\apps\\a.exe", 10], ["c:\\apps\\new.exe", 0]]);
   assert.equal(list[0].name, "b.exe", "the name it had in the past, as the past knows more of them");
