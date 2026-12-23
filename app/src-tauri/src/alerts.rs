@@ -175,14 +175,6 @@ pub struct AlertsState {
 }
 
 impl AlertsState {
-    /// Whether a new-app alert names `app`.
-    pub fn has_new_app(&self, app: &str) -> bool {
-        self.lock()
-            .cache
-            .iter()
-            .any(|a| a.kind == AlertKind::NewApp && a.app == app)
-    }
-
     pub fn new(path: PathBuf) -> Self {
         let inner = Mutex::new(Inner {
             seen: load_json(&path),

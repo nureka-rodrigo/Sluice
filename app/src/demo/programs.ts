@@ -23,6 +23,8 @@ export interface Program {
   /** Of its letter icon. */
   tint: string;
   pid: number;
+  /** Who signed it, `null` for nobody. */
+  signer: string | null;
   flows: Flow[];
 }
 
@@ -45,6 +47,7 @@ export const PROGRAMS: Program[] = [
     shape: "bursts",
     tint: "#C5402B",
     pid: 9204,
+    signer: "Google LLC",
     flows: [
       net("rr3---sn-ntq7yned.googlevideo.com", "203.0.113.200", 0.5, "QUIC"),
       net("www.youtube.com", "203.0.113.88", 0.12, "QUIC"),
@@ -63,6 +66,7 @@ export const PROGRAMS: Program[] = [
     shape: "steady",
     tint: "#1467B8",
     pid: 7412,
+    signer: "Microsoft Corporation",
     flows: [
       net("eastus-1.contentsync.onedrive.com", "198.51.100.150", 0.9),
       net("skyapi.onedrive.live.com", "198.51.100.42", 0.1),
@@ -76,6 +80,7 @@ export const PROGRAMS: Program[] = [
     shape: "bulk",
     tint: "#4B6B7C",
     pid: 1884,
+    signer: "Microsoft Windows Publisher",
     flows: [
       net("download.windowsupdate.com", "198.51.100.77", 0.86, "HTTP", 80),
       net("dl.delivery.mp.microsoft.com", "198.51.100.78", 0.1),
@@ -91,6 +96,7 @@ export const PROGRAMS: Program[] = [
     shape: "steady",
     tint: "#5558AF",
     pid: 15220,
+    signer: "Microsoft Corporation",
     flows: [
       net("worldaz.tr.teams.microsoft.com", "203.0.113.113", 0.92, "STUN", 3478),
       net("teams.microsoft.com", "203.0.113.114", 0.08),
@@ -104,6 +110,7 @@ export const PROGRAMS: Program[] = [
     shape: "bursts",
     tint: "#1C8A4A",
     pid: 11872,
+    signer: "Spotify AB",
     flows: [
       net("audio-fa.scdn.co", "198.51.100.201", 0.92),
       net("ap-gew4.spotify.com", "198.51.100.202", 0.06, "Other", 4070),
@@ -118,6 +125,7 @@ export const PROGRAMS: Program[] = [
     shape: "bursts",
     tint: "#0D5FD0",
     pid: 6120,
+    signer: "Dropbox, Inc",
     flows: [net("block.dropbox.com", "203.0.113.150", 0.95), net("notify.dropbox.com", "203.0.113.151", 0.05)],
   },
   {
@@ -128,6 +136,7 @@ export const PROGRAMS: Program[] = [
     shape: "bursts",
     tint: "#0F5EA8",
     pid: 13208,
+    signer: "Microsoft Corporation",
     flows: [net("outlook.office365.com", "203.0.113.60", 1)],
   },
   {
@@ -138,6 +147,7 @@ export const PROGRAMS: Program[] = [
     shape: "steady",
     tint: "#8A4FA0",
     pid: 14996,
+    signer: "Microsoft Corporation",
     flows: [net("photos.onedrive.com", "198.51.100.43", 1)],
   },
   {
@@ -148,6 +158,7 @@ export const PROGRAMS: Program[] = [
     shape: "rare",
     tint: "#C46A12",
     pid: 17004,
+    signer: "VideoLAN",
     flows: [net("nas.local", "192.168.1.20", 1, "SMB", 445)],
   },
   {
@@ -158,6 +169,7 @@ export const PROGRAMS: Program[] = [
     shape: "rare",
     tint: "#A3231F",
     pid: 12044,
+    signer: "Adobe Inc.",
     flows: [net("acroipm2.adobe.com", "198.51.100.90", 1)],
   },
   {
@@ -168,6 +180,7 @@ export const PROGRAMS: Program[] = [
     shape: "rare",
     tint: "#5F6468",
     pid: 18320,
+    signer: null,
     flows: [net(null, "192.0.2.44", 1, "Other", 8443)],
   },
 ];

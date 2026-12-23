@@ -6,7 +6,7 @@ import { ignoreAlert, muteApp } from "./alertsStore";
 import { UpIcon, WarningIcon } from "./icons";
 import { limitable, limitOf } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
-import type { Alert } from "./types";
+import type { Alert, Publisher } from "./types";
 
 // Counts the times the window came to the front.
 const [looks, setLooks] = createSignal(0);
@@ -56,7 +56,7 @@ export default function AlertList(props: { alerts: Alert[]; beforeBlock?: () => 
           const [signature] = createResource(
             // Asked again when the window comes back: a file caught half written may be done.
             () => (a.kind === "new_app" ? [a.app, looks()] : false),
-            ([app]) => invoke<string | null>("app_signature", { app }).catch(() => null),
+            ([app]) => invoke<Publisher>("app_signature", { app }).then((p) => p.note).catch(() => null),
           );
           return (
           <li class="alert">

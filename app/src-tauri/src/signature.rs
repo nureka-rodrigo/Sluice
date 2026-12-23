@@ -1,10 +1,13 @@
-//! Whether a program's file carries a publisher's signature. Windows checks it
-//! with what it holds already: nothing is asked of the network.
+//! Whether a program's file carries a publisher's signature, and whose.
+//! Windows checks it with what it holds already: nothing is asked of the
+//! network.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use std::time::SystemTime;
+
+use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Signature {
@@ -34,12 +37,45 @@ impl Signature {
     }
 }
 
+/// What Windows says of one file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    pub signature: Signature,
+    /// The name on the certificate, for a signature that is sound.
+    pub by: Option<String>,
+}
+
+impl From<Signature> for Checked {
+    fn from(signature: Signature) -> Self {
+        Self {
+            signature,
+            by: None,
+        }
+    }
+}
+
+/// What the page is told of who made a program.
+#[derive(Debug, Default, Serialize)]
+pub struct Publisher {
+    by: Option<String>,
+    note: Option<&'static str>,
+}
+
+impl From<Checked> for Publisher {
+    fn from(checked: Checked) -> Self {
+        Self {
+            note: checked.signature.note(),
+            by: checked.by,
+        }
+    }
+}
+
 /// The most answers kept.
 const KEPT: usize = 500;
 
 /// Answers already worked out, by path, with the size and time of the file
 /// they were worked out from.
-type Known = HashMap<String, (u64, SystemTime, Signature)>;
+type Known = HashMap<String, (u64, SystemTime, Checked)>;
 static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
 
 /// `X:\...` on a drive of this PC, reached through no link. Looking at
@@ -85,18 +121,18 @@ fn online_only(_meta: &std::fs::Metadata) -> bool {
 }
 
 /// Check the program at `path`. Reads the whole file the first time.
-pub fn check(path: &str) -> Signature {
+pub fn check(path: &str) -> Checked {
     // A packaged app or game is signed as a package, not file by file.
     let lower = path.to_ascii_lowercase();
     let packaged = lower.contains(r"\windowsapps\") || lower.contains(r"\xboxgames\");
     if packaged || !on_this_pc(path) {
-        return Signature::Unknown;
+        return Signature::Unknown.into();
     }
     let Ok(meta) = std::fs::metadata(path) else {
-        return Signature::Unknown;
+        return Signature::Unknown.into();
     };
     if online_only(&meta) {
-        return Signature::Unknown;
+        return Signature::Unknown.into();
     }
     let now = (
         meta.len(),
@@ -107,19 +143,19 @@ pub fn check(path: &str) -> Signature {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     };
-    if let Some(&(len, at, answer)) = known().get(path) {
-        if (len, at) == now {
-            return answer;
+    if let Some((len, at, answer)) = known().get(path) {
+        if (*len, *at) == now {
+            return answer.clone();
         }
     }
     let answer = verify(Path::new(path));
     // A file that was locked may be readable next time.
-    if answer != Signature::Unknown {
+    if answer.signature != Signature::Unknown {
         let mut known = known();
         if known.len() >= KEPT {
             known.clear();
         }
-        known.insert(path.to_owned(), (now.0, now.1, answer));
+        known.insert(path.to_owned(), (now.0, now.1, answer.clone()));
     }
     answer
 }
@@ -127,40 +163,69 @@ pub fn check(path: &str) -> Signature {
 /// One file is read at a time: there can be many, and large ones.
 static GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
-/// What to say of the program at `path`, if anything.
-pub async fn note(path: String) -> Option<&'static str> {
+async fn publisher(path: String) -> Option<Publisher> {
     let _turn = GATE.acquire().await.ok()?;
-    tauri::async_runtime::spawn_blocking(move || check(&path).note())
+    tauri::async_runtime::spawn_blocking(move || check(&path).into())
         .await
         .ok()
-        .flatten()
 }
 
-/// The same, for the list of alerts. Only programs the list has are looked at.
+/// What to say of the program at `path`, if anything.
+pub async fn note(path: String) -> Option<&'static str> {
+    publisher(path).await?.note
+}
+
+/// Who made a program, for its page and for the alert that names it. Only a
+/// program on this PC is looked at, as for its icon.
 #[tauri::command]
-pub async fn app_signature(
-    state: tauri::State<'_, crate::alerts::AlertsState>,
-    app: String,
-) -> Result<Option<&'static str>, ()> {
-    if !state.has_new_app(&app) {
-        return Ok(None);
+pub async fn app_signature(app: String) -> Publisher {
+    if !crate::icons::is_allowed_path(&app) {
+        return Publisher::default();
     }
-    Ok(note(app).await)
+    publisher(app).await.unwrap_or_default()
 }
 
 #[cfg(not(windows))]
-fn verify(_path: &Path) -> Signature {
-    Signature::Unknown
+fn verify(_path: &Path) -> Checked {
+    Signature::Unknown.into()
 }
 
 #[cfg(windows)]
-fn verify(path: &Path) -> Signature {
-    use std::os::windows::ffi::OsStrExt;
-
+fn verify(path: &Path) -> Checked {
     use windows_sys::Win32::Foundation::{
         CERT_E_REVOKED, CERT_E_UNTRUSTEDROOT, TRUST_E_BAD_DIGEST, TRUST_E_EXPLICIT_DISTRUST,
         TRUST_E_NOSIGNATURE, TRUST_E_SUBJECT_FORM_UNKNOWN,
     };
+
+    let (code, by) = ask_windows(path);
+    let signature = match code {
+        0 => Signature::Signed,
+        TRUST_E_BAD_DIGEST => Signature::Broken,
+        CERT_E_REVOKED | TRUST_E_EXPLICIT_DISTRUST => Signature::Untrusted,
+        CERT_E_UNTRUSTEDROOT => Signature::Unconfirmed,
+        // Most of Windows' own files are signed by way of a catalog.
+        TRUST_E_NOSIGNATURE | TRUST_E_SUBJECT_FORM_UNKNOWN => match listing(path) {
+            Listing::In(catalog) => {
+                return Checked {
+                    signature: Signature::Signed,
+                    // A catalog is a signed file itself.
+                    by: catalog.and_then(|catalog| ask_windows(&catalog).1),
+                };
+            }
+            Listing::Nowhere => Signature::Unsigned,
+            Listing::Unknown => Signature::Unknown,
+        },
+        _ => Signature::Unknown,
+    };
+    Checked { signature, by }
+}
+
+/// What Windows answers for the signature a file carries, and whose it is when
+/// it is sound.
+#[cfg(windows)]
+fn ask_windows(path: &Path) -> (i32, Option<String>) {
+    use std::os::windows::ffi::OsStrExt;
+
     use windows_sys::Win32::Security::WinTrust::{
         WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0,
         WINTRUST_FILE_INFO, WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE, WTD_REVOKE_NONE,
@@ -185,50 +250,93 @@ fn verify(path: &Path) -> Signature {
     };
     let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     // SAFETY: `data` points at `file`, which points at `wide`, and all live
-    // until the state is closed below.
-    let code = unsafe {
+    // until the state is closed below. The name is read before that.
+    unsafe {
         let code = WinVerifyTrust(
             std::ptr::null_mut(),
             &mut action,
             std::ptr::from_mut(&mut data).cast(),
         );
+        let by = (code == 0).then(|| signer(data.hWVTStateData)).flatten();
         data.dwStateAction = WTD_STATEACTION_CLOSE;
         WinVerifyTrust(
             std::ptr::null_mut(),
             &mut action,
             std::ptr::from_mut(&mut data).cast(),
         );
-        code
-    };
-    match code {
-        0 => Signature::Signed,
-        TRUST_E_BAD_DIGEST => Signature::Broken,
-        CERT_E_REVOKED | TRUST_E_EXPLICIT_DISTRUST => Signature::Untrusted,
-        CERT_E_UNTRUSTEDROOT => Signature::Unconfirmed,
-        // Most of Windows' own files are signed by way of a catalog.
-        TRUST_E_NOSIGNATURE | TRUST_E_SUBJECT_FORM_UNKNOWN => match in_a_catalog(path) {
-            Some(true) => Signature::Signed,
-            Some(false) => Signature::Unsigned,
-            None => Signature::Unknown,
-        },
-        _ => Signature::Unknown,
+        (code, by)
     }
 }
 
-/// Whether one of the catalogs Windows holds lists this file. `None` when that
-/// could not be looked up.
+/// The name on the certificate of the first signer.
+///
+/// # Safety
+/// `state` is what `WinVerifyTrust` left, and is not closed yet.
 #[cfg(windows)]
-fn in_a_catalog(path: &Path) -> Option<bool> {
+unsafe fn signer(state: windows_sys::Win32::Foundation::HANDLE) -> Option<String> {
+    use windows_sys::Win32::Security::Cryptography::{
+        CertGetNameStringW, CERT_NAME_SIMPLE_DISPLAY_TYPE,
+    };
+    use windows_sys::Win32::Security::WinTrust::{
+        WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData,
+    };
+
+    // SAFETY: each pointer is Windows' own, checked, and lives as long as the
+    // state does. The length given is that of `name`.
+    unsafe {
+        let checked = WTHelperProvDataFromStateData(state);
+        if checked.is_null() {
+            return None;
+        }
+        let signer = WTHelperGetProvSignerFromChain(checked, 0, 0, 0);
+        if signer.is_null() {
+            return None;
+        }
+        let certificate = WTHelperGetProvCertFromChain(signer, 0);
+        if certificate.is_null() || (*certificate).pCert.is_null() {
+            return None;
+        }
+        let mut name = [0u16; 256];
+        let len = CertGetNameStringW(
+            (*certificate).pCert,
+            CERT_NAME_SIMPLE_DISPLAY_TYPE,
+            0,
+            std::ptr::null(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        );
+        // The length counts the NUL at the end.
+        let text = String::from_utf16_lossy(&name[..(len as usize).saturating_sub(1)]);
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        Some(text.trim().to_owned()).filter(|t| !t.is_empty())
+    }
+}
+
+/// Where Windows' catalogs of signed files have a file.
+#[cfg(windows)]
+enum Listing {
+    /// In this one, when it can be named.
+    In(Option<std::path::PathBuf>),
+    Nowhere,
+    /// Could not be looked up.
+    Unknown,
+}
+
+#[cfg(windows)]
+fn listing(path: &Path) -> Listing {
+    use std::os::windows::ffi::OsStringExt;
     use std::os::windows::io::AsRawHandle;
 
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
     use windows_sys::Win32::Security::Cryptography::Catalog::{
         CryptCATAdminAcquireContext2, CryptCATAdminCalcHashFromFileHandle2,
         CryptCATAdminEnumCatalogFromHash, CryptCATAdminReleaseCatalogContext,
-        CryptCATAdminReleaseContext,
+        CryptCATAdminReleaseContext, CryptCATCatalogInfoFromContext, CATALOG_INFO,
     };
 
-    let file = std::fs::File::open(path).ok()?;
+    let Ok(file) = std::fs::File::open(path) else {
+        return Listing::Unknown;
+    };
     // Catalogs list files by one of two hashes.
     for algorithm in ["SHA256", "SHA1"] {
         let name: Vec<u16> = algorithm.encode_utf16().chain([0]).collect();
@@ -244,7 +352,7 @@ fn in_a_catalog(path: &Path) -> Option<bool> {
             )
         };
         if ok == 0 {
-            return None;
+            return Listing::Unknown;
         }
         let mut hash = [0u8; 64];
         let mut len = hash.len() as u32;
@@ -258,7 +366,7 @@ fn in_a_catalog(path: &Path) -> Option<bool> {
                 hash.as_mut_ptr(),
                 0,
             ) != 0;
-            let listed = if hashed {
+            let found = if hashed {
                 let catalog = CryptCATAdminEnumCatalogFromHash(
                     admin,
                     hash.as_ptr(),
@@ -267,24 +375,32 @@ fn in_a_catalog(path: &Path) -> Option<bool> {
                     std::ptr::null_mut(),
                 );
                 if catalog != 0 {
+                    let mut info = CATALOG_INFO {
+                        cbStruct: size_of::<CATALOG_INFO>() as u32,
+                        ..Default::default()
+                    };
+                    let named = CryptCATCatalogInfoFromContext(catalog, &mut info, 0) != 0;
                     CryptCATAdminReleaseCatalogContext(admin, catalog, 0);
-                    Some(true)
+                    let name = info.wszCatalogFile;
+                    let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+                    Listing::In(named.then(|| std::ffi::OsString::from_wide(&name[..len]).into()))
+                } else if GetLastError() == ERROR_NOT_FOUND {
+                    Listing::Nowhere
                 } else {
-                    // Only "not found" means not listed. The catalog service
-                    // being off is not the same.
-                    (GetLastError() == ERROR_NOT_FOUND).then_some(false)
+                    // The catalog service being off is not "not listed".
+                    Listing::Unknown
                 }
             } else {
-                None
+                Listing::Unknown
             };
             CryptCATAdminReleaseContext(admin, 0);
-            listed
+            found
         };
-        if found? {
-            return Some(true);
+        if !matches!(found, Listing::Nowhere) {
+            return found;
         }
     }
-    Some(false)
+    Listing::Nowhere
 }
 
 #[cfg(all(test, windows))]
@@ -299,13 +415,39 @@ mod tests {
     #[test]
     fn a_build_of_this_test_is_not_signed() {
         let path = std::env::current_exe().unwrap();
-        assert_eq!(check(path.to_str().unwrap()), Signature::Unsigned);
+        let found = check(path.to_str().unwrap());
+        assert_eq!((found.signature, found.by), (Signature::Unsigned, None));
     }
 
     #[test]
-    fn windows_own_programs_are_signed() {
-        assert_eq!(check(&system(r"System32\notepad.exe")), Signature::Signed);
-        assert_eq!(check(&system(r"System32\svchost.exe")), Signature::Signed);
+    fn a_signed_program_names_who_signed_it() {
+        // The kernel carries its own signature, the others are in a catalog.
+        for file in ["ntoskrnl.exe", "notepad.exe", "svchost.exe"] {
+            let found = check(&system(&format!(r"System32\{file}")));
+            assert_eq!(found.signature, Signature::Signed, "{file}");
+            let by = found.by.unwrap_or_default();
+            assert!(by.starts_with("Microsoft Windows"), "{file}: {by:?}");
+        }
+    }
+
+    #[test]
+    fn the_page_is_told_a_name_or_a_note() {
+        let signed = Checked {
+            signature: Signature::Signed,
+            by: Some("Contoso".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&Publisher::from(signed)).unwrap(),
+            r#"{"by":"Contoso","note":null}"#
+        );
+        let unsigned = Checked {
+            signature: Signature::Unsigned,
+            by: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&Publisher::from(unsigned)).unwrap(),
+            r#"{"by":null,"note":"It is not signed by a publisher."}"#
+        );
     }
 
     #[test]
@@ -320,13 +462,14 @@ mod tests {
         std::fs::write(&path, bytes).unwrap();
         let found = check(path.to_str().unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(found, Signature::Broken);
+        assert_eq!((found.signature, found.by), (Signature::Broken, None));
     }
 
     #[test]
     fn nothing_is_said_of_what_cannot_be_read() {
-        assert_eq!(check(r"c:\no\such\file.exe"), Signature::Unknown);
-        assert_eq!(check(r"\\server\share\a.exe"), Signature::Unknown);
+        for path in [r"c:\no\such\file.exe", r"\\server\share\a.exe"] {
+            assert_eq!(check(path).signature, Signature::Unknown, "{path}");
+        }
         for path in [
             "//localhost/c$/Windows/notepad.exe",
             r"/\localhost\c$\Windows\notepad.exe",
