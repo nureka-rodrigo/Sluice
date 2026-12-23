@@ -16,8 +16,10 @@ use super::{
 
 pub(crate) const HOUR: i64 = 3_600;
 
-/// A query whose window starts within this many hours of now reads minutes.
-pub const MINUTE_TIER_HOURS: i64 = 24;
+/// A query whose window starts within this many seconds of now reads minutes.
+/// Half an hour over a day: the last 24 hours are asked for from a round time
+/// before that, and the window grows a little older while it is on show.
+const MINUTE_TIER: i64 = DAY + HOUR / 2;
 /// Minute rows are deleted past this age: a margin over the tier above, so a
 /// window that starts just inside it still has all its rows.
 pub const MINUTE_KEEP_HOURS: i64 = 25;
@@ -666,7 +668,7 @@ fn traffic_plan(q: &TrafficQuery) -> Result<Plan> {
 
     let tier = if q.bucket_secs >= DAY || q.start < q.now_secs - HOUR_TIER_DAYS * DAY {
         Tier::Day
-    } else if q.start < q.now_secs - MINUTE_TIER_HOURS * HOUR {
+    } else if q.start < q.now_secs - MINUTE_TIER {
         Tier::Hour
     } else {
         Tier::Minute
@@ -1044,6 +1046,29 @@ mod tests {
         assert_eq!(assert_adds_up(&u), 2 * (1_010 + 55 + 101 + 5 + 77));
         let busy: Vec<_> = u.buckets.iter().filter(|b| b.up + b.down > 0).collect();
         assert_eq!(busy.len(), 1); // one hour bucket holds both minutes
+    }
+
+    #[test]
+    fn the_last_24_hours_read_minutes_from_the_round_time_they_start_at() {
+        let mut store = Store::open_in_memory().unwrap();
+        // 24 hours before this is 12:04, and its five minutes start at 12:00.
+        let now = T0 + 5 * DAY + 12 * HOUR + 4 * MINUTE;
+        let start = now - DAY - 4 * MINUTE;
+        sample(&mut store, start);
+        sample(&mut store, start + 10 * MINUTE);
+
+        let u = store.query_traffic(&q(start, now, 300, now)).unwrap();
+
+        assert_eq!(u.bucket_secs, 300);
+        assert_eq!(u.buckets[0].start, start);
+        let busy: Vec<_> = u.buckets.iter().filter(|b| b.up + b.down > 0).collect();
+        assert_eq!(busy.len(), 2);
+
+        // Its first minutes alone, too.
+        let u = store
+            .query_traffic(&q(start, start + 5 * MINUTE, 60, now))
+            .unwrap();
+        assert_eq!((u.bucket_secs, u.buckets.len()), (60, 5));
     }
 
     #[test]
