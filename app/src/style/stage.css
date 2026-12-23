@@ -100,6 +100,11 @@
   font-size: 1.15rem;
   text-wrap: balance;
 }
+.bed .bed__also {
+  margin-top: -1rem;
+  color: var(--soft);
+  font-size: 1rem;
+}
 .bed .do {
   min-width: 9rem;
   min-height: 2.9rem;

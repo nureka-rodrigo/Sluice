@@ -6,7 +6,12 @@ interface Props {
   title: string;
   /** Under the title. */
   under?: JSX.Element;
+  /** The list goes on over the wall, as its rows have gates in it. */
+  gates?: boolean;
   bank: JSX.Element;
+  /** Under the bank, always in sight. */
+  foot?: JSX.Element;
+  onScroll?: (e: Event & { currentTarget: HTMLElement }) => void;
   children: JSX.Element;
 }
 
@@ -20,10 +25,15 @@ export default function Split(props: Props) {
             <div class="view__totals">{props.under}</div>
           </div>
         </header>
-        {props.children}
+        <div class="split__body" classList={{ "split__body--gates": props.gates }} onScroll={(e) => props.onScroll?.(e)}>
+          {props.children}
+        </div>
       </div>
-      <div class="split__bank onland" inert={covered()}>
-        {props.bank}
+      <div class="split__side">
+        <div class="split__bank onland" inert={covered()}>
+          {props.bank}
+        </div>
+        {props.foot}
       </div>
     </div>
   );

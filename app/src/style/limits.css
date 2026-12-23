@@ -1,0 +1,282 @@
+/* Limits: one row for each, with where its gate stands through the day, and the gate itself in the wall. */
+.limits {
+  --open: 2.5rem;
+  --plate: 0.85rem;
+  --what: minmax(15rem, 4fr);
+}
+:root[data-spacing="compact"] .limits {
+  --open: 1.7rem;
+  --plate: 0.7rem;
+}
+.limits__under {
+  font-size: 1.07rem;
+  color: var(--soft);
+}
+.limits__row {
+  display: grid;
+  grid-template-columns: var(--sea) var(--wall);
+  min-height: 6.1rem;
+}
+:root[data-spacing="compact"] .limits__row {
+  min-height: 4.4rem;
+}
+/* Water stands in the opening. */
+.limits .gate__opening {
+  background: var(--water);
+}
+.limits__on,
+.limits__heads {
+  display: grid;
+  grid-template-columns: var(--what) minmax(0, 7fr);
+  align-items: center;
+  gap: 0.7rem 2rem;
+  padding: 0 2.6rem 0 var(--side);
+}
+.limits__on {
+  border-bottom: 1px solid var(--line);
+}
+.limits__row:hover .limits__on,
+.limits__row--open .limits__on {
+  background: color-mix(in srgb, var(--line) 38%, transparent);
+}
+.limits__who {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+}
+.limits .appicon {
+  flex: none;
+}
+.limits__words {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  line-height: 1.32;
+}
+.limits__name {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 1.12rem;
+  font-weight: 540;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.limits__name:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.limits__holds {
+  color: var(--soft);
+  text-wrap: pretty;
+}
+
+/* The hours of the day, over all the rows. */
+.limits__heads {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  width: var(--sea);
+  height: 2rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--water);
+  color: var(--soft);
+}
+.limits__scale {
+  position: relative;
+  grid-column: 2;
+  height: 1.4em;
+}
+.limits__scale > * {
+  position: absolute;
+  translate: -50% 0;
+}
+.limits__scale > :first-child {
+  translate: 0 0;
+}
+.limits__scale > :last-child {
+  translate: -100% 0;
+}
+
+/* Where a gate stands through the day: down from the top, as in the wall. */
+.today {
+  position: relative;
+  display: block;
+  height: 1.9rem;
+  background: color-mix(in srgb, var(--line) 45%, transparent);
+}
+:root[data-spacing="compact"] .today {
+  height: 1.3rem;
+}
+.today__held {
+  position: absolute;
+  top: 0;
+  height: calc(100% * var(--depth));
+  min-height: 4px;
+  background: var(--gate);
+}
+/* It may never come to it. */
+.today--unsure .today__held {
+  border: 1.5px dashed var(--gate);
+  background: none;
+}
+/* Set, and not in effect. */
+.today--broken .today__held {
+  border: 1.5px solid var(--gate);
+  border-bottom: 0;
+  background: none;
+}
+/* Up to now. */
+.today__past {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--water) 68%, transparent);
+}
+.today__past::after {
+  content: "";
+  position: absolute;
+  inset: -4px -1px -4px auto;
+  width: 2px;
+  background: var(--ink);
+}
+.limits__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1.4rem;
+  margin: 0.4rem 0 0;
+}
+.limits__broken {
+  font-style: normal;
+  font-weight: 560;
+}
+.limits__amount {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.gauge {
+  width: 5.5rem;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--line);
+}
+.gauge > i {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--ink);
+}
+
+.limits > .do {
+  margin: 1.1rem 0 1.4rem var(--side);
+}
+.limits__others {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--sea);
+  padding: 1.5rem 2.6rem 0.7rem var(--side);
+  border-bottom: 1px solid var(--line);
+}
+.limits__title {
+  margin: 0;
+  font: 480 calc(1.5rem * var(--display-scale)) / 1.15 var(--display-font);
+}
+.limits [aria-label="Not limited"] .limits__row {
+  min-height: 4.9rem;
+}
+.limits__rest {
+  padding: 0.8rem var(--side) 1.4rem;
+}
+
+@container sheet (max-width: 48rem) {
+  .limits__on {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    padding-block: 0.8rem;
+  }
+  .limits__when {
+    padding-left: 3.1rem;
+  }
+  .limits__heads {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: calc(var(--side) + 3.1rem);
+  }
+  .limits__scale {
+    grid-column: 1;
+  }
+}
+
+/* The sets of limits. */
+.profiles {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.profiles__one {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 1rem;
+}
+.profiles__name {
+  overflow-wrap: anywhere;
+  font-size: 1.07rem;
+  font-weight: 540;
+}
+.profiles__acts {
+  display: flex;
+  gap: 0.5rem;
+}
+.profiles__acts .do {
+  min-height: 2.1rem;
+  padding-block: 0;
+}
+.profiles__note {
+  grid-column: 1 / -1;
+  color: var(--soft);
+}
+.keep {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+}
+.keep__label,
+.keep__note {
+  grid-column: 1 / -1;
+}
+.keep__label {
+  font-weight: 520;
+}
+.keep .keep__name {
+  width: 100%;
+}
+.keep__note--wrong {
+  color: var(--ink);
+  font-weight: 520;
+}
+
+@media (forced-colors: active) {
+  .today,
+  .gauge {
+    border: 1px solid GrayText;
+  }
+  .today__held,
+  .gauge > i {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .today__past {
+    background: none;
+    border-right: 2px solid Highlight;
+  }
+}

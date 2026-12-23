@@ -72,10 +72,11 @@ const capped = { blocked: false, active: false, up_bps: 250_000, cap_active: tru
 test("the header counts limits and never counts one that is off", () => {
   assert.equal(limitsNote(null), null);
   assert.equal(limitsNote(reply()), null);
-  assert.equal(limitsNote(reply(rule("a"), rule("b"), rule("c", capped))), "2 blocked · 1 capped");
+  assert.equal(limitsNote(reply(rule("a"), rule("b"), rule("c", capped))), "2 blocked, 1 capped");
   assert.equal(limitsNote(reply(rule("a", { active: false }))), "1 not in effect");
   assert.equal(limitsNote(reply(rule("a", { ...capped, cap_active: false }))), "1 not in effect");
-  assert.equal(limitsNote(reply(rule("a", { up_bps: 8_000, cap_active: true }))), "1 blocked · 1 capped");
+  // A block leaves nothing for its cap to hold back, so the numbers add up to the limits there are.
+  assert.equal(limitsNote(reply(rule("a", { up_bps: 8_000, cap_active: true }))), "1 blocked");
   // Both kinds off is one app that is not in effect.
   assert.equal(limitsNote(reply(rule("a", { active: false, up_bps: 8_000 }))), "1 not in effect");
 });

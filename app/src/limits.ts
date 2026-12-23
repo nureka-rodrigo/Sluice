@@ -47,11 +47,11 @@ export function withLimited(apps: AppStat[], reply: LimitsReply | null): AppStat
   return idle.length ? [...apps, ...idle] : apps;
 }
 
-/** The counts in the Top apps header, or `null` with no limits. A limit that is off is not counted as one. */
+/** How many limits do what, or `null` with none. A limit that is off is not counted as one. */
 export function limitsNote(reply: LimitsReply | null): string | null {
   const rules = reply?.rules ?? [];
   const blocked = rules.filter((r) => r.blocked && r.active).length;
-  const capped = rules.filter((r) => r.up_bps !== null && r.cap_active).length;
+  const capped = rules.filter((r) => r.up_bps !== null && r.cap_active && !(r.blocked && r.active)).length;
   const off = rules.filter(
     (r) => !r.waiting && ((r.blocked && !r.active) || (r.up_bps !== null && !r.cap_active)),
   ).length;
@@ -62,7 +62,7 @@ export function limitsNote(reply: LimitsReply | null): string | null {
     off ? `${off} not in effect` : "",
     waiting ? `${waiting} waiting` : "",
   ].filter(Boolean);
-  return parts.join(" · ") || null;
+  return parts.join(", ") || null;
 }
 
 /** Caps offered as one click, in bytes per second. */
@@ -250,7 +250,7 @@ export function lockdownText({ chosen, rules, problem }: LockdownView): string |
  * the first day after installing. */
 export function blockNewHelper(from: number | null | undefined, now = new Date()): string {
   const what =
-    "A program that goes online for the first time is blocked within a minute, until you press Unblock in Alerts. Programs that come with Windows or sit on a network share are not blocked. An update installed in a new folder can count as new.";
+    "A program that goes online for the first time is blocked within a minute, until you unblock it here or in the log. Programs that come with Windows or sit on a network share are not blocked. An update installed in a new folder can count as new.";
   if (!from) return what;
   return `${what} Starts ${alertWhen(from, now)}. Programs seen before then are allowed.`;
 }

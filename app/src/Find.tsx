@@ -1,7 +1,7 @@
 import { createEffect, onCleanup, onMount, Show } from "solid-js";
 import { list } from "./historyStore";
 import { CloseIcon, SearchIcon } from "./icons";
-import { closeApp, finding, iconsOnly, query, screen, setFinding, setLookOpen, setQuery, type Screen } from "./place";
+import { finding, iconsOnly, query, screen, setFinding, setQuery, startFind, type Screen } from "./place";
 
 /** What Find looks through on each screen. The others have nothing to narrow. */
 const LOOKS_FOR: Partial<Record<Screen, string>> = {
@@ -18,21 +18,12 @@ export default function Find() {
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k")) return;
       e.preventDefault();
-      open();
+      if (what()) startFind();
     };
     window.addEventListener("keydown", key);
     onCleanup(() => window.removeEventListener("keydown", key));
   });
   const what = () => (screen() === "history" ? LOOKS_IN[list()] : LOOKS_FOR[screen()]);
-  const open = () => {
-    if (!what()) return;
-    // The field is on the bank, under whatever lies there.
-    setLookOpen(false);
-    closeApp();
-    // With only icons on the bank this is what brings the field.
-    setFinding(true);
-    field?.select();
-  };
   // Over once something else is done than on the bank: a click there, when it has landed, as the bank
   // may fold and move what was clicked, or the keyboard going there.
   createEffect(() => {
@@ -40,7 +31,7 @@ export default function Find() {
     const elsewhere = (e: Event) => {
       if (e.type === "focusin" && !(e.target as Element).matches(":focus-visible")) return;
       // The path, as the click that opened Find was on an icon that is gone by now.
-      if (!e.composedPath().some((n) => n instanceof Element && n.matches(".onland, .lane"))) setFinding(false);
+      if (!e.composedPath().some((n) => n instanceof Element && n.matches(".onland, .lane, .limits"))) setFinding(false);
     };
     window.addEventListener("click", elsewhere);
     window.addEventListener("focusin", elsewhere);
@@ -54,7 +45,7 @@ export default function Find() {
       when={what() && !iconsOnly()}
       fallback={
         <Show when={what()}>
-          <button ref={icon} type="button" class="plain" aria-label={what()} aria-keyshortcuts="Control+K" title={what()} onClick={open}>
+          <button ref={icon} type="button" class="plain" aria-label={what()} aria-keyshortcuts="Control+K" title={what()} onClick={startFind}>
             <SearchIcon size={20} />
           </button>
         </Show>
@@ -88,7 +79,7 @@ export default function Find() {
             class="find__clear"
             aria-label="Clear"
             onClick={() => {
-              open();
+              startFind();
               setQuery("");
             }}
           >

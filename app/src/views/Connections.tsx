@@ -169,6 +169,7 @@ export default function Connections() {
   return (
     <Split
       title={title()}
+      onScroll={build}
       under={
         <Show when={connected() && frame() !== null}>
           <Rate bps={sums().down_bps} way="down" />
@@ -210,7 +211,6 @@ export default function Connections() {
         </>
       }
     >
-      <div class="split__body" onScroll={build}>
         <Show when={connected()} fallback={<Bed />}>
           <Show when={frame() !== null}>
             <div
@@ -241,7 +241,6 @@ export default function Connections() {
           </Show>
         </Show>
         <p class="unseen" role="status">{said()}</p>
-      </div>
     </Split>
   );
 }

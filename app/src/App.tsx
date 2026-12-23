@@ -1,21 +1,18 @@
-import { createEffect, createMemo, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 import AlertList from "./AlertList";
 import { alerts, clearAlerts, seeAll, watchAlerts } from "./alertsStore";
 import CapDialog from "./CapDialog";
-import { filterApps } from "./filter";
-import { icons } from "./iconStore";
-import { withLimited } from "./limits";
-import { limits, refreshLimits, setLimits } from "./limitsStore";
-import { connected, followService, snap, water } from "./liveStore";
+import { refreshLimits, setLimits } from "./limitsStore";
+import { connected, followService } from "./liveStore";
 import { shown } from "./look/lookStore";
-import { query, screen } from "./place";
+import { screen } from "./place";
 import { act, busy, followServiceState, last, service } from "./serviceStore";
 import Shell from "./Shell";
 import { applyTheme } from "./theme";
 import { setTheme } from "./themeStore";
-import Apps from "./views/Apps";
 import Connections from "./views/Connections";
 import History from "./views/History";
+import Limits from "./views/Limits";
 import Now from "./views/Now";
 import Settings from "./views/Settings";
 
@@ -55,9 +52,7 @@ export default function App() {
           <Connections />
         </Match>
         <Match when={screen() === "limits"}>
-          <Old>
-            <OldLimits />
-          </Old>
+          <Limits />
         </Match>
         <Match when={screen() === "log"}>
           <Old>
@@ -76,12 +71,6 @@ export default function App() {
 }
 
 const Old = (props: { children: JSX.Element }) => <div class="content old">{props.children}</div>;
-
-function OldLimits() {
-  const apps = createMemo(() => filterApps(withLimited(snap().apps, limits()), query()));
-  const spark = createMemo(() => new Map(water().streams.map((s) => [s.app, s.up.slice(-60).map((up, i) => up + s.down.slice(-60)[i])])));
-  return <Apps apps={apps()} query={query()} connected={connected()} icons={icons()} spark={spark()} />;
-}
 
 function OldLog() {
   createEffect(() => {

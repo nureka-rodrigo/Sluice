@@ -13,12 +13,15 @@ export function BedNote(props: { text: string; children?: JSX.Element }) {
   );
 }
 
-/** Says why there is no traffic to show, as long as nobody measures it. */
-export default function Bed() {
+/** Says why there is no traffic to show, as long as nobody measures it. `also` is what still holds without the service. */
+export default function Bed(props: { also?: string }) {
   return (
     <Show when={!connected() && serviceNote()}>
       {(note) => (
         <BedNote text={note().text}>
+          <Show when={props.also}>
+            <p class="bed__also">{props.also}</p>
+          </Show>
           <Show when={note().action}>
             {(a) => (
               <button type="button" class="do do--main" disabled={a().busy} onClick={() => void act(elevatedAction(a().kind, false), a().kind)}>

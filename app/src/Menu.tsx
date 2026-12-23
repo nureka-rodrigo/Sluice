@@ -4,6 +4,8 @@ import { ChevronIcon } from "./icons";
 
 interface Props {
   label: string;
+  /** What it is of, where the label alone does not say. */
+  name?: string;
   items: { label: string; onPick: () => void }[];
   disabled?: boolean;
 }
@@ -38,6 +40,7 @@ export default function Menu(props: Props) {
         ref={button}
         type="button"
         class="do menu__button"
+        aria-label={props.name}
         aria-haspopup="menu"
         aria-expanded={open()}
         aria-controls={open() ? id : undefined}
@@ -53,7 +56,7 @@ export default function Menu(props: Props) {
         <ChevronIcon size={18} />
       </button>
       <Show when={open()}>
-        <div class="menu__list" id={id} ref={menu} role="menu" aria-label={props.label} onKeyDown={key}>
+        <div class="menu__list" id={id} ref={menu} role="menu" aria-label={props.name ?? props.label} onKeyDown={key}>
           <For each={props.items}>
             {(item) => (
               <button

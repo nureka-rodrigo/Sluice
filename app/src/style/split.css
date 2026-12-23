@@ -15,6 +15,16 @@
   position: relative;
   overflow: hidden auto;
 }
+/* Its rows go on over the wall. The bar to scroll it with stands clear of the plates. */
+.split__body--gates {
+  z-index: 1;
+  width: calc(100% + var(--wall) + 24px);
+}
+.split__side {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+}
 .split__bank {
   overflow: hidden auto;
   padding: 0.7rem 1.4rem 1.6rem calc(var(--wall) + var(--side));

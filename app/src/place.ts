@@ -38,6 +38,15 @@ export function closeApp(): void {
   opener?.focus({ preventScroll: true });
 }
 
+/** Puts the keyboard into Find. With only icons on the bank this is what brings the field. */
+export function startFind(): void {
+  // The field is on the bank, under whatever lies there.
+  setLookOpen(false);
+  closeApp();
+  setFinding(true);
+  document.querySelector<HTMLInputElement>(".find input")?.select();
+}
+
 /** Whether something lies over the bank. All that is under it has to be `inert`. */
 export const covered = () => lookOpen() || opened() !== null;
 
