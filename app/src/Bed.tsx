@@ -13,8 +13,11 @@ export function BedNote(props: { text: string; children?: JSX.Element }) {
   );
 }
 
-/** Says why there is no traffic to show, as long as nobody measures it. `also` is what still holds without the service. */
-export default function Bed(props: { also?: string }) {
+/**
+ * Says why there is no traffic to show, as long as nobody measures it. `also` is what still holds without the
+ * service, and `promise` what to know before setting it up.
+ */
+export default function Bed(props: { also?: string; promise?: string }) {
   return (
     <Show when={!connected() && serviceNote()}>
       {(note) => (
@@ -28,6 +31,9 @@ export default function Bed(props: { also?: string }) {
                 {a().label}
               </button>
             )}
+          </Show>
+          <Show when={props.promise}>
+            <p class="bed__promise">{props.promise}</p>
           </Show>
         </BedNote>
       )}

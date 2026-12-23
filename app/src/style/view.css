@@ -1,5 +1,6 @@
 /* What a screen is laid out with: words on the water and on the bank, what it is about, and a foot. */
 .view {
+  position: relative;
   display: grid;
   grid-template-rows: auto minmax(13rem, 1fr) auto;
   height: 100%;

@@ -20,6 +20,7 @@ import { liveScene } from "../picture/scene";
 import { moved, type Stream } from "../picture/streams";
 import { sparkLine, tableRows } from "../picture/table";
 import { covered, iconsOnly, openApp, query } from "../place";
+import Primer from "../Primer";
 import Rate from "../Rate";
 import { service } from "../serviceStore";
 import Stage, { Lane, table, type Spot } from "../Stage";
@@ -79,6 +80,8 @@ export default function Now() {
     if (status() === null) return "";
     return connected() ? (sentence()?.text ?? "") : resting(service());
   };
+  /** Before the first setup there is one thing to do, and nothing to look at. */
+  const unset = () => service() === "not_installed" && !connected();
   const count = () => {
     if (!connected()) return "";
     const shown = table() ? list().length : claims().length;
@@ -89,7 +92,7 @@ export default function Now() {
   };
 
   return (
-    <div class="view">
+    <div class="view" classList={{ "view--unset": unset() }}>
       <div class="view__head">
         <div class="view__sea">
           <div class="view__words">
@@ -101,7 +104,9 @@ export default function Now() {
               </Show>
             </p>
           </div>
-          <PictureChoice />
+          <Show when={!unset()}>
+            <PictureChoice />
+          </Show>
         </div>
         <div class="view__land onland" inert={covered()}>
           <Show when={!iconsOnly()}>
@@ -119,7 +124,7 @@ export default function Now() {
         all={list()}
         heads={["Last minute", "Down", "Up", "Used today"]}
         count={count()}
-        over={<Bed />}
+        over={<Bed promise={unset() ? "What it counts stays on this PC." : undefined} />}
         onPick={(app) => app !== null && openApp(app, streams().get(app)?.name ?? "")}
       >
         {(spot) => (
@@ -133,9 +138,16 @@ export default function Now() {
       </Stage>
 
       <div class="view__foot">
-        <Facts today={today.data()} />
+        <div>
+          <Show when={!unset()}>
+            <Facts today={today.data()} />
+          </Show>
+        </div>
         <CutOff />
       </div>
+      <Show when={unset() && !covered() && !iconsOnly()}>
+        <Primer />
+      </Show>
     </div>
   );
 }

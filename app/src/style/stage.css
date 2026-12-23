@@ -105,6 +105,11 @@
   color: var(--soft);
   font-size: 1rem;
 }
+.bed .bed__promise {
+  margin-top: -0.4rem;
+  color: var(--water-soft);
+  font-size: 1rem;
+}
 .bed .do {
   min-width: 9rem;
   min-height: 2.9rem;

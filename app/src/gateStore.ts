@@ -1,6 +1,7 @@
 // Gates in motion: a plate being dragged, a change Windows is asked for, and all of them falling
 // when everything is cut off.
 import { createSignal } from "solid-js";
+import { learnGates } from "./gateHint.ts";
 import { gateOf, limitFrom, movedTo, sameLimit, SHUT, told, wholeOf, type GateView, type Limit } from "./gateRules.ts";
 import { limitable, limitOf } from "./limits.ts";
 import { changeLimit, limits, lockdown, pending } from "./limitsStore.ts";
@@ -47,5 +48,6 @@ export async function setLimit(app: string, name: string, to: WholeLimit): Promi
     undo: () => void setLimit(app, name, from),
   });
   setAsked(null);
+  if (done) learnGates();
   return done;
 }

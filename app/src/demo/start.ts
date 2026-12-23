@@ -8,6 +8,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { DaemonStatus } from "../types";
+import { setKnowsGates } from "../gateHint";
 import { LOOK_KEY } from "../look/look";
 import { saveAutoCheck } from "../update";
 import { createPc, NO_ANSWER, type Scene } from "./pc";
@@ -42,6 +43,8 @@ function start(): void {
   const scene = (wanted.get("demo") ?? "busy") as Scene;
   const pc = createPc({ now: Date.now(), scene });
   let connections = false;
+  // Only a PC that is new to Sluice has to be told what the gates are for.
+  setKnowsGates(scene !== "fresh" && scene !== "not_installed");
   // The offer only comes to those who asked Sluice to look for it.
   if (scene === "update") saveAutoCheck(localStorage, true);
 
