@@ -1,8 +1,8 @@
-import { createEffect, Match, onCleanup, onMount, Switch } from "solid-js";
+import { Match, onCleanup, onMount, Switch } from "solid-js";
 import { watchAlerts } from "./alertsStore";
-import { refreshLimits, setLimits } from "./limitsStore";
-import { connected, followService } from "./liveStore";
-import { screen } from "./place";
+import { followLimits } from "./limitsStore";
+import { followService } from "./liveStore";
+import { answerCalls, screen } from "./place";
 import { followServiceState } from "./serviceStore";
 import Shell from "./Shell";
 import Connections from "./views/Connections";
@@ -12,22 +12,12 @@ import Log from "./views/Log";
 import Now from "./views/Now";
 import Settings from "./views/Settings";
 
-/** How often the limits are read, so that a change made elsewhere shows. */
-const LIMITS_EVERY_MS = 5000;
-
 export default function App() {
   followService();
   followServiceState(() => screen() === "settings");
   onMount(() => onCleanup(watchAlerts()));
-  createEffect(() => {
-    if (!connected()) {
-      setLimits(null);
-      return;
-    }
-    void refreshLimits();
-    const timer = setInterval(() => void refreshLimits(), LIMITS_EVERY_MS);
-    onCleanup(() => clearInterval(timer));
-  });
+  followLimits();
+  answerCalls();
 
   return (
     <Shell>

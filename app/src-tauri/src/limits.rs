@@ -247,7 +247,7 @@ pub async fn lockdown_state() -> Result<Lockdown, String> {
 
 /// Make one change, with one UAC prompt while the service asks for approval.
 #[tauri::command]
-pub async fn limits_change(change: Change) -> Elevated {
+pub async fn limits_change(app: tauri::AppHandle, change: Change) -> Elevated {
     let Some(args) = arguments(&change) else {
         return Elevated::Failed { code: 2 };
     };
@@ -267,9 +267,9 @@ pub async fn limits_change(change: Change) -> Elevated {
             Ok(_) => {}
         }
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let app = std::env::current_exe().ok();
-        let beside = app.map(|app| elevate::daemon_next_to(&app));
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let exe = std::env::current_exe().ok();
+        let beside = exe.map(|exe| elevate::daemon_next_to(&exe));
         let registered = crate::service::registered_exe();
         match elevation_exe(cfg!(debug_assertions), registered, beside) {
             Some(exe) => elevate::run(&exe, &args, elevate::launch_elevated),
@@ -277,7 +277,9 @@ pub async fn limits_change(change: Change) -> Elevated {
         }
     })
     .await
-    .unwrap_or(Elevated::Failed { code: 0 })
+    .unwrap_or(Elevated::Failed { code: 0 });
+    crate::popup::take_focus(&app);
+    result
 }
 
 #[cfg(test)]

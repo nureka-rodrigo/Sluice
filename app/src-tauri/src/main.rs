@@ -9,6 +9,7 @@ mod export;
 mod icons;
 mod limits;
 mod lists;
+mod look;
 mod notify;
 mod ping;
 mod plan;
@@ -71,7 +72,7 @@ fn main() {
                 window.state::<daemon::ConnectionsTask>().stop();
             }
             if window.label() == popup::LABEL && matches!(event, WindowEvent::Focused(false)) {
-                popup::close_popup(window.app_handle().clone());
+                popup::on_blur(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -120,7 +121,10 @@ fn main() {
             autostart::autostart_state,
             autostart::autostart_set,
             prefs::prefs_get,
-            prefs::prefs_set_rate_unit
+            prefs::prefs_set_rate_unit,
+            prefs::prefs_set_tray_look,
+            look::window_tint,
+            look::fonts_list
         ])
         .build(tauri::generate_context!())
         .expect("error while running Sluice")

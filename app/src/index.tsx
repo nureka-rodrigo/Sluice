@@ -18,18 +18,19 @@ import "./style/log.css";
 import "./style/settings.css";
 import "./style/about.css";
 import "./style/look.css";
+import "./style/popup.css";
 import { keepsNativeMenu } from "./contextMenu";
 import { initLook } from "./look/lookStore";
 
+// The popup next to the clock is this same page in a window of its own.
+const isPopup = "__TAURI_INTERNALS__" in window && getCurrentWindow().label === "popup";
 // The CSP blocks inline scripts, so the look is applied here, before the first paint of the app.
-initLook();
+initLook(isPopup);
 
 // Hide the webview's right-click menu (Refresh, Save as, Print, Inspect) outside text fields.
 document.addEventListener("contextmenu", (e) => {
   if (!keepsNativeMenu(e.target as HTMLElement | null)) e.preventDefault();
 });
-// The tray's quick popup is this same page in a window of its own.
-const isPopup = "__TAURI_INTERNALS__" in window && getCurrentWindow().label === "popup";
 render(() => (isPopup ? <Popup /> : <App />), document.getElementById("root")!);
 
 // The window starts hidden so there is no blank frame while the page loads. Show it once the

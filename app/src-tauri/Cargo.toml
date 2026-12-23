@@ -38,6 +38,7 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 # CoInitializeEx for the icon worker thread (Com). In service.rs: the Service
 # Control Manager queries (Services). In elevate.rs: ShellExecuteExW with its
 # registry key type (Registry), and waiting for the elevated process (Threading).
+# In look.rs: the title bar (Dwm) and the fonts of this PC (Gdi).
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_NetworkManagement_IpHelper",
@@ -50,6 +51,7 @@ windows-sys = { workspace = true, features = [
   "Win32_Security_WinTrust",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
+  "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",

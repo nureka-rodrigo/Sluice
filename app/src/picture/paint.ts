@@ -10,6 +10,7 @@ import type { Lane } from "./lanes.ts";
 import { BEND, calm, fitScale, leave, stack, surface, through, turn, type Band, type Flow } from "./river.ts";
 import { reader, type Water } from "./streams.ts";
 import { dashes, ribbon } from "./strips.ts";
+import { chartSides, everyNth, fanWidth } from "./track.ts";
 import type { Mark } from "./times.ts";
 
 /** What the canvas needs to know of the look. */
@@ -109,10 +110,9 @@ const LOOK_MS = 400;
 
 /** The part of the canvas that time runs over. In the river, streams turn to their gates after it. */
 export function track(view: Pick<View, "picture" | "wall" | "ink" | "gates">): { from: number; to: number } {
-  const s = view.ink.scale;
-  if (view.picture === "chart") return { from: 78 * s, to: view.wall - 46 };
+  if (view.picture === "chart") return chartSides(view.wall, view.ink.scale);
   if (view.gates === null) return { from: 0, to: view.wall };
-  return { from: 0, to: view.wall - Math.min(215, Math.max(110, view.wall * 0.2)) };
+  return { from: 0, to: view.wall - fanWidth(view.wall) };
 }
 
 /** Room under the picture for the labels of the time axis. */
@@ -573,11 +573,11 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const y = v.height - 10 * s;
     c.font = labelFont();
     const wide = Math.max(0, ...v.marks.map((m) => c.measureText(m.text).width)) + 14 * s;
-    const apart = v.marks.length > 1 ? Math.abs(x(v.marks[1].t) - x(v.marks[0].t)) : Infinity;
-    const every = Math.max(1, Math.ceil(wide / apart));
+    const every = everyNth(wide, v.marks.length > 1 ? Math.abs(x(v.marks[1].t) - x(v.marks[0].t)) : 0);
     v.marks.forEach((m, i) => {
       const at = x(m.t);
-      if (i % every === 0 && at > wide / 2 && at < v.wall - wide / 2 + 7 * s) label(m.text, at, y, "center", true);
+      const half = c.measureText(m.text).width / 2;
+      if (i % every === 0 && at > half + 7 * s && at < v.wall - half) label(m.text, at, y, "center", true);
     });
   }
 
@@ -744,13 +744,14 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const rows = v.lanes.map((lane, i) => ({ p: places.get(lane.app)!, cap: v.gates?.[i].cap ?? null }));
     const scaleTo = topFor("bars", rows.reduce((n, { p, cap }) => Math.max(n, p.down, p.up, cap ?? 0), 0));
     const long = (rate: number) => ((rate * per) / scaleTo.top) * wide;
-    for (const value of steps(scaleTo)) {
-      const at = Math.round(base - long(value / per)) + 0.5;
+    const marks = [...steps(scaleTo)].map((value) => ({ value, at: Math.round(base - long(value / per)) + 0.5, text: axisRate(value, scaleTo.unitOf, unit) }));
+    c.font = labelFont();
+    const every = everyNth(Math.max(...marks.map((m) => c.measureText(m.text).width)) + 14 * s, base - marks[1].at);
+    marks.forEach(({ value, at, text }, i) => {
       rule(at, 0, at, v.height - footOf(ink));
-      const text = axisRate(value, scaleTo.unitOf, unit);
       if (value === 0) label(text, v.wall - 8, v.height - 10 * s, "right");
-      else label(text, at, v.height - 10 * s, "center");
-    }
+      else if (i % every === 0) label(text, at, v.height - 10 * s, "center");
+    });
     const h = 11 * s;
     for (const { p, cap } of rows) {
       c.globalAlpha = fade * p.dim;

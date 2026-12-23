@@ -1,8 +1,9 @@
 // The limits as Solid signals, and the Tauri calls around them.
 import { invoke } from "@tauri-apps/api/core";
-import { createSignal } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import { keepFocus } from "./focus.ts";
 import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, profileFailed, promptFailed, type LockdownView } from "./limits.ts";
+import { connected } from "./liveStore.ts";
 import { waitingText } from "./schedule.ts";
 import { showToast } from "./toastStore.ts";
 import type { Elevated, LimitChange, LimitsReply, LockdownRules } from "./types";
@@ -35,6 +36,22 @@ export async function refreshLimits(): Promise<void> {
     rules: rules ?? reply?.lockdown_state ?? was.rules,
     problem: reply?.problem ?? null,
   }));
+}
+
+/** How often the limits are read, so that a change made elsewhere shows. */
+const EVERY_MS = 5000;
+
+/** Reads the limits for as long as the calling component lives. */
+export function followLimits(): void {
+  createEffect(() => {
+    if (!connected()) {
+      setLimits(null);
+      return;
+    }
+    void refreshLimits();
+    const timer = setInterval(() => void refreshLimits(), EVERY_MS);
+    onCleanup(() => clearInterval(timer));
+  });
 }
 
 /** Make one change. `also` is added to what is said when it went through, as

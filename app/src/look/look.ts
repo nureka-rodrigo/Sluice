@@ -2,7 +2,7 @@
 // No Solid, DOM or Tauri imports, so Node can run the tests. The signal is in lookStore.ts.
 import { isHex } from "./colour.ts";
 import { ownPalette } from "./own.ts";
-import { colours, THEMES, themeOf, type Colours, type Mode } from "./themes.ts";
+import { colours, THEMES, themeOf, type Colours, type Mode, type Palette } from "./themes.ts";
 
 export const PICTURES = ["river", "chart", "bars", "table"] as const;
 export type Picture = (typeof PICTURES)[number];
@@ -85,6 +85,13 @@ export function pcFont(font: string): string | null {
 
 export function pcFontChoice(family: string): string {
   return PC_FONT + family;
+}
+
+/** The fonts to choose from on this PC. A chosen one that is gone stays among them, as it is what is set. */
+export function fontNames(installed: string[], font: string): string[] {
+  const chosen = pcFont(font);
+  if (chosen === null || installed.includes(chosen)) return installed;
+  return [...installed, chosen].sort((a, b) => a.localeCompare(b));
 }
 
 function isFont(v: unknown): v is string {
@@ -188,13 +195,12 @@ export interface Resolved {
   picture: Picture;
 }
 
+const paletteOf = (look: Look, mode: Mode): Palette =>
+  look.theme === "own" ? ownPalette(look.own.water, look.own.land, mode) : themeOf(look.theme)[mode];
+
 export function resolve(look: Look, pc: Surroundings): Resolved {
   const mode: Mode = look.mode === "windows" || pc.contrastTheme ? (pc.dark ? "dark" : "light") : look.mode;
-  const base = pc.contrastTheme
-    ? themeOf("ink")[mode]
-    : look.theme === "own"
-      ? ownPalette(look.own.water, look.own.land, mode)
-      : themeOf(look.theme)[mode];
+  const base = pc.contrastTheme ? themeOf("ink")[mode] : paletteOf(look, mode);
   return {
     mode,
     palette: colours(base),
@@ -204,4 +210,25 @@ export function resolve(look: Look, pc: Surroundings): Resolved {
     spacing: look.spacing,
     picture: look.picture,
   };
+}
+
+/** What the title bar of the window wears, or null to leave it to Windows. */
+export function titleTint(look: Look, pc: Surroundings): { water: string; ink: string; dark: boolean } | null {
+  if (pc.contrastTheme) return null;
+  const { mode, palette } = resolve(look, pc);
+  return { water: palette.water, ink: palette.ink, dark: mode === "dark" };
+}
+
+/** What the tray needs while there is no page: its colours for either taskbar, and the size of the popup's text. */
+export function trayLook(look: Look) {
+  const flow = (mode: Mode) => {
+    const { down, up } = paletteOf(look, mode);
+    return { down, up };
+  };
+  return { light: flow("light"), dark: flow("dark"), size: look.size };
+}
+
+/** The look for the popup next to the clock. It is too small for a table, and its few apps always have names. */
+export function forPopup(look: Look): Look {
+  return { ...look, picture: look.picture === "table" ? "bars" : look.picture, bank: "names" };
 }

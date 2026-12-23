@@ -1,6 +1,8 @@
 //! The tray icon's graph of the last minute: download up from the middle,
 //! upload down from it.
 
+use crate::look::{Flow, Rgb};
+
 /// Width and height in pixels.
 pub const SIZE: usize = 32;
 /// Seconds the icon covers.
@@ -14,12 +16,9 @@ const ROWS: u64 = (SIZE / 2) as u64;
 /// look like a flood.
 const FLOOR: u64 = 125_000;
 
-const DOWN: [u8; 4] = [0x7d, 0xb5, 0xff, 255];
-const UP: [u8; 4] = [0xff, 0xb4, 0x6b, 255];
-
 /// The graph of `(down, up)` bytes per second, oldest first, as RGBA. `None`
 /// when there is nothing to draw.
-pub fn render(samples: &[(u64, u64)]) -> Option<Vec<u8>> {
+pub fn render(samples: &[(u64, u64)], wears: Flow) -> Option<Vec<u8>> {
     let recent = &samples[samples.len().saturating_sub(SAMPLES)..];
     // Newest first, each bar the largest of its seconds.
     let bars: Vec<(u64, u64)> = recent
@@ -41,18 +40,18 @@ pub fn render(samples: &[(u64, u64)]) -> Option<Vec<u8>> {
         rows as usize
     };
     let mut image = vec![0; SIZE * SIZE * 4];
-    let mut paint = |x: usize, y: usize, colour: [u8; 4]| {
-        image[(y * SIZE + x) * 4..][..4].copy_from_slice(&colour);
+    let mut paint = |x: usize, y: usize, Rgb([r, g, b]): Rgb| {
+        image[(y * SIZE + x) * 4..][..4].copy_from_slice(&[r, g, b, 255]);
     };
     let middle = SIZE / 2;
     for (age, &(down, up)) in bars.iter().enumerate() {
         let left = 1 + (BARS - 1 - age) * 2;
         for x in left..left + 2 {
             for row in 0..height(down) {
-                paint(x, middle - 1 - row, DOWN);
+                paint(x, middle - 1 - row, wears.down);
             }
             for row in 0..height(up) {
-                paint(x, middle + row, UP);
+                paint(x, middle + row, wears.up);
             }
         }
     }
@@ -64,6 +63,12 @@ mod tests {
     use super::*;
 
     const CLEAR: [u8; 4] = [0, 0, 0, 0];
+    const WEARS: Flow = Flow {
+        down: Rgb([1, 2, 3]),
+        up: Rgb([4, 5, 6]),
+    };
+    const DOWN: [u8; 4] = [1, 2, 3, 255];
+    const UP: [u8; 4] = [4, 5, 6, 255];
 
     fn px(image: &[u8], x: usize, y: usize) -> [u8; 4] {
         image[(y * 32 + x) * 4..][..4].try_into().unwrap()
@@ -71,15 +76,15 @@ mod tests {
 
     #[test]
     fn quiet_has_no_graph() {
-        assert!(render(&[]).is_none());
-        assert!(render(&[(0, 0); 60]).is_none());
+        assert!(render(&[], WEARS).is_none());
+        assert!(render(&[(0, 0); 60], WEARS).is_none());
     }
 
     #[test]
     fn the_newest_second_is_on_the_right() {
         let mut samples = vec![(0, 0); 59];
         samples.push((1_000_000, 500_000));
-        let image = render(&samples).unwrap();
+        let image = render(&samples, WEARS).unwrap();
         assert_eq!(image.len(), 32 * 32 * 4);
         assert_eq!(px(&image, 29, 0), DOWN); // the peak fills the upper half
         assert_eq!(px(&image, 29, 23), UP); // half of it fills 8 rows
@@ -89,7 +94,7 @@ mod tests {
 
     #[test]
     fn a_trickle_stays_small_but_visible() {
-        let image = render(&[(100, 0)]).unwrap();
+        let image = render(&[(100, 0)], WEARS).unwrap();
         assert_eq!(px(&image, 29, 15), DOWN);
         assert_eq!(px(&image, 29, 14), CLEAR);
     }
@@ -98,8 +103,8 @@ mod tests {
     fn old_seconds_fall_off_and_huge_ones_fit() {
         let mut samples = vec![(u64::MAX, u64::MAX)];
         samples.extend([(0, 0); 60]);
-        assert!(render(&samples).is_none());
-        let image = render(&[(u64::MAX, u64::MAX); 60]).unwrap();
+        assert!(render(&samples, WEARS).is_none());
+        let image = render(&[(u64::MAX, u64::MAX); 60], WEARS).unwrap();
         assert_eq!(px(&image, 1, 0), DOWN);
         assert_eq!(px(&image, 29, 31), UP);
     }

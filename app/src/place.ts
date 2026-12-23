@@ -1,5 +1,6 @@
 // Where the user is: the screen, what is open on the bank, and what they are looking for.
-import { batch, createSignal } from "solid-js";
+import { batch, createSignal, onCleanup, onMount } from "solid-js";
+import { CALL_KEY, parseCall } from "./call";
 import { giveFocus } from "./focus";
 import { list } from "./historyStore";
 import { lockdown } from "./limitsStore";
@@ -83,6 +84,28 @@ export function go(to: Screen): void {
   });
   // What was clicked may be gone with its screen.
   queueMicrotask(() => giveFocus(null));
+}
+
+/** Shows the apps that the popup next to the clock asks for, now or later. */
+export function answerCalls(): void {
+  const answer = () => {
+    let called = null;
+    try {
+      called = parseCall(localStorage.getItem(CALL_KEY), Date.now());
+      localStorage.removeItem(CALL_KEY);
+    } catch {
+      // Nobody can call then.
+    }
+    if (called === null) return;
+    go("now");
+    openApp(called.app, called.name);
+  };
+  const heard = (e: StorageEvent) => e.key === CALL_KEY && e.newValue !== null && answer();
+  onMount(() => {
+    answer();
+    window.addEventListener("storage", heard);
+  });
+  onCleanup(() => window.removeEventListener("storage", heard));
 }
 
 const POINTED_MS = 1800;

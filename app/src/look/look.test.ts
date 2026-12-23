@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_LOOK, LOOK_KEY, OLD_THEME_KEY, parseLook, readLook, resolve, saveLook, themeWords, type Look } from "./look.ts";
+import { DEFAULT_LOOK, fontNames, forPopup, LOOK_KEY, OLD_THEME_KEY, parseLook, pcFontChoice, readLook, resolve, saveLook, themeWords, titleTint, trayLook, type Look } from "./look.ts";
 import { ownPalette } from "./own.ts";
 import { THEMES, themeOf } from "./themes.ts";
 
@@ -133,4 +133,33 @@ test("a look is told by its theme and whether it is light or dark", () => {
   assert.equal(themeWords(DEFAULT_LOOK), "Estuary, light or dark as in Windows");
   assert.equal(themeWords({ ...DEFAULT_LOOK, theme: "dusk", mode: "dark" }), "Dusk, dark");
   assert.equal(themeWords({ ...DEFAULT_LOOK, theme: "own", mode: "light" }), "Your own colours, light");
+});
+
+test("the title bar is water, and is left to Windows under a contrast theme", () => {
+  const dusk = { ...DEFAULT_LOOK, theme: "dusk", mode: "dark" as const };
+  const { water, ink } = themeOf("dusk").dark;
+  assert.deepEqual(titleTint(dusk, windows), { water, ink, dark: true });
+  assert.equal(titleTint(DEFAULT_LOOK, windows)?.dark, false);
+  assert.equal(titleTint(dusk, { ...windows, contrastTheme: true }), null);
+});
+
+test("the tray gets its colours for both taskbars, whatever the window shows", () => {
+  const { light, dark } = themeOf("dusk");
+  const want = { light: { down: light.down, up: light.up }, dark: { down: dark.down, up: dark.up }, size: 125 };
+  assert.deepEqual(trayLook({ ...DEFAULT_LOOK, theme: "dusk", mode: "dark", size: 125 }), want);
+  const own = { water: "#4070A0", land: "#A09040" };
+  assert.equal(trayLook({ ...DEFAULT_LOOK, theme: "own", own }).dark.up, ownPalette(own.water, own.land, "dark").up);
+});
+
+test("the popup is too small for a table, and always has names", () => {
+  assert.deepEqual(forPopup({ ...DEFAULT_LOOK, picture: "table", bank: "icons", size: 125 }), { ...DEFAULT_LOOK, picture: "bars", size: 125 });
+  assert.equal(forPopup({ ...DEFAULT_LOOK, picture: "chart" }).picture, "chart");
+});
+
+test("the fonts of this PC include the chosen one, even when it is gone", () => {
+  const installed = ["Arial", "Georgia", "Verdana"];
+  assert.deepEqual(fontNames(installed, "sluice"), installed);
+  assert.deepEqual(fontNames(installed, pcFontChoice("Georgia")), installed);
+  assert.deepEqual(fontNames(installed, pcFontChoice("Calibri")), ["Arial", "Calibri", "Georgia", "Verdana"]);
+  assert.deepEqual(fontNames([], pcFontChoice("Calibri")), ["Calibri"]);
 });

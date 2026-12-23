@@ -220,7 +220,7 @@
   -webkit-line-clamp: 1;
 }
 @container app (max-width: 19rem) {
-  .win:not(.win--icons) .lane__app .appicon {
+  .win:not(.win--icons, .win--popup) .lane__app .appicon {
     display: none;
   }
 }

@@ -3,6 +3,7 @@
 //! the app on its own.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +31,32 @@ const TIMED_OUT: u32 = 258;
 /// with room to spare.
 const RUN_LIMIT_MS: u32 = 120_000;
 
+/// Counts the elevated runs under way. The prompt of each takes the focus from
+/// whatever window asked for it.
+pub struct Prompts(AtomicUsize);
+
+/// One run, for as long as it lives.
+struct Prompt<'a>(&'a Prompts);
+
+pub static PROMPTS: Prompts = Prompts(AtomicUsize::new(0));
+
+impl Prompts {
+    pub fn up(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+
+    fn show(&self) -> Prompt<'_> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Prompt(self)
+    }
+}
+
+impl Drop for Prompt<'_> {
+    fn drop(&mut self) {
+        self.0 .0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// The result of a launch: `Ok` with the process's exit code, or `Err` with
 /// the shell's error code.
 pub fn classify(launch: Result<u32, u32>) -> Elevated {
@@ -55,6 +82,7 @@ pub(crate) fn run(
     if !exe.is_file() {
         return Elevated::NoDaemonExe;
     }
+    let _prompt = PROMPTS.show();
     classify(launch(exe, args))
 }
 
@@ -97,8 +125,8 @@ impl Action {
 /// exe next to the app, copying it to Program Files first if it is not
 /// already somewhere safe. The rest run the installed exe.
 #[tauri::command]
-pub async fn run_service_action(action: Action) -> Elevated {
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn run_service_action(app: tauri::AppHandle, action: Action) -> Elevated {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let exe = if action.runs_from_app_folder() {
             match std::env::current_exe() {
                 Ok(app) => Some(daemon_next_to(&app)),
@@ -113,7 +141,9 @@ pub async fn run_service_action(action: Action) -> Elevated {
         }
     })
     .await
-    .unwrap_or(Elevated::Failed { code: 0 })
+    .unwrap_or(Elevated::Failed { code: 0 });
+    crate::popup::take_focus(&app);
+    result
 }
 
 /// Run `exe` with `args` under the `runas` verb, hidden, and wait for it.
@@ -220,6 +250,18 @@ mod tests {
         });
         assert_eq!(result, Elevated::Done);
         assert_eq!(seen.into_inner(), Some((here, "start".to_string())));
+    }
+
+    #[test]
+    fn a_prompt_counts_until_its_run_is_over() {
+        let prompts = Prompts(AtomicUsize::new(0));
+        assert!(!prompts.up());
+        let first = prompts.show();
+        let second = prompts.show();
+        drop(first);
+        assert!(prompts.up());
+        drop(second);
+        assert!(!prompts.up());
     }
 
     #[test]

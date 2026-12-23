@@ -610,7 +610,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
       case "save_export":
       case "list_fetch":
       case "window_tint":
-      case "prefs_set_tray_colors": return null;
+      case "prefs_set_tray_look": return null;
       case "fonts_list": return ["Aptos", "Arial", "Bahnschrift", "Calibri", "Cambria", "Candara", "Comic Sans MS", "Consolas", "Constantia", "Corbel", "Georgia", "Ink Free", "Segoe Print", "Segoe UI", "Sitka Text", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
       case "plugin:app|version": return "0.16.0";
       default: return NO_ANSWER;

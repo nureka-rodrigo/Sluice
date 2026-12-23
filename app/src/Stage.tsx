@@ -62,6 +62,8 @@ interface Props {
   /** A click on the picture takes the moment, whatever it is on. */
   takesTime?: boolean;
   onPick: (key: string | null, t: number | null) => void;
+  /** Shows the rest of the rows. By itself it turns the picture into the table. */
+  onMore?: () => void;
   children: (spot: Spot) => JSX.Element;
 }
 
@@ -235,7 +237,7 @@ export default function Stage(props: Props) {
             style={{ "--shown": keys().length }}
             aria-label={`Show ${more()} more`}
             inert={covered()}
-            onClick={() => changeLook({ picture: "table" })}
+            onClick={() => (props.onMore ? props.onMore() : changeLook({ picture: "table" }))}
           >
             {iconsOnly() ? `+${more()}` : `and ${more()} more`}
           </button>
