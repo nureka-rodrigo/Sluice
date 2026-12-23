@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2](https://github.com/nureka-rodrigo/Sluice/compare/v1.0.1...v1.0.2) (2026-12-23)
+
+
+### Performance
+
+* **app:** use less memory while the window is open ([#89](https://github.com/nureka-rodrigo/Sluice/issues/89)) ([4192cb1](https://github.com/nureka-rodrigo/Sluice/commit/4192cb115a177f3054db0d0664384c03c0681fe9))
+
 ## [1.0.1](https://github.com/nureka-rodrigo/Sluice/compare/v1.0.0...v1.0.1) (2026-12-23)
 
 
