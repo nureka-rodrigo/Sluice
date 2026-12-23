@@ -122,13 +122,15 @@ These are a list on the water and what goes with it on the bank, each with its o
 - **The line** is drawn as this PC, the router and the internet on one line, which is broken where the answers end. Under it is the last hour, with the minutes in which pings were lost in ink.
 - **Limits:** every limit is a row that ends at its gate in the wall. Beside the name a band shows where that gate stands from midnight to midnight, hanging from the top like the plate: a cap is less deep than a block, hours behind us are pale, a limit that waits for an amount is an outline. Under it are the words, "Off until 17:00" or "On all the time", and a gauge for the amount. "Limit another app" lists the apps without a limit, in the same rows with the same gates. A row stays while its gate is in use, also when its limit is taken off. Blocking of new programs, limit profiles, the admin approval switch and "Cut everything off" are on the bank.
 - **Log:** alerts on a line through each day, with a filled mark for those that are new since the last visit. The kinds, silenced programs and "Clear the log", which asks first, are on the bank.
-- **Settings:** sections on the water. The service and its state on the bank.
-- **Find** (Ctrl+K): narrows the current screen as you type, and jumps to an app, a screen or a setting.
+- **Settings:** one page on the water, with the name of each part in the margin: Look, Window, Notifications, Data plan, Wi-Fi safety, Lists, Your history, Updates. The service with its state and what can be done with it is on the bank, and "Support Sluice" under it. Settings that belong to another screen stay there (block new programs, profiles and admin approval on Limits, the line on Connections). A question in ink comes before uninstalling. The colour of the gates is only for limits, so no other button wears it.
+- **Find** (Ctrl+K): narrows the current screen as you type. Under the field it offers what else the words can lead to: apps of the last month, screens and settings, at most seven, best match first. The arrow keys and Enter open one, and the setting it leads to is marked for a moment. Apps that are on the bank anyway are not offered twice, but Enter opens them.
 
 ### 4.8 States
 
-- **No service yet, or stopped:** the river bed is dry. One sentence says why, one button sets it up or starts it. Nothing else competes with it.
-- **Another version of the service, an update:** a strip on the water under the bar.
+- **No service yet, or stopped:** the river bed is dry. One sentence says why, one button sets it up or starts it. Nothing else competes with it. On the very first open the bank has no apps to list, so it shows what the wall is for: an open, a lowered and a shut gate with their water, and how to move one. Once traffic flows, a note above the apps says it again until "Got it" or the first gate that is moved.
+- **Another version of the service:** said in the same place, with "Update the service" where the service is the older one.
+- **An update of Sluice:** a strip on the water under the bar. The log has the note about the service there too, as the log is kept without it.
+- **A message** after a change stays for some seconds, longer while it is pointed at or has the keyboard. The keyboard always goes back to where it was, and never to nowhere.
 - **Everything cut off:** all gates are shut, the headline says so, and the button turns into "Let traffic through". Cutting off keeps its confirmation, because remote desktop is cut as well.
 - **Nothing on the network:** "The network is quiet".
 
