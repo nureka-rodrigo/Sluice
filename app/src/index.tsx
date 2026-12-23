@@ -19,6 +19,7 @@ import "./style/about.css";
 import "./style/look.css";
 import "./style/popup.css";
 import { keepsNativeMenu } from "./contextMenu";
+import { watchFocus } from "./focus";
 import { initLook } from "./look/lookStore";
 
 // The popup next to the clock is this same page in a window of its own.
@@ -30,6 +31,7 @@ initLook(isPopup);
 document.addEventListener("contextmenu", (e) => {
   if (!keepsNativeMenu(e.target as HTMLElement | null)) e.preventDefault();
 });
+watchFocus();
 render(() => (isPopup ? <Popup /> : <App />), document.getElementById("root")!);
 
 // The window starts hidden so there is no blank frame while the page loads. Show it once the

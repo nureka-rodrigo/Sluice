@@ -131,7 +131,7 @@ export function calmRates(was: Calm | null, now: Connection[]): Calm {
 const whereOf = (c: Connection): Where => (c.remote_ip === null ? "listening" : (c.scope ?? "internet"));
 
 /**
- * Rows matching the text (app name or path, host, address or country, ignoring case and surrounding
+ * Rows matching the text (app name, as it is and as Sluice says it, or path, host, address or country, ignoring case and surrounding
  * spaces) and the filters. Returns `rows` itself when nothing is filtered.
  */
 export function filterConnections(rows: Connection[], q: Filter): Connection[] {
@@ -141,7 +141,7 @@ export function filterConnections(rows: Connection[], q: Filter): Connection[] {
     if (q.proto !== "all" && c.transport !== q.proto) return false;
     if (q.where !== "all" && whereOf(c) !== q.where) return false;
     if (text === "") return true;
-    return [c.name, c.app, c.host, c.remote_ip, c.country, c.country && countryName(c.country), ...(c.services ?? [])].some(
+    return [c.name, plainName(c.app, c.name), c.app, c.host, c.remote_ip, c.country, c.country && countryName(c.country), ...(c.services ?? [])].some(
       (s) => !!s && s.toLowerCase().includes(text),
     );
   });

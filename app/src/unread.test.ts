@@ -37,8 +37,9 @@ test("what is remembered does not grow with every alert that ever was", () => {
 test("the first time, only the last day counts as news", () => {
   const now = 2_000_000;
   const all = [alert(9, now - 60), alert(8, now - DAY + 60), alert(7, now - DAY - 60), alert(2, now - 9 * DAY)];
-  assert.deepEqual(ids(unread(all, startReading(all, now))), [9, 8]);
-  assert.deepEqual(unread([], startReading([], now)), []);
+  assert.deepEqual(ids(unread(all, startReading(all, now)!)), [9, 8]);
+  // An empty list may only mean that the service has not answered yet, so nothing starts with it.
+  assert.equal(startReading([], now), null);
 });
 
 test("what was saved is read back, and damage counts as nothing saved", () => {

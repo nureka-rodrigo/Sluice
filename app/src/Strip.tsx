@@ -1,6 +1,8 @@
 // What needs attention whatever the screen: a newer version, or a service that is not there.
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { CutOffStrip } from "./CutOff";
 import { screen } from "./place";
+import { saysCutOff } from "./screens";
 import { act, serviceNote } from "./serviceStore";
 import { elevatedAction } from "./settings";
 import { autoCheck, checkOnOpen, openReleasePage, putOfferAway } from "./updateStore";
@@ -18,6 +20,9 @@ export default function Strip() {
   const note = () => (screen() === "log" ? serviceNote() : null);
   return (
     <div>
+      <Show when={saysCutOff(screen())}>
+        <CutOffStrip />
+      </Show>
       <Show when={note()}>
         {(n) => (
           <div class="strip" role="status">

@@ -13,5 +13,8 @@ export const SCREENS: { screen: Screen; label: string; words: string }[] = [
   { screen: "settings", label: "Settings", words: "options preferences" },
 ];
 
+/** Whether being cut off has to be said above it. The others have it on their bank, with the way back. */
+export const saysCutOff = (screen: Screen) => screen !== "now" && screen !== "limits";
+
 /** Whether all that is on its bank has an icon to go by. The names of hosts and types have none. */
 export const hasSigns = (screen: Screen, list: List) => screen !== "history" || list === "apps";

@@ -22,6 +22,7 @@ import {
   whereCounts,
   type Filter,
 } from "./connections.ts";
+import { plainName } from "./names.ts";
 import type { ConnState, Connection } from "./types.ts";
 
 const ALL: Filter = { text: "", where: "all", proto: "all" };
@@ -335,4 +336,11 @@ test("an app's open connections, the busiest first", () => {
   ];
   const open = openOf([conn({ app: "b" }), ...mine], "a");
   assert.deepEqual(open.map((c) => c.local_port), [3, 1]);
+});
+
+test("the search finds a program by the plain name that Sluice gives it", () => {
+  const rows = [conn({ name: "svchost.exe", app: "c:\\windows\\system32\\svchost.exe" }), conn({ name: "Chrome", app: "c:\\chrome.exe" })];
+  const plain = plainName(rows[0].app, rows[0].name);
+  assert.equal(plain, "Windows services");
+  assert.equal(filterConnections(rows, { ...ALL, text: plain }).length, 1);
 });

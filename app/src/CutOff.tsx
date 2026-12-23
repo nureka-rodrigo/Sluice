@@ -9,10 +9,32 @@ import { service } from "./serviceStore";
 
 const cut = (on: boolean) => void changeLimit({ kind: "lockdown", on }, "");
 
+// Chosen and not in the firewall: it can be tried again or dropped.
+const missing = () => lockdown().chosen === true && lockdown().rules === "off";
+
+/** That everything is cut off, on the screens that do not have it on their bank. */
+export function CutOffStrip() {
+  return (
+    <Show when={lockdownText(lockdown())}>
+      {(said) => (
+        <div class="strip" role="status">
+          <p>{said()}</p>
+          <Show when={missing()}>
+            <button type="button" class="do do--gate" disabled={pending() !== null} onClick={() => cut(true)}>
+              Try again
+            </button>
+          </Show>
+          <button type="button" class="do" classList={{ "do--gate": !missing() }} disabled={pending() !== null} onClick={() => cut(false)}>
+            {missing() ? "Turn off" : "Let traffic through"}
+          </button>
+        </div>
+      )}
+    </Show>
+  );
+}
+
 export default function CutOff() {
   const said = createMemo(() => lockdownText(lockdown()));
-  // Chosen and not in the firewall: it can be tried again or dropped.
-  const missing = () => lockdown().chosen === true && lockdown().rules === "off";
   return (
     <div class="cutoff onland" inert={covered()}>
       <Show

@@ -20,6 +20,32 @@ export function keepFocus(instead?: () => HTMLElement): () => void {
   };
 }
 
+const CONTROL = 'button:enabled, a[href], input:enabled, select:enabled, [tabindex="0"]';
+/** Whoever gives the keyboard on by itself has done so by then. */
+const SETTLED_MS = 60;
+
+/** From now on, a button that does away with itself, as "Dismiss" does, leaves the keyboard to what is nearest. */
+export function watchFocus(): void {
+  let had: HTMLElement | null = null;
+  let around: HTMLElement[] = [];
+  document.addEventListener("focusin", (e) => {
+    had = e.target as HTMLElement;
+    around = [];
+    for (let el = had.parentElement; el !== null && !el.matches(".win, .popup, body"); el = el.parentElement) around.push(el);
+  });
+  const gone = () => nobody() && had !== null && !had.isConnected;
+  const usable = (el: HTMLElement) => el.checkVisibility() && el.closest("[inert]") === null;
+  new MutationObserver(() => {
+    if (!gone()) return;
+    setTimeout(() => {
+      if (!gone()) return;
+      const near = around.filter((el) => el.isConnected).flatMap((el) => [...el.querySelectorAll<HTMLElement>(CONTROL)].find(usable) ?? []);
+      had = null;
+      giveFocus(near[0]);
+    }, SETTLED_MS);
+  }).observe(document.body, { childList: true, subtree: true });
+}
+
 const ROW = '[role="row"], [role="listitem"], li';
 
 /** In a list the arrow keys go up and down, to the same button of the next row that has one. */

@@ -330,6 +330,14 @@ output {
   translate: -50% 0;
   animation: surface 0.22s var(--glide);
 }
+.message > span {
+  /* A name may be one long word. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.message > button {
+  flex: none;
+}
 .message--error::before {
   content: "";
   align-self: stretch;

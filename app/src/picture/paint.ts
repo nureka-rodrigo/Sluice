@@ -753,7 +753,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const long = (rate: number) => ((rate * per) / scaleTo.top) * wide;
     const marks = [...steps(scaleTo)].map((value) => ({ value, at: Math.round(base - long(value / per)) + 0.5, text: axisRate(value, scaleTo.unitOf, unit) }));
     c.font = labelFont();
-    const every = everyNth(Math.max(...marks.map((m) => c.measureText(m.text).width)) + 14 * s, base - marks[1].at);
+    const every = everyNth(Math.max(...marks.map((m) => c.measureText(m.text).width)) + 14 * s, long(scaleTo.step / per));
     marks.forEach(({ value, at, text }, i) => {
       rule(at, 0, at, v.height - footOf(ink));
       if (value === 0) label(text, v.wall - 8, v.height - 10 * s, "right");

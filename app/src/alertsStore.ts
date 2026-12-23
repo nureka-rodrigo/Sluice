@@ -24,7 +24,7 @@ function stored(): string | null {
   }
 }
 
-// `null` until the first list came, on a PC where nothing was saved.
+// `null` until the first alerts came, on a PC where nothing was saved.
 const [seen, setSeen] = createSignal<Read | null>(parseRead(stored()));
 
 function see(next: Read): void {
@@ -48,7 +48,8 @@ export const seeAll = () => see(readAll(seen() ?? NOTHING_READ, alerts()));
 async function read(): Promise<void> {
   try {
     const next = await invoke<Alert[]>("alerts_list");
-    if (seen() === null) see(startReading(next, Date.now() / 1000));
+    const start = seen() === null ? startReading(next, Date.now() / 1000) : null;
+    if (start) see(start);
     setAlerts((prev) => keepRows(prev, next));
     setMuted(await invoke<string[]>("alerts_muted"));
   } catch {

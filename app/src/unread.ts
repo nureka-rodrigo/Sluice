@@ -30,8 +30,12 @@ export function readAll(read: Read, alerts: Alert[]): Read {
   return below === read.below && read.ids.length === 0 ? read : { below, ids: [] };
 }
 
-/** Where to start on a PC that has alerts from before: the last day is news and the rest is not. */
-export function startReading(alerts: Alert[], nowS: number): Read {
+/**
+ * Where to start on a PC that has alerts from before: the last day is news and the rest is not. `null`
+ * without any, as the list is empty too while the service has not answered yet.
+ */
+export function startReading(alerts: Alert[], nowS: number): Read | null {
+  if (alerts.length === 0) return null;
   return readAll(NOTHING_READ, alerts.filter((a) => a.at < nowS - DAY));
 }
 
