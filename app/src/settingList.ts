@@ -33,7 +33,7 @@ export const SETTINGS = {
   look: { label: "Look", words: "appearance", part: "Look", where: "look" },
   theme: { label: "Theme", words: "dark light mode night colours colors contrast", part: "Look", where: "look" },
   picture: { label: "Picture", words: "river chart bars table graph", part: "Look", where: "look" },
-  font: { label: "Font", words: "typeface letters legible", part: "Look", where: "look" },
+  font: { label: "Font", words: "typeface letters legible installed", part: "Look", where: "look" },
   size: { label: "Text size", words: "zoom scale bigger larger smaller", part: "Look", where: "look" },
   spacing: { label: "Spacing", words: "compact roomy dense", part: "Look", where: "look" },
   motion: { label: "Motion", words: "animation still calm", part: "Look", where: "look" },

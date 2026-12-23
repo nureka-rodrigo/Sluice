@@ -7,6 +7,7 @@ import { DEFAULT_LOOK, FONTS, PICTURES, SIZE, type Look, type ModeChoice, type M
 import { changeLook, look, shown } from "./look/lookStore";
 import { ownPalette } from "./look/own";
 import { THEMES, type Palette } from "./look/themes";
+import PcFont from "./PcFont";
 import { setLookOpen } from "./place";
 import { chooseRateUnit, rateUnit } from "./rateUnitStore";
 import type { SettingId } from "./settingList";
@@ -37,6 +38,8 @@ const MOTION_NOTES: Record<MotionChoice, string> = {
   calm: "The river flows without the lines on it.",
   still: "The picture changes once a second and nothing glides.",
 };
+/** Shows the figures of a font. */
+const SAMPLE = "24.8 Mbps";
 const UNITS: { value: RateUnit; label: string }[] = [
   { value: "bits", label: "Bits per second" },
   { value: "bytes", label: "Bytes per second" },
@@ -84,20 +87,23 @@ export default function LookPanel() {
           <Choice name="look-picture" label="Picture" options={PICTURE_NAMES} value={look().picture} onPick={(picture) => changeLook({ picture })} />
         </Part>
         <Part title="Font" setting="font">
-          <div class="fonts" role="radiogroup" aria-label="Font">
-            <For each={Object.entries(FONTS)}>
-              {([key, font]) => (
-                <label class="fonts__one">
-                  <input type="radio" class="unseen" name="look-font" checked={look().font === key} onChange={() => changeLook({ font: key })} />
-                  <span class="fonts__face" style={{ "font-family": font.text }}>
-                    {font.name}
-                    <span class="fonts__figures" style={{ "font-family": font.display, "font-size": `${1.3 * font.displayScale}rem` }}>
-                      24.8 Mbps
+          <div class="fonts">
+            <div role="radiogroup" aria-label="Font">
+              <For each={Object.entries(FONTS)}>
+                {([key, font]) => (
+                  <label class="fonts__one">
+                    <input type="radio" class="unseen" name="look-font" checked={look().font === key} onChange={() => changeLook({ font: key })} />
+                    <span class="fonts__face" style={{ "font-family": font.text }}>
+                      {font.name}
+                      <span class="fonts__figures" style={{ "font-family": font.display, "font-size": `${1.3 * font.displayScale}rem` }}>
+                        {SAMPLE}
+                      </span>
                     </span>
-                  </span>
-                </label>
-              )}
-            </For>
+                  </label>
+                )}
+              </For>
+            </div>
+            <PcFont sample={SAMPLE} />
           </div>
           <label class="slider" data-setting="size">
             <span class="slider__what">Text size</span>

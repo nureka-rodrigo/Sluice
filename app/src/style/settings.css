@@ -131,13 +131,29 @@ select.field__in {
     display: grid;
     gap: 2px;
   }
+  /* What base.css says of every other scrollbar does not get in here. */
+  select.field__in::picker(select)::-webkit-scrollbar {
+    width: 12px;
+  }
+  select.field__in::picker(select)::-webkit-scrollbar-track {
+    background: none;
+  }
+  select.field__in::picker(select)::-webkit-scrollbar-button {
+    display: none;
+  }
+  select.field__in::picker(select)::-webkit-scrollbar-thumb {
+    min-height: 48px;
+    border: 4px solid transparent;
+    border-radius: 6px;
+    background: var(--thumb) padding-box;
+  }
   select.field__in--days::picker(select):popover-open {
     grid-template-columns: repeat(7, 2.5rem);
   }
   select.field__in--hours::picker(select):popover-open {
     grid-template-columns: repeat(4, 4rem);
   }
-  select.field__in option {
+  select.field__in option:not([hidden]) {
     display: grid;
     place-items: center;
     min-height: 2.2rem;

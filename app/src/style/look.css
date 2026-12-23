@@ -141,6 +141,50 @@
   outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
+/* The last row is a list that opens. With a font of this PC chosen it looks like the chosen row. */
+.fonts__pc {
+  position: relative;
+  border-top: 1px solid var(--line);
+}
+.fonts__pc:hover {
+  background: color-mix(in srgb, var(--line) 40%, transparent);
+}
+.fonts__pc.fonts__pc--chosen {
+  background: var(--ink);
+  color: var(--ground);
+}
+.fonts__pc select.field__in {
+  width: 100%;
+  height: auto;
+  min-height: 2.35rem;
+  padding: 0.35rem 0.85rem;
+  border: 0;
+  background: none;
+}
+.fonts__pc--chosen select.field__in::picker-icon {
+  border-color: currentColor;
+}
+.fonts__pc > .fonts__figures {
+  position: absolute;
+  top: 50%;
+  right: 2.4rem;
+  font-size: 1.15rem;
+  pointer-events: none;
+  translate: 0 -50%;
+}
+.fonts__pc select.field__in::picker(select) {
+  max-height: 21rem;
+  font-size: 1.07rem;
+}
+.fonts__pc select.field__in option {
+  place-items: center start;
+  padding: 0 0.8rem;
+}
+/* Fonts are only read for the names in sight, as a PC may have hundreds. */
+.fonts__pc select.field__in option:not([hidden]) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2.2rem;
+}
 
 .slider {
   display: grid;
