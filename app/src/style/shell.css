@@ -6,6 +6,8 @@
   --bank-strip: 4.4rem;
   --bank: round(calc(var(--bank-open) * (1 - var(--strip)) + var(--bank-strip) * var(--strip)), 1px);
   --sea: calc(100vw - var(--bank) - var(--wall));
+  /* The water beside an open bank, for text that keeps its size when the bank folds. */
+  --sea-open: calc(100vw - var(--bank-open) - var(--wall) - var(--side) - 1.4rem);
   transition: --strip 0.32s var(--glide);
   container: win / inline-size;
   display: grid;

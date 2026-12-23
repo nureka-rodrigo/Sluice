@@ -6,7 +6,7 @@
 }
 /* Next to two rows of choices, the title keeps to one line. */
 .history .view__title {
-  font-size: calc(clamp(1.6rem, 3.6cqi, 2.6rem) * var(--display-scale));
+  font-size: calc(clamp(1.6rem, var(--sea-open) * 0.036, 2.6rem) * var(--display-scale));
 }
 @container win (max-width: 62rem) {
   .history .view__sea {
@@ -157,6 +157,26 @@
 /* The strip under the picture. */
 .history__foot {
   align-items: start;
+  /* As in the head, the second row is what the bank needs more. */
+  grid-template-rows: minmax(4.4rem, auto) 1fr;
+  min-height: 0;
+  transition: grid-template-rows 0.32s var(--glide);
+}
+.win--icons .history__foot {
+  grid-template-rows: minmax(4.4rem, auto) 0fr;
+}
+/* No higher than its rows, or what is out of sight would give the page a scroll bar. */
+.history__land {
+  grid-area: 1 / 2 / 3;
+  align-self: stretch;
+  min-height: 0;
+  overflow: clip;
+}
+.win--icons .history__land {
+  visibility: hidden;
+}
+.history__land > .scopes {
+  min-width: calc(var(--bank-open) + var(--wall));
 }
 .scrub {
   display: grid;

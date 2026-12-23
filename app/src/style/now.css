@@ -70,6 +70,10 @@
   gap: 0.6rem;
   padding: 0.6rem 1.4rem 0.9rem calc(var(--wall) + var(--side));
 }
+/* As wide as it will be while the bank opens, or its words would take more lines for a moment. */
+.win:not(.win--icons, .win--popup) .view__foot > .cutoff {
+  min-width: calc(var(--bank-open) + var(--wall));
+}
 .cutoff__all {
   flex: 1;
 }

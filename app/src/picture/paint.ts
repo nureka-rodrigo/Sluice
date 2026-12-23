@@ -181,6 +181,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   const c = canvas.getContext("2d")!;
   const places = new Map<string, Place>();
   let last: number | null = null;
+  let tall = 0;
   let shown: { picture: View["picture"]; key: string } | null = null;
   let fade = 1;
   let scale: number | null = null;
@@ -222,6 +223,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   let v!: View;
   let dt = 0;
   let nowMs = 0;
+  let resized = false;
   let moving = false;
 
   /** `from` on its way to `to`. */
@@ -242,6 +244,8 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     v = view;
     dt = last === null ? 1 : Math.min(0.1, (ms - last) / 1000);
     nowMs = last = ms;
+    resized = v.height !== tall;
+    tall = v.height;
     moving = false;
     size();
     if (shown?.picture !== v.picture || shown.key !== v.key) {
@@ -310,7 +314,8 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
       places.set(lane.app, { y, shut, dim, ...now });
       return;
     }
-    p.y = move(p.y, y, EASE.place, 0.2);
+    // Only an app that changes places is on its way. With another height the page has put the gates elsewhere at once.
+    p.y = resized ? y : move(p.y, y, EASE.place, 0.2);
     p.shut = move(p.shut, shut, EASE.gate);
     p.dim = move(p.dim, dim, EASE.dim, 0.01);
     const near = 50 + (now.down + now.up) / 500;
@@ -353,7 +358,10 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   function cutAt(ts: number[], apps: string[], flowOf: (app: string, t: number, into?: Flow) => Flow) {
     const readers = readersOf();
     const known = columnsOf;
-    if (known?.readers !== readers || known.apps.length !== apps.length || known.apps.some((a, i) => a !== apps[i])) {
+    // Each width of the picture has moments of its own, so they pile up while it changes. One that stands still has
+    // the same traffic all along, and nothing else would clear them.
+    const piled = columns.size > 4 * ts.length;
+    if (piled || known?.readers !== readers || known.apps.length !== apps.length || known.apps.some((a, i) => a !== apps[i])) {
       for (const c of columns.values()) spare.push(c);
       columns.clear();
       columnsOf = { readers, apps };
@@ -378,6 +386,8 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
       }
       cut[k] = c;
     }
+    // More than that is never needed, however many came back.
+    spare.length = Math.min(spare.length, 2 * ts.length);
   }
 
   // River

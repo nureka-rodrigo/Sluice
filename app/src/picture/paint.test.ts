@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { colours, THEMES } from "../look/themes.ts";
 import { createPainter, type View } from "./paint.ts";
 import type { Water } from "./streams.ts";
+import { STRIDE } from "./strips.ts";
 
 /** A canvas that draws nothing and keeps what was written on it. */
 function paper() {
@@ -173,4 +174,46 @@ test("bars keep their axis when a quiet PC starts a large download", () => {
     assert.ok(written.length > 0, `nothing was written at ${ms} ms`);
   }
   assert.ok(written.some((text) => text.includes("Mbps")), written.join(", "));
+});
+
+test("streams stay at their gates while the height of the picture changes", () => {
+  withCard((water) => {
+    const at = waterAt(NOW);
+    const painter = createPainter(box, paper().canvas);
+    /** The lowest water at the end of the canvas, which is in the last gate. */
+    const lowest = () => {
+      const data = water();
+      const { buffer, byteOffset } = data.slice();
+      const places = new Float32Array(buffer, byteOffset, data.length / 4);
+      let y = 0;
+      for (let i = 0; i < places.length; i += STRIDE / 4) if (Math.abs(places[i] - 800) < 0.01) y = Math.max(y, places[i + 1]);
+      return y;
+    };
+    const gates = (by: number) => APPS.map((_, i) => ({ y: 60 + by + i * 80, shut: 0, cap: null }));
+    painter.draw(river(at, 0), 0);
+    painter.draw(river(at, 16), 16);
+    const before = lowest();
+    assert.ok(before > 200, "no water in the last gate");
+    painter.draw(river(at, 32, { height: 530, gates: gates(30) }), 32);
+    // What goes through a gate gets a little thicker with the river, and that is all.
+    assert.ok(Math.abs(lowest() - before - 30) < 2, `the stream moved by ${lowest() - before}, its gate by 30`);
+    // Apps that change places at the same height still take their time.
+    painter.draw(river(at, 48, { height: 530, gates: gates(60) }), 48);
+    assert.ok(lowest() - before < 45, "it was there at once");
+  });
+});
+
+test("a river that was drawn at many widths is the same as one that never was", () => {
+  withCard((water) => {
+    const at = waterAt(NOW);
+    const painter = createPainter(box, paper().canvas);
+    let ms = 0;
+    for (let i = 0; i < 60; i++, ms += 16) painter.draw(river(at, ms, { width: 500 + i * 5, wall: 494 + i * 5 }), ms);
+    const next = waterAt(NOW + 1);
+    painter.draw(river(next, ms), ms);
+    const ran = water();
+    createPainter(box, paper().canvas).draw(river(next, ms), ms);
+    assert.ok(ran.length > 0, "nothing was painted");
+    assert.equal(Buffer.compare(ran, water()), 0);
+  });
 });
