@@ -585,6 +585,12 @@ fn run_query(conn: &Connection, q: &TrafficQuery) -> Result<TrafficUsage> {
     })
 }
 
+/// What an hour here is ahead of one in UTC, in seconds. Where clocks are half
+/// an hour off, hours are kept as they are there, so that they add up to days.
+fn past_the_hour(utc_offset_secs: i64) -> i64 {
+    utc_offset_secs.rem_euclid(HOUR)
+}
+
 /// Add one minute of rows to all three tiers.
 fn write_rows(
     conn: &Connection,
@@ -593,7 +599,7 @@ fn write_rows(
     rows: &[TrafficRow<'_>],
 ) -> Result<()> {
     let minute = unix_secs.div_euclid(MINUTE);
-    let hour = unix_secs.div_euclid(HOUR);
+    let hour = (unix_secs + past_the_hour(utc_offset_secs)).div_euclid(HOUR);
     let day = (unix_secs + utc_offset_secs).div_euclid(DAY);
     let mut apps: HashMap<&str, i64> = HashMap::new();
     let mut hosts: HashMap<&str, i64> = HashMap::new();
@@ -690,7 +696,11 @@ fn traffic_plan(q: &TrafficQuery) -> Result<Plan> {
             round_up(q.bucket_secs, DAY),
         ),
     };
-    let shift = local_offset.unwrap_or(0);
+    let shift = match tier {
+        Tier::Minute => 0,
+        Tier::Hour => past_the_hour(q.utc_offset_secs),
+        Tier::Day => q.utc_offset_secs,
+    };
     let lo = (q.start + shift).div_euclid(unit);
     let origin = lo * unit - shift;
     let n = (q.end - origin + bucket - 1) / bucket;
@@ -1099,6 +1109,36 @@ mod tests {
         // A short bucket on a window past the hour tier also reads days.
         query.bucket_secs = HOUR;
         assert_eq!(store.query_traffic(&query).unwrap().bucket_secs, DAY);
+    }
+
+    #[test]
+    fn hours_begin_with_the_local_hour_where_clocks_are_half_an_hour_off() {
+        let mut store = Store::open_in_memory().unwrap();
+        let offset = 5 * HOUR + 1_800;
+        // Local midnight of three days ago, to the next one.
+        let (from, to) = (T0 + 10 * DAY - offset, T0 + 11 * DAY - offset);
+        let now = to + 2 * DAY;
+        // A byte a minute, from an hour before that day to an hour after it.
+        for minute in -60..(DAY + HOUR) / MINUTE {
+            store
+                .add_traffic_batch(
+                    from + minute * MINUTE,
+                    offset,
+                    &[row("a.exe", "h", "HTTPS", Scope::Internet, 0, 1)],
+                )
+                .unwrap();
+        }
+        let mut query = q(from, to, HOUR, now);
+        query.utc_offset_secs = offset;
+
+        let u = store.query_traffic(&query).unwrap();
+
+        assert_eq!((u.bucket_secs, u.buckets.len()), (HOUR, 24));
+        assert_eq!(u.buckets[0].start, from);
+        assert_eq!(u.buckets.iter().map(|b| b.down).sum::<i64>(), 1_440);
+        // The day as such says the same.
+        query.bucket_secs = DAY;
+        assert_eq!(store.query_traffic(&query).unwrap().buckets[0].down, 1_440);
     }
 
     #[test]
