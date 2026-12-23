@@ -416,7 +416,7 @@
     padding-right: 1.4rem;
   }
   .stage--named :is(.stage__heads, .lane__cells) {
-    grid-template-columns: minmax(6rem, 14rem) repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(5rem, 14rem) repeat(3, minmax(5.4rem, 1fr));
   }
   .lane__line {
     display: none;
@@ -425,11 +425,22 @@
 /* Something lies over the bank, whose width is then taken from the table. */
 @container win (max-width: 72rem) {
   .win--covered :is(.stage__heads, .lane__cells) {
-    grid-template-columns: minmax(6rem, 14rem) repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(5rem, 14rem) repeat(3, minmax(5.4rem, 1fr));
     gap: 0.6rem;
     padding-right: 1.4rem;
   }
   .win--covered .lane__line {
+    display: none;
+  }
+}
+/* No room for the sum beside its two parts. */
+@container win (max-width: 50rem) {
+  .win--covered :is(.stage__heads, .lane__cells) {
+    grid-template-columns: minmax(5rem, 1fr) repeat(2, 5.3rem);
+    gap: 0.5rem;
+    padding-right: 1rem;
+  }
+  .win--covered :is(.stage__heads, .lane__cells) > :last-child {
     display: none;
   }
 }
