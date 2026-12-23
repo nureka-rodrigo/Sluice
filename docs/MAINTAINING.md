@@ -50,7 +50,7 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 - Install it on a real machine, and check that the service is running and the app shows live data.
 - Run an interactive upgrade over an older install and check that history and "Open Sluice when I sign in" survive.
 - Uninstall with the history box unticked, then again with it ticked.
-- Unpack the portable ZIP on a machine that has no service and check that the first-run banner offers Set up.
+- Unpack the portable ZIP on a machine that has no service and check that the window offers Set up.
 
 **If a release run fails**
 - Build failed and the code is fine: **Re-run failed jobs**. release-please's outputs are kept and only the build repeats. (Do not use "Re-run all jobs", because the guard sees the draft and stops.)
@@ -83,6 +83,16 @@ Until this is done the Release workflow fails at "Get GitHub App token"; nothing
 ## Code signing (later)
 
 Installers are unsigned for now, so SmartScreen warns. Options: SignPath Foundation (free for OSS), Azure Trusted Signing, or a certificate. Wire it into `build-windows` in `.github/workflows/release.yml`.
+
+## Pictures of the app
+
+The pictures in `docs/images` show the made-up PC of the demo, so nobody's traffic is in them. To take one again:
+
+1. Run `pnpm --filter sluice-app dev` and open `http://localhost:1420/?look=mode:light` in Chrome. The address also picks a state (`?demo=stopped`), a theme (`&look=theme:dusk,mode:dark`) or the small window next to the clock (`&popup`). The top of `app/src/demo/start.ts` lists them all.
+2. In the developer tools turn on the device toolbar, set it to 1280 × 800 (440 × 500 for the small window) with a pixel ratio of 2, and choose **Capture screenshot**.
+3. Save it as WebP under the name it has now.
+
+`gate.gif` is a recording of eight seconds at 10 frames a second, as GitHub lets people pause a GIF.
 
 ## Dependencies
 

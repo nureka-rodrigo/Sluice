@@ -45,6 +45,8 @@ Screens: **Now**, **History**, **Connections**, **Limits**, **Log**, **Settings*
 
 ### 4.1 Now
 
+![Now: the river, the wall with its gates and the apps on the bank](../../images/now-light.webp)
+
 - **Headline:** one plain sentence about the traffic right now, then the download and upload rates. The sentence speaks of a share of the current traffic. Sluice does not know the speed of the line and never claims to. It holds for at least 5 s, so it does not flicker.
 - **Picture**, with its switch at the top right, next to the wall.
 - **Bank:** the newest unread alert with its actions, "7 apps on the network", the apps, and "Cut everything off" at the bottom.
@@ -58,6 +60,10 @@ They share the data, the gates and the position of the rows.
 - **Chart.** Download and upload as two lines on one axis, with a crosshair. Pointing at an app shows that app's lines and dims the total.
 - **Bars.** One bar per app growing out of its gate, with a mark where its cap is.
 - **Table.** The last minute, down, up and used today for every app, lined up with the bank. This is the full list, and the picture a screen reader should use.
+
+| Chart | Bars | Table |
+|---|---|---|
+| ![Chart](../../images/chart.webp) | ![Bars](../../images/bars.webp) | ![Table](../../images/table.webp) |
 
 One setting holds the choice, for Now and History alike.
 
@@ -80,6 +86,8 @@ One setting holds the choice, for Now and History alike.
 
 It replaces the Block switch, the cap chip and the cap dialog.
 
+![One gate is dragged down to a cap, another is shut with a click](../../images/gate.gif)
+
 | What is true | What the gate shows |
 |---|---|
 | No limit | Plate up, in ink |
@@ -99,11 +107,15 @@ It replaces the Block switch, the cap chip and the cap dialog.
 
 ### 4.5 App page
 
+![The page of an app, with its gate seen from the front](../../images/app.webp)
+
 Clicking an app turns the bank into the page of that app and dims the other streams. It shows the rates now, what was used today and this month, the publisher's signature, its limit, the hosts it talks to, its open connections and its alerts. Back, or Esc, returns to the list. It opens from every screen that names an app. The gates in the wall stay in use beside it. On History the hosts are those of the time on show, and the page can leave only this app in the picture. Everywhere else it leads to the app's history.
 
 The limit is a large gate seen from the front, with uploads flowing above downloads, so it shows what a cap holds back. Its plate is the slider for the cap and can be moved with the arrow keys. Beside it is the cap as a number, and under it the times and the amount. Nothing takes effect before Save, which changes all of it at once and asks Windows once. An app that is never limited has a sentence that says why.
 
 ### 4.6 History
+
+![History: a month as a river](../../images/history.webp)
 
 The same picture for 5 minutes, an hour, a day, a week, a month or a year. The headline says how much and when ("2.5 GB in the last hour"), and beside the totals stands what it mostly was.
 
@@ -119,6 +131,10 @@ The same picture for 5 minutes, an hour, a day, a week, a month or a year. The h
 
 These are a list on the water and what goes with it on the bank, each with its own scroller.
 
+| Connections | Limits | Log |
+|---|---|---|
+| ![Connections](../../images/connections.webp) | ![Limits](../../images/limits.webp) | ![Log](../../images/log.webp) |
+
 - **Connections:** the table on the water. Where the connections lead, the protocol, grouping by app and the quality of the line on the bank. Speeds are the average of three seconds, so that the order matches the numbers and does not jump, and the order holds while the pointer moves over the rows. A click on an app opens its page, on a host its history. Only the rows down to what is in view are built, as there can be two thousand. With less room the protocol and state move under the port, then the app under its host, then port and age go.
 - **The line** is drawn as this PC, the router and the internet on one line, which is broken where the answers end. Under it is the last hour, with the minutes in which pings were lost in ink.
 - **Limits:** every limit is a row that ends at its gate in the wall. Beside the name a band shows where that gate stands from midnight to midnight, hanging from the top like the plate: a cap is less deep than a block, hours behind us are pale, a limit that waits for an amount is an outline. Under it are the words, "Off until 17:00" or "On all the time", and a gauge for the amount. "Limit another app" lists the apps without a limit, in the same rows with the same gates. A row stays while its gate is in use, also when its limit is taken off. Blocking of new programs, limit profiles, the admin approval switch and "Cut everything off" are on the bank.
@@ -132,12 +148,14 @@ These are a list on the water and what goes with it on the bank, each with its o
 - **Another version of the service:** said in the same place, with "Update the service" where the service is the older one.
 - **An update of Sluice:** a strip on the water under the bar. The log has the note about the service there too, as the log is kept without it.
 - **A message** after a change stays for some seconds, longer while it is pointed at or has the keyboard. The keyboard always goes back to where it was, and never to nowhere.
-- **Everything cut off:** all gates are shut, the headline says so, and the button turns into "Let traffic through". Cutting off keeps its confirmation, because remote desktop is cut as well.
+- **Everything cut off:** all gates are shut, the headline says so, and the button turns into "Let traffic through". Cutting off keeps its confirmation, because remote desktop is cut as well. Windows knows of it without the service, so the way back is there while the service is stopped too.
 - **Nothing on the network:** "The network is quiet".
 
 ### 4.9 The popup next to the clock
 
-Now in small, 440 x 500, for a look and a quick block: the totals over forty seconds of the river, about five apps with working gates, what the plan or the day came to, "Cut everything off" and "Open Sluice". It draws the picture that is chosen in the window. Where that is the table, for which it is too small, it draws the bars. A click on an app goes on in the window, at that app's page. It grows with the text size, but never beyond the desktop. It closes when it loses the keyboard, except to a prompt of Windows that it caused itself, and on Esc.
+<img src="../../images/popup.webp" width="330" alt="The popup: a short river with five gates">
+
+Now in small, 440 x 500, for a look and a quick block: the totals over forty seconds of the river, about five apps with working gates, what the plan or the day came to, "Cut everything off" and "Open Sluice". It draws the picture that is chosen in the window. Where that is the table, for which it is too small, it draws the bars. A click on an app goes on in the window, at that app's page. It grows with the text size, but never beyond the desktop. An app's name comes before the words about its limit, which get one line. It closes when it loses the keyboard, except to a prompt of Windows that it caused itself, and on Esc.
 
 ## 5. Look
 
@@ -145,12 +163,14 @@ Now in small, 440 x 500, for a look and a quick block: the totals over forty sec
 - **Colour has one meaning each.** Blue is download, orange is upload (or the theme's pair), and the gate colour is only for limits. Text is always ink, with a small colour key beside it.
 - **Italic for what flows**, as on maps: rates, amounts, times and the names on the water. Names in lists and controls are upright.
 - **Type:** Ysabeau Office for the headline and figures, Geologica for everything else, both with figures of equal width. Atkinson Hyperlegible Next for the "High legibility" choice. All bundled, all under the SIL Open Font License.
-- **Motion:** time flowing is the only movement nobody asked for. Everything else answers an action.
+- **Motion:** time flowing is the only movement nobody asked for. Everything else answers an action. Numbers in a list stand in columns as wide as the widest, so nothing beside them moves when they change.
 - **Scrollbars:** a slim thumb in the soft ink of its ground, without a track. The bar is wider than the thumb, so it is as easy to catch as any other.
 - **Icons:** the existing outline set, 24 px grid, 2 px round strokes. Apps show their own icon.
 - **Words:** sentence case, plain verbs, everyday programs in examples. User-facing text has no semicolons.
 
 ### 5.1 Themes
+
+![One river in all eight themes, light above dark](../../images/themes.webp)
 
 Eight, each in light and dark: Estuary, Polder, Dusk, Blueprint, Glacier, Peat, Lagoon and Ink. Ink has the highest contrast and is used when a Windows contrast theme is on.
 
