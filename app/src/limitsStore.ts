@@ -38,18 +38,23 @@ export async function refreshLimits(): Promise<void> {
   }));
 }
 
+/** Whether the network is cut off, for as long as the service cannot say. Without this there would be
+ * no way back in the window until the service runs again. */
+async function refreshCutOff(): Promise<void> {
+  const rules = await invoke<LockdownRules>("lockdown_state").catch(() => null);
+  if (!connected()) setLockdown((was) => ({ chosen: null, rules: rules ?? was.rules, problem: null }));
+}
+
 /** How often the limits are read, so that a change made elsewhere shows. */
 const EVERY_MS = 5000;
 
 /** Reads the limits for as long as the calling component lives. */
 export function followLimits(): void {
   createEffect(() => {
-    if (!connected()) {
-      setLimits(null);
-      return;
-    }
-    void refreshLimits();
-    const timer = setInterval(() => void refreshLimits(), EVERY_MS);
+    const read = connected() ? refreshLimits : refreshCutOff;
+    if (!connected()) setLimits(null);
+    void read();
+    const timer = setInterval(() => void read(), EVERY_MS);
     onCleanup(() => clearInterval(timer));
   });
 }

@@ -28,7 +28,7 @@ import { PROGRAMS, type Flow, type Program } from "./programs.ts";
 export const NO_ANSWER = Symbol("no answer");
 
 /** States to look at, picked with `?demo=` in the address. */
-export type Scene = "busy" | "quiet" | "fresh" | "not_installed" | "stopped" | "mismatch" | "cutoff" | "update" | "no_history";
+export type Scene = "busy" | "quiet" | "fresh" | "not_installed" | "stopped" | "mismatch" | "cutoff" | "cutoff_stopped" | "update" | "no_history";
 
 const HOUR = 3600;
 const DAY = 86_400;
@@ -77,8 +77,8 @@ export function createPc(options: { now: number; scene?: Scene }) {
   const began = options.now;
   /** Nothing is known from before Sluice was there, in unix seconds. */
   const installed = scene === "fresh" || scene === "not_installed" ? began / 1000 - 130 : -Infinity;
-  let service: ServiceState = scene === "not_installed" ? "not_installed" : scene === "stopped" ? "stopped" : "running";
-  let lockdown = scene === "cutoff";
+  let service: ServiceState = scene === "not_installed" ? "not_installed" : scene === "stopped" || scene === "cutoff_stopped" ? "stopped" : "running";
+  let lockdown = scene === "cutoff" || scene === "cutoff_stopped";
   let prompt = true;
   let blockNew = false;
   const rules = new Map<string, Rule>();

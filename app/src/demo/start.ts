@@ -2,9 +2,9 @@
 // browser. The dev server loads this ahead of the app (see vite.config.ts), so the app itself runs
 // the same code as in its own window. A build holds none of it.
 //
-// In the address: ?demo=quiet, fresh, not_installed, stopped, mismatch, cutoff, update or
-// no_history picks a state to look at, &refuse says no to every admin prompt, &popup opens the
-// tray popup, and &look=theme:dusk,mode:dark,size:125 starts with that look.
+// In the address: ?demo=quiet, fresh, not_installed, stopped, mismatch, cutoff, cutoff_stopped,
+// update or no_history picks a state to look at, &refuse says no to every admin prompt, &popup opens
+// the tray popup, and &look=theme:dusk,mode:dark,size:125 starts with that look.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { DaemonStatus } from "../types";
