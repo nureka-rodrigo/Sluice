@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BLOCK_HINT, blockDidNothing, blockNewHelper, capDidNothing, capFromField, capFromSlider, capRefusal, capText, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, whyNever, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
+import { BLOCK_HINT, blockDidNothing, blockNewHelper, capDidNothing, capFromField, capFromSlider, capRefusal, capText, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, onOff, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, whyNever, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
 import type { AppStat, LimitsReply, LimitStatus } from "./types";
 
 function rule(app: string, extra: Partial<LimitStatus> = {}): LimitStatus {
@@ -218,4 +218,10 @@ test("an app that is never limited says why, and only such an app", () => {
   assert.match(whyNever("c:\\program files\\sluice\\sluiced.exe")!, /Sluice itself/);
   assert.match(whyNever("unknown")!, /which program/);
   assert.match(whyNever("\\\\server\\share\\tool.exe")!, /drive of this PC/);
+});
+
+test("a setting that is not read yet is neither on nor off", () => {
+  assert.equal(onOff(true), "On");
+  assert.equal(onOff(false), "Off");
+  assert.equal(onOff(undefined), null);
 });

@@ -1,6 +1,7 @@
 // A screen that is a list on the water, with what goes with it on the bank. Both scroll on their own.
 import { Show, type JSX } from "solid-js";
-import { covered } from "./place";
+import type { GlobeIcon } from "./icons";
+import { covered, visit } from "./place";
 import type { SettingId } from "./settingList";
 
 interface Props {
@@ -61,5 +62,27 @@ export function Pane(props: { title?: string; setting?: SettingId; children: JSX
       </Show>
       {props.children}
     </section>
+  );
+}
+
+interface SignProps {
+  icon: typeof GlobeIcon;
+  name: string;
+  /** How it stands, in a word or two. */
+  says?: string | null;
+  /** What it says changes by itself. */
+  flows?: boolean;
+}
+
+/** Stands for what comes after it in its pane while the bank is folded, and opens the bank there. */
+export function Sign(props: SignProps) {
+  const words = () => (props.says ? `${props.name}, ${props.says}` : props.name);
+  return (
+    <button type="button" class="sign" aria-label={words()} title={words()} onClick={(e) => visit(e.currentTarget)}>
+      <props.icon size={20} />
+      <Show when={props.says}>
+        <span class="sign__says" classList={{ flow: props.flows }}>{props.says}</span>
+      </Show>
+    </button>
   );
 }

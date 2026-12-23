@@ -225,15 +225,15 @@ select.field__in {
 }
 
 /* Where Find has led to, for a moment. */
-[data-setting] {
+:is([data-setting], .pane) {
   transition:
     background-color 0.5s,
     box-shadow 0.5s;
 }
-[data-setting]:focus-visible {
+:is([data-setting], .pane):focus-visible {
   outline: none;
 }
-[data-setting].pointed {
+:is([data-setting], .pane).pointed {
   background: color-mix(in srgb, var(--line) 60%, transparent);
   box-shadow: 0 0 0 0.7rem color-mix(in srgb, var(--line) 60%, transparent);
   transition-duration: 0s;

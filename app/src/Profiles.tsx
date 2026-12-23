@@ -1,10 +1,11 @@
 // Limits kept as sets, to switch between by hand or by the network this PC joins.
 import { createSignal, createUniqueId, Index, Show } from "solid-js";
+import { SetsIcon } from "./icons";
 import { MAX_PROFILES, profileHelper, profileNameRefusal, type ProfileChange } from "./limits";
 import { changeLimit, limits, pending } from "./limitsStore";
 import Menu from "./Menu";
 import Question from "./Question";
-import { Pane } from "./Split";
+import { Pane, Sign } from "./Split";
 
 // The service takes names for the same that differ only in these letters.
 const fold = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -40,6 +41,7 @@ export default function Profiles() {
 
   return (
     <Pane title="Profiles" setting="profiles">
+      <Sign icon={SetsIcon} name="Profiles" says={profiles().length > 0 ? String(profiles().length) : null} />
       <p class="note">Keep your limits as a set, and switch by hand or when you join a network. Blocks made for new programs stay as they are.</p>
       <Show when={profiles().length > 0}>
         <ul class="profiles">

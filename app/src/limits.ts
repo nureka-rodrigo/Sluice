@@ -265,6 +265,9 @@ export function capDidNothing(reply: LimitsReply | null, app: string): string | 
 export const BLOCK_HINT = "Cuts this program off. Windows still does name lookups and background downloads for it.";
 export const STOPPED_NOTE = "Blocked and capped apps stay limited while the service is stopped.";
 
+/** A setting in a word, for where there is no room for more. `null` until it is known. */
+export const onOff = (on: boolean | undefined) => (on === undefined ? null : on ? "On" : "Off");
+
 export function promptHelper(on: boolean): string {
   return on
     ? "Windows asks before any block or cap is added or removed."

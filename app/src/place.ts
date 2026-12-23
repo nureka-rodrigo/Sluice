@@ -1,11 +1,11 @@
 // Where the user is: the screen, what is open on the bank, and what they are looking for.
-import { batch, createSignal, onCleanup, onMount } from "solid-js";
+import { batch, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { CALL_KEY, parseCall } from "./call";
 import { giveFocus } from "./focus";
 import { list } from "./historyStore";
 import { lockdown } from "./limitsStore";
 import { changeLook, look } from "./look/lookStore";
-import type { Screen } from "./screens";
+import { hasSigns, type Screen } from "./screens";
 import { SETTINGS, type SettingId } from "./settingList";
 
 export type { Screen };
@@ -15,6 +15,10 @@ export const [screen, setScreen] = createSignal<Screen>("now");
 export const [query, setQuery] = createSignal("");
 /** Find is in use, whether or not anything was typed yet. */
 export const [finding, setFinding] = createSignal(false);
+/** The folded bank is open for as long as something on it is in use. */
+const [visiting, setVisiting] = createSignal(false);
+/** The icon that opened it, which gets the keyboard back. */
+let sign: HTMLElement | null = null;
 /** The settings for how Sluice looks lie over the bank. */
 export const [lookOpen, setLookOpen] = createSignal(false);
 
@@ -57,14 +61,11 @@ export function startFind(): void {
 /** Whether something lies over the bank. All that is under it has to be `inert`. */
 export const covered = () => lookOpen() || opened() !== null;
 
-/** Whether the bank is a list of apps, which are known by their icons. */
-const listsApps = () => screen() === "now" || (screen() === "history" && list() === "apps");
-
 /** Whether the bank can fold. A cut-off that did not reach the firewall needs words and a choice. */
-export const folds = () => listsApps() && !(lockdown().chosen === true && lockdown().rules === "off");
+export const folds = () => hasSigns(screen(), list()) && !(lockdown().chosen === true && lockdown().rules === "off");
 
-/** Whether the bank is a strip of icons. While something is looked for it shows names, and an app's page needs its room. */
-export const iconsOnly = () => look().bank === "icons" && folds() && !finding() && query() === "" && opened() === null;
+/** Whether the bank is a strip of icons. It opens while something is looked for or used on it, and for an app's page. */
+export const iconsOnly = () => look().bank === "icons" && folds() && !finding() && !visiting() && query() === "" && opened() === null;
 
 /** Folds the bank into a strip of icons, or unfolds it for good. */
 export function fold(icons: boolean): void {
@@ -72,13 +73,54 @@ export function fold(icons: boolean): void {
     setQuery("");
     setFinding(false);
   }
+  setVisiting(false);
   changeLook({ bank: icons ? "icons" : "names" });
+}
+
+/** Opens the folded bank at what the icon `from` stands for, which comes right after it. */
+export function visit(from: HTMLElement): void {
+  sign = from;
+  setVisiting(true);
+  pointOut(from.closest<HTMLElement>(".pane")!, from);
+}
+
+/** Folds the bank again once what it was opened for is over. */
+export function watchBank(): void {
+  createEffect(() => {
+    if (!finding() && !visiting()) return;
+    // A click elsewhere, when it has landed, as the bank may move what was clicked, or the keyboard going there.
+    const elsewhere = (e: Event) => {
+      if (e.type === "focusin" && !(e.target as Element).matches(":focus-visible")) return;
+      // The path, as what was clicked may be gone by now.
+      const on = (places: string) => e.composedPath().some((n) => n instanceof Element && n.matches(places));
+      if (!on(".onland")) setVisiting(false);
+      if (!on(".onland, .lane, .limits")) setFinding(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !visiting() || covered() || document.querySelector("dialog[open]")) return;
+      setVisiting(false);
+      if (iconsOnly()) giveFocus(sign);
+    };
+    // Not before the click that led here is over.
+    const begin = setTimeout(() => {
+      window.addEventListener("click", elsewhere);
+      window.addEventListener("focusin", elsewhere);
+      window.addEventListener("keydown", escape);
+    });
+    onCleanup(() => {
+      clearTimeout(begin);
+      window.removeEventListener("click", elsewhere);
+      window.removeEventListener("focusin", elsewhere);
+      window.removeEventListener("keydown", escape);
+    });
+  });
 }
 
 /** Opens a screen. What was looked for on the last one would only hide things on this one. */
 export function go(to: Screen): void {
   batch(() => {
     setOpened(null);
+    setVisiting(false);
     if (to !== screen()) setQuery("");
     setScreen(to);
   });
@@ -111,6 +153,21 @@ export function answerCalls(): void {
 const POINTED_MS = 1800;
 const CONTROLS = "input:not(:disabled), select:not(:disabled)";
 
+/** Gives the keyboard to `place`, or to the first control in it that comes after `after`, and points it out. */
+function pointOut(place: HTMLElement, after?: HTMLElement): void {
+  place.scrollIntoView({ block: "center" });
+  // One in a dialog that is closed cannot take the keyboard.
+  const controls = [...place.querySelectorAll<HTMLElement>(CONTROLS)].filter(
+    (c) => c.checkVisibility() && !(after && after.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING),
+  );
+  const control = controls.find((c) => c.matches("[type=radio]:checked")) ?? controls[0];
+  // Never to a button: what led here may be a key that is still down.
+  if (!control) place.tabIndex = -1;
+  (control ?? place).focus({ preventScroll: true });
+  place.classList.add("pointed");
+  setTimeout(() => place.classList.remove("pointed"), POINTED_MS);
+}
+
 /** Goes to where a setting is, and points it out. */
 export function showSetting(id: SettingId): void {
   const { where } = SETTINGS[id];
@@ -126,15 +183,8 @@ export function showSetting(id: SettingId): void {
   }
   queueMicrotask(() => {
     const place = document.querySelector<HTMLElement>(`[data-setting="${id}"]`);
-    if (!place) return;
-    place.scrollIntoView({ block: "center" });
-    // One in a dialog that is closed cannot take the keyboard.
-    const controls = [...place.querySelectorAll<HTMLElement>(CONTROLS)].filter((c) => c.checkVisibility());
-    const control = controls.find((c) => c.matches("[type=radio]:checked")) ?? controls[0];
-    // Never to a button: what led here may be a key that is still down.
-    if (!control) place.tabIndex = -1;
-    (control ?? place).focus({ preventScroll: true });
-    place.classList.add("pointed");
-    setTimeout(() => place.classList.remove("pointed"), POINTED_MS);
+    const icon = place?.querySelector<HTMLElement>(".sign");
+    if (icon && iconsOnly()) visit(icon);
+    else if (place) pointOut(place);
   });
 }

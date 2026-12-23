@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal, onMount, Show } from "solid-js";
 import { BedNote } from "../Bed";
+import { CupIcon } from "../icons";
 import ListSettings from "../ListSettings";
 import { themeWords } from "../look/look";
 import { look, shown } from "../look/lookStore";
@@ -13,7 +14,7 @@ import { keepInTray, prefs, prefsTrouble, readPrefs, saveNotify, type Notify } f
 import ServicePane from "../ServicePane";
 import { BESIDE, SETTINGS, type SettingId } from "../settingList";
 import { DATA_FOLDER_TEXT, RETENTION_TEXT, startupNote, TRAY_HELPER } from "../settings";
-import Split, { Pane } from "../Split";
+import Split, { Pane, Sign } from "../Split";
 import ThemePicture from "../ThemePicture";
 import { showToast } from "../toastStore";
 import Toggle from "../Toggle";
@@ -33,6 +34,7 @@ export default function Settings() {
         <>
           <ServicePane />
           <Pane title={SETTINGS.support.label} setting="support">
+            <Sign icon={CupIcon} name={SETTINGS.support.label} />
             <p class="note">Sluice is free and open source, with no ads, telemetry or account. If it helps you, you can support its development.</p>
             <button type="button" class="link" onClick={() => invoke("open_support_page").catch(() => showToast("Could not open the browser.", "error"))}>
               Buy the developer a coffee

@@ -1,5 +1,7 @@
 // The screens, by name and by what people look for on them. No Solid, DOM or Tauri imports, so Node can run the tests.
 
+import type { List } from "./historyRows.ts";
+
 export type Screen = "now" | "history" | "connections" | "limits" | "log" | "settings";
 
 export const SCREENS: { screen: Screen; label: string; words: string }[] = [
@@ -10,3 +12,6 @@ export const SCREENS: { screen: Screen; label: string; words: string }[] = [
   { screen: "log", label: "Log", words: "alerts warnings noticed" },
   { screen: "settings", label: "Settings", words: "options preferences" },
 ];
+
+/** Whether all that is on its bank has an icon to go by. The names of hosts and types have none. */
+export const hasSigns = (screen: Screen, list: List) => screen !== "history" || list === "apps";

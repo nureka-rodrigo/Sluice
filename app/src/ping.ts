@@ -33,6 +33,13 @@ export interface PingView {
 
 export const msText = (ms: number | null | undefined) => (ms === null || ms === undefined ? "no answer" : `${Math.max(ms, 1)} ms`);
 
+/** The line in a word or two, for where there is no room for more. `null` until it is known. */
+export function pingSign(view: PingView | null): string | null {
+  if (view === null) return null;
+  if (!view.on) return "Off";
+  return view.last === null || view.unanswered ? "On" : msText(view.last.internet_ms);
+}
+
 /** A round trip, `null` with no answer, under way, or never sent. */
 export type HostPing = number | null | "wait" | "failed";
 

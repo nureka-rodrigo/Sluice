@@ -34,7 +34,7 @@ import { folded, followConnections, followServices, grouped, proto, setFolded, s
 import { alongRows } from "../focus";
 import { resting } from "../headline";
 import { showTime } from "../historyStore";
-import { ChevronIcon } from "../icons";
+import { ChevronIcon, FilterIcon, GlobeIcon, ListeningIcon, LogIcon, NearbyIcon } from "../icons";
 import { countryOf, isListed } from "../lists";
 import { blockList, countryList } from "../listsStore";
 import { sumRates } from "../live";
@@ -46,7 +46,7 @@ import { go, openApp, query, setQuery } from "../place";
 import Rate from "../Rate";
 import { createReach } from "../reach";
 import { service } from "../serviceStore";
-import Split, { Pane } from "../Split";
+import Split, { Pane, Sign } from "../Split";
 import Toggle from "../Toggle";
 import type { Connection } from "../types";
 
@@ -62,11 +62,11 @@ const COLUMNS: { key: SortKey; label: string; first: "asc" | "desc" }[] = [
   { key: "up", label: "Up", first: "desc" },
   { key: "open", label: "Open for", first: "desc" },
 ];
-const PLACES: { value: Where; label: string }[] = [
-  { value: "all", label: "Everywhere" },
-  { value: "internet", label: "The internet" },
-  { value: "local", label: "The local network" },
-  { value: "listening", label: "Nowhere yet, only listening" },
+const PLACES: { value: Where; label: string; icon: typeof GlobeIcon }[] = [
+  { value: "all", label: "Everywhere", icon: LogIcon },
+  { value: "internet", label: "The internet", icon: GlobeIcon },
+  { value: "local", label: "The local network", icon: NearbyIcon },
+  { value: "listening", label: "Nowhere yet, only listening", icon: ListeningIcon },
 ];
 /** The order stays for this long after the pointer moved over the rows. */
 const HOLD_MS = 4_000;
@@ -184,6 +184,7 @@ export default function Connections() {
               value={where()}
               onPick={setWhere}
             />
+            <Sign icon={FilterIcon} name="Protocol and groups" says={proto() === "all" ? null : proto().toUpperCase()} />
             <div class="setting">
               <span class="setting__name" aria-hidden="true">Protocol</span>
               <Choice

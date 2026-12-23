@@ -1,10 +1,11 @@
 // Whether a lag or a drop was the Wi-Fi or beyond it: the way out as a line, and its last hour.
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal, For, Show } from "solid-js";
-import { dropoutText, hourPath, hourText, links, lostMinutes, minuteText, msText, type Link } from "./ping";
+import { WayIcon } from "./icons";
+import { dropoutText, hourPath, hourText, links, lostMinutes, minuteText, msText, pingSign, type Link } from "./ping";
 import { followPing, ping, readPing } from "./pingStore";
 import { SETTINGS } from "./settingList";
-import { Pane } from "./Split";
+import { Pane, Sign } from "./Split";
 import Toggle from "./Toggle";
 
 const W = 600;
@@ -34,6 +35,7 @@ export default function PingPane() {
 
   return (
     <Pane title={SETTINGS.ping.label} setting="ping">
+      <Sign icon={WayIcon} name={SETTINGS.ping.label} says={pingSign(ping())} flows />
       <Toggle
         label="Watch the connection"
         note="Pings your router and 1.1.1.1, a Cloudflare server, every 5 seconds while Sluice is open or in the tray. While it is off, nothing is sent."

@@ -1,12 +1,13 @@
 // The service that does the measuring: how it is, and what can be done with it.
 import { createSignal, For, Show } from "solid-js";
 import { keepFocus } from "./focus";
+import { ServiceIcon } from "./icons";
 import { STOPPED_NOTE } from "./limits";
 import { hasRules } from "./limitsStore";
 import Question from "./Question";
 import { act, busy, last, service, serviceNote } from "./serviceStore";
 import { actionLabel, elevatedAction, resultText, serviceCard, uninstallText, type ServiceAction } from "./settings";
-import { Pane } from "./Split";
+import { Pane, Sign } from "./Split";
 import type { ElevatedAction } from "./types";
 
 export default function ServicePane() {
@@ -32,6 +33,7 @@ export default function ServicePane() {
 
   return (
     <Pane title="The service" setting="service">
+      <Sign icon={ServiceIcon} name="The service" says={card().label} />
       <p class="service" ref={state} role="status" tabindex={-1}>
         <i class="service__mark" classList={{ "service__mark--on": service() === "running" }} aria-hidden="true" />
         {card().label}

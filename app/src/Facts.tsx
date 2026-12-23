@@ -51,7 +51,7 @@ export default function Facts(props: { today: HistoryReply | null }) {
     add("Used today", sum(props.today), "history", () => showTime("24h", { from: midnight(new Date()), to: null }));
     if (plan) list.push({ what: "Plan", value: `${formatBytes(plan.up + plan.down)} of ${formatBytes(plan.allowance)}`, opens: "settings", setting: "plan" });
     else add("This month", sum(month.data()), "history", () => showTime("30d", { from: firstOfMonth(new Date()), to: null }));
-    add("Ping", answer && msText(answer.internet_ms), "connections");
+    if (answer) list.push({ what: "Ping", value: msText(answer.internet_ms), opens: "connections", setting: "ping" });
     add("Connections", connected() && snap().unix_ms > 0 ? String(snap().connections.total) : null, "connections");
     add("Peak today", peak.bps > 0 ? `${formatRate(peak.bps, rateUnit())}, ${formatClock(peak.unix_ms)}` : null, "history", () =>
       showTime("24h", halfHourAt(peak.unix_ms / 1000, Date.now() / 1000)),

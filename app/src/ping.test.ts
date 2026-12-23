@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropoutText, hostPingText, hourSeries, hourText, links, lossText, lostMinutes, minuteText, msText } from "./ping.ts";
+import { dropoutText, hostPingText, hourSeries, hourText, links, lossText, lostMinutes, minuteText, msText, pingSign } from "./ping.ts";
 
 const minute = (at: number, sent: number, lost: number, sum_ms: number) => ({ at, sent, lost, sum_ms });
 
@@ -57,4 +57,16 @@ test("one minute of the hour in words", () => {
   assert.equal(minuteText(list, 58, 3599), `${clock(3480)}: 10 ms`);
   assert.equal(minuteText(list, 57, 3599), `${clock(3420)}: no answer`);
   assert.equal(minuteText(list, 3, 3599), `${clock(180)}: not measured`);
+});
+
+test("the folded bank has room for a word or two about the line", () => {
+  const answers = (router_ms: number | null, internet_ms: number | null) => ({ at: 0, router_ms, internet_ms });
+  const on = { on: true, last: answers(2, 13), unanswered: false, minutes: [], dropouts: [] };
+  assert.equal(pingSign(null), null);
+  assert.equal(pingSign({ ...on, on: false }), "Off");
+  assert.equal(pingSign(on), "13 ms");
+  assert.equal(pingSign({ ...on, last: answers(2, null) }), "no answer");
+  assert.equal(pingSign({ ...on, last: null }), "On");
+  // A network that lets no ping through says nothing about the line.
+  assert.equal(pingSign({ ...on, last: answers(2, null), unanswered: true }), "On");
 });

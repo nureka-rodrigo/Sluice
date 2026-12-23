@@ -8,7 +8,7 @@ import { AppearanceIcon, BankIcon, SCREEN_ICONS } from "./icons";
 import { limits } from "./limitsStore";
 import LookPanel from "./LookPanel";
 import Message from "./Message";
-import { covered, fold, folds, go, iconsOnly, lookOpen, opened, screen, setLookOpen } from "./place";
+import { covered, fold, folds, go, iconsOnly, lookOpen, opened, screen, setLookOpen, watchBank } from "./place";
 import { SCREENS, type Screen } from "./screens";
 import Strip from "./Strip";
 
@@ -19,6 +19,7 @@ const COUNTS: Partial<Record<Screen, { of: () => number; what: string }>> = {
 };
 
 export default function Shell(props: { children: JSX.Element }) {
+  watchBank();
   return (
     <div class="win" classList={{ "win--icons": iconsOnly(), "win--covered": covered() }}>
       <header class="bar">
@@ -61,8 +62,8 @@ export default function Shell(props: { children: JSX.Element }) {
             <button
               type="button"
               class="plain bar__fold"
-              aria-label={iconsOnly() ? "Show names" : "Show only icons"}
-              title={iconsOnly() ? "Show names" : "Show only icons"}
+              aria-label={iconsOnly() ? "Show in full" : "Show only icons"}
+              title={iconsOnly() ? "Show in full" : "Show only icons"}
               onClick={() => fold(!iconsOnly())}
             >
               <BankIcon size={20} />

@@ -10,15 +10,23 @@ import { createClock } from "../clock";
 import { alongRows, giveFocus } from "../focus";
 import { formatClock } from "../format";
 import { canChange, limitNow, moveTo } from "../gateStore";
-import { CloseIcon, GlobeIcon, WarningIcon, WifiIcon } from "../icons";
+import { CloseIcon, GlobeIcon, LogIcon, MoreIcon, NewAppIcon, SilencedIcon, UploadIcon, WarningIcon, WifiIcon } from "../icons";
 import { limitable } from "../limits";
 import { byDay, kindCounts, LOG_KINDS, logTitle, pickAlerts, wordsOf, type LogKind } from "../logDays";
 import Picks from "../Picks";
 import { openApp, query, setQuery, showSetting } from "../place";
 import Question from "../Question";
 import { createReach } from "../reach";
-import Split, { Pane } from "../Split";
+import Split, { Pane, Sign } from "../Split";
 import type { Alert, LimitStatus, Publisher } from "../types";
+
+const KIND_ICONS: Record<LogKind, typeof GlobeIcon> = {
+  all: LogIcon,
+  apps: NewAppIcon,
+  uploads: UploadIcon,
+  network: GlobeIcon,
+  devices: WifiIcon,
+};
 
 export default function Log() {
   const [kind, setKind] = createSignal<LogKind>("all");
@@ -69,10 +77,11 @@ export default function Log() {
       bank={
         <>
           <Pane>
-            <Picks name="kind" label="Show" options={LOG_KINDS.map((k) => ({ ...k, count: counts()[k.value] }))} value={kind()} onPick={setKind} />
+            <Picks name="kind" label="Show" options={LOG_KINDS.map((k) => ({ ...k, icon: KIND_ICONS[k.value], count: counts()[k.value] }))} value={kind()} onPick={setKind} />
           </Pane>
           <Show when={muted().length > 0}>
             <Pane title="Silenced">
+              <Sign icon={SilencedIcon} name="Silenced" says={String(muted().length)} />
               <p class="note">Sluice does not warn about uploads of these programs.</p>
               <ul class="silenced">
                 <For each={muted()}>
@@ -89,6 +98,7 @@ export default function Log() {
             </Pane>
           </Show>
           <Pane>
+            <Sign icon={MoreIcon} name="More" />
             <p class="note">Alerts stay here for 31 days, whether or not Windows shows them.</p>
             <button type="button" class="link" onClick={() => showSetting("notifications")}>
               Choose what Windows shows

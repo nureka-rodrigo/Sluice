@@ -9,12 +9,13 @@ import { filterApps } from "../filter";
 import { alongRows } from "../focus";
 import { formatBytes } from "../format";
 import Gate from "../Gate";
+import { NewAppIcon, ShieldIcon } from "../icons";
 import { depthOf, SHUT } from "../gateRules";
 import { cutOff, gateFor } from "../gateStore";
 import { resting } from "../headline";
 import { trafficQuery } from "../historyData";
 import { amountText, DAY, holdsText, hoursToday, limitsTitle, minuteOf, notLimited, stateText } from "../limitRows";
-import { blockNewHelper, limitOf, limitsNote, promptHelper, STOPPED_NOTE } from "../limits";
+import { blockNewHelper, limitOf, limitsNote, onOff, promptHelper, STOPPED_NOTE } from "../limits";
 import { changeLimit, hasRules, limits, pending } from "../limitsStore";
 import { connected, snap, status } from "../liveStore";
 import { plainName } from "../names";
@@ -23,7 +24,7 @@ import Profiles from "../Profiles";
 import { rateUnit } from "../rateUnitStore";
 import { service } from "../serviceStore";
 import { SETTINGS } from "../settingList";
-import Split, { Pane } from "../Split";
+import Split, { Pane, Sign } from "../Split";
 import Toggle from "../Toggle";
 import type { LimitStatus } from "../types";
 import { createTraffic } from "../useHistory";
@@ -87,6 +88,7 @@ export default function Limits() {
       bank={
         <>
           <Pane setting="block_new">
+            <Sign icon={NewAppIcon} name={SETTINGS.block_new.label} says={onOff(limits()?.block_new)} />
             <Toggle
               label={SETTINGS.block_new.label}
               note={blockNewHelper(limits()?.block_new_from)}
@@ -97,6 +99,7 @@ export default function Limits() {
           </Pane>
           <Profiles />
           <Pane setting="prompt">
+            <Sign icon={ShieldIcon} name={SETTINGS.prompt.label} says={onOff(limits()?.prompt)} />
             <Toggle
               label={SETTINGS.prompt.label}
               note={promptHelper(limits()?.prompt ?? true)}

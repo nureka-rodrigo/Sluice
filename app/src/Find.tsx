@@ -42,22 +42,6 @@ export default function Find() {
     window.addEventListener("keydown", key);
     onCleanup(() => window.removeEventListener("keydown", key));
   });
-  // Over once something else is done than on the bank: a click there, when it has landed, as the bank
-  // may fold and move what was clicked, or the keyboard going there.
-  createEffect(() => {
-    if (!finding()) return;
-    const elsewhere = (e: Event) => {
-      if (e.type === "focusin" && !(e.target as Element).matches(":focus-visible")) return;
-      // The path, as the click that opened Find was on an icon that is gone by now.
-      if (!e.composedPath().some((n) => n instanceof Element && n.matches(".onland, .lane, .limits"))) setFinding(false);
-    };
-    window.addEventListener("click", elsewhere);
-    window.addEventListener("focusin", elsewhere);
-    onCleanup(() => {
-      window.removeEventListener("click", elsewhere);
-      window.removeEventListener("focusin", elsewhere);
-    });
-  });
 
   // Every app of the last month can be gone to, not only those that are on the network now.
   const past = createTraffic(
