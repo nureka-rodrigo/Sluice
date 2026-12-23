@@ -32,6 +32,8 @@ export type Scene = "busy" | "quiet" | "fresh" | "not_installed" | "stopped" | "
 
 const HOUR = 3600;
 const DAY = 86_400;
+/** So many of the last seconds are known one by one. */
+const LIVE_S = 360;
 /** Bytes per second in one Mbps. */
 const MBPS = 125_000;
 
@@ -73,6 +75,8 @@ const ASKS_SERVICE = new Set(["recent_query", "history_query", "traffic_query", 
 export function createPc(options: { now: number; scene?: Scene }) {
   const scene = options.scene ?? "busy";
   const began = options.now;
+  /** Nothing is known from before Sluice was there, in unix seconds. */
+  const installed = scene === "fresh" || scene === "not_installed" ? began / 1000 - 130 : -Infinity;
   let service: ServiceState = scene === "not_installed" ? "not_installed" : scene === "stopped" ? "stopped" : "running";
   let lockdown = scene === "cutoff";
   let prompt = true;
@@ -87,7 +91,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
   const prefs: Prefs = {
     keep_in_tray: true,
     rate_unit: "bits",
-    plan: { enabled: true, allowance_bytes: 100e9, reset_day: 1, reset_hour: 0 },
+    plan: { enabled: true, allowance_bytes: 350e9, reset_day: 1, reset_hour: 0 },
     notify_new_app: true,
     notify_upload: true,
     notify_system: true,
@@ -188,54 +192,90 @@ export function createPc(options: { now: number; scene?: Scene }) {
     return { down: Math.round(down), up: Math.round(Math.min(up, held?.up ?? Infinity)) };
   }
 
-  /** How much of its live traffic a program has further back: spells of use, quiet nights. */
+  /** Bytes per second of each program while it is in use, from its last minutes. */
+  const inUse = new Map(
+    PROGRAMS.map((p) => {
+      const sum = { up: 0, down: 0 };
+      for (let k = 0; k < 90; k++) add(sum, rateAt(p, began - k * 6_700));
+      return [p, { up: sum.up / 90, down: sum.down / 90 }];
+    }),
+  );
+
+  /** How much of that it moved at a time further back: spells of use with quiet between them, and quiet nights. */
   function usage(p: Program, t: number, offset: number): number {
-    const age = began / 1000 - t;
-    if (age < 420) return 1;
+    if (t < installed) return 0;
+    const i = PROGRAMS.indexOf(p);
     const hour = ((t + offset) / HOUR) % 24;
-    const awake = hour < 6.5 ? 0.03 : hour > 23 ? 0.2 : 0.35 + 0.65 * Math.sin(((hour - 6.5) / 16.5) * Math.PI);
-    const spell = noise(PROGRAMS.indexOf(p) + 60, t / 2700) ** 4 + 0.35 * noise(PROGRAMS.indexOf(p) + 90, t / 41000) ** 3;
-    return awake * spell * 0.32;
+    const awake = hour < 6.5 ? 0.04 : hour > 23 ? 0.25 : 0.4 + 0.6 * Math.sin(((hour - 6.5) / 16.5) * Math.PI);
+    // The spell that is on now began a while ago.
+    const on = Math.max(0, 1 - (began / 1000 - LIVE_S - t) / 400);
+    // Now and then everything is in use at once.
+    const busy = 0.012 + 0.5 * noise(i + 60, t / 2_100) ** 9 + 0.75 * noise(47, t / 3_100) ** 10 * noise(i + 80, t / 1_300);
+    return on + (1 - on) * awake * busy * (0.5 + noise(i + 30, t / 50));
   }
 
-  function bytesIn(p: Program, start: number, secs: number, offset: number): Bytes {
-    const end = Math.min(start + secs, began / 1000 + 86_400);
-    const steps = secs <= 60 ? 12 : 6;
+  /** Bytes in a minute, or in what has passed of it by `end`. */
+  function bytesInMinute(p: Program, start: number, end: number, offset: number): Bytes {
     const sum = { up: 0, down: 0 };
-    for (let k = 0; k < steps; k++) {
-      const t = start + ((k + 0.5) / steps) * (end - start);
-      const r = rateAt(p, t * 1000);
-      const share = usage(p, t, offset);
-      sum.up += r.up * share;
-      sum.down += r.down * share;
+    if (start + 60 <= began / 1000 - LIVE_S) {
+      const [rate, share] = [inUse.get(p)!, usage(p, start + 30, offset) * 60];
+      return { up: Math.round(rate.up * share), down: Math.round(rate.down * share) };
     }
-    return { up: Math.round((sum.up / steps) * secs), down: Math.round((sum.down / steps) * secs) };
+    for (let t = start + 5; t < Math.min(start + 60, end); t += 10) {
+      if (t < installed) continue;
+      const r = rateAt(p, t * 1000);
+      add(sum, { up: r.up * 10, down: r.down * 10 });
+    }
+    return sum;
   }
 
   const hours = new Map<string, Bytes>();
 
-  /** Bytes in an hour, or in what has passed of it. Read at fixed times, so that a total never falls. */
-  function bytesInHour(p: Program, start: number, offset: number, now: number): Bytes {
+  function bytesInHour(p: Program, start: number, offset: number): Bytes {
     const key = `${p.app} ${start} ${offset}`;
     const known = hours.get(key);
     if (known) return known;
     const sum = { up: 0, down: 0 };
-    const step = 120;
-    for (let t = start + step / 2; t < Math.min(start + HOUR, now); t += step) {
-      const r = rateAt(p, t * 1000);
-      const share = usage(p, t, offset) * step;
-      sum.up += Math.round(r.up * share);
-      sum.down += Math.round(r.down * share);
-    }
-    if (start + HOUR <= now) hours.set(key, sum);
+    for (let t = start; t < start + HOUR; t += 60) add(sum, bytesInMinute(p, t, start + HOUR, offset));
+    hours.set(key, sum);
     return sum;
   }
 
-  const totals = PROGRAMS.map((p) => {
-    const b = bytesIn(p, began / 1000 - 5 * HOUR, 5 * HOUR, 0);
-    return { up: b.up, down: b.down };
-  });
-  const peak = { down: { bps: 9.8e6, unix_ms: began - 2.2 * HOUR * 1000 }, up: { bps: 1.9e6, unix_ms: began - 1.1 * HOUR * 1000 } };
+  /** Bytes up to `end`, always added up from the same minutes, so a day is the sum of its hours. */
+  function bytesIn(p: Program, start: number, end: number, offset: number): Bytes {
+    const sum = { up: 0, down: 0 };
+    if (start < began / 1000 - 32 * DAY) {
+      // So long ago only days are known. A look at each of their hours is enough.
+      const rate = inUse.get(p)!;
+      for (let t = start + HOUR / 2; t < end; t += HOUR) {
+        const share = usage(p, t, offset) * HOUR;
+        add(sum, { up: Math.round(rate.up * share), down: Math.round(rate.down * share) });
+      }
+      return sum;
+    }
+    for (let t = start; t < end; ) {
+      const whole = t % HOUR === 0 && t + HOUR <= end;
+      add(sum, whole ? bytesInHour(p, t, offset) : bytesInMinute(p, t, end, offset));
+      t += whole ? HOUR : 60;
+    }
+    return sum;
+  }
+
+  const bytesOfAll = (start: number, end: number, offset: number) => {
+    const sum = { up: 0, down: 0 };
+    for (const p of PROGRAMS) add(sum, bytesIn(p, start, end, offset));
+    return sum;
+  };
+  const localOffset = (ms: number) => -new Date(ms).getTimezoneOffset() * 60;
+
+  const totals = PROGRAMS.map((p) => bytesIn(p, Math.floor(began / 60_000) * 60 - 5 * HOUR, began / 1000, localOffset(began)));
+  const peak = { down: { bps: 0, unix_ms: began }, up: { bps: 0, unix_ms: began } };
+  for (let t = new Date(began).setHours(0, 0, 0, 0) / 1000; t < began / 1000; t += 60) {
+    const all = bytesOfAll(t, t + 60, localOffset(began));
+    for (const way of ["down", "up"] as const) {
+      if (all[way] / 60 > peak[way].bps) peak[way] = { bps: Math.round(all[way] / 60), unix_ms: t * 1000 + 30_000 };
+    }
+  }
 
   function snapshot(ms: number): Snapshot {
     const apps = PROGRAMS.map((p, i) => {
@@ -304,14 +344,14 @@ export function createPc(options: { now: number; scene?: Scene }) {
       for (const p of PROGRAMS) for (let s = 0; s < 5; s++) add(sum, rateAt(p, (start + s) * 1000));
       buckets.push({ start, ...sum });
     }
-    const at = Array.from({ length: 360 }, (_, i) => ms - (359 - i) * 1000);
+    const at = Array.from({ length: LIVE_S }, (_, i) => ms - (LIVE_S - 1 - i) * 1000).filter((t) => t / 1000 >= installed);
     const apps = PROGRAMS.map((p) => {
       const r = at.map((t) => rateAt(p, t));
       return { app: p.app, name: p.name, up: r.map((b) => b.up), down: r.map((b) => b.down) };
     }).filter((a) => a.up.some((v) => v > 0) || a.down.some((v) => v > 0));
     const total = (a: { up: number[]; down: number[] }) => [...a.up, ...a.down].reduce((n, v) => n + v, 0);
     apps.sort((a, b) => total(b) - total(a));
-    return { bucket_secs: 5, from: last - 3600, buckets, rates: rates ? { at, apps } : null };
+    return { bucket_secs: 5, from: Math.max(installed, last - 3600), buckets, rates: rates ? { at, apps } : null };
   }
 
   function history(q: HistoryQuery, ms: number): HistoryReply {
@@ -324,10 +364,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
       const sum = { up: 0, down: 0 };
       const end = Math.min(start + q.bucket_secs, known);
       PROGRAMS.forEach((p, i) => {
-        const b = { up: 0, down: 0 };
-        if (q.bucket_secs < HOUR) {
-          if (end > start) add(b, bytesIn(p, start, end - start, q.utc_offset_secs));
-        } else for (let t = start; t < end; t += HOUR) add(b, bytesInHour(p, t, q.utc_offset_secs, known));
+        const b = bytesIn(p, start, end, q.utc_offset_secs);
         add(apps[i], b);
         if (q.app === null || q.app === p.app) add(sum, b);
       });
@@ -340,7 +377,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
     const now = began / 1000;
     const up = (n: number, unit: number) => Math.ceil(n / unit) * unit;
     const bucket =
-      q.bucket_secs >= DAY || q.start < now - 31 * DAY ? up(q.bucket_secs, DAY) : q.start < now - DAY ? up(q.bucket_secs, HOUR) : q.bucket_secs;
+      q.bucket_secs >= DAY || q.start < now - 31 * DAY ? up(q.bucket_secs, DAY) : q.start < now - DAY - HOUR / 2 ? up(q.bucket_secs, HOUR) : q.bucket_secs;
     const shift = bucket >= DAY ? q.utc_offset_secs : 0;
     const unit = bucket >= DAY ? DAY : bucket >= HOUR ? HOUR : 60;
     const first = Math.floor((q.start + shift) / unit) * unit - shift;
@@ -360,9 +397,9 @@ export function createPc(options: { now: number; scene?: Scene }) {
     const streams = PROGRAMS.map((p) => ({ app: p.app, name: p.name, up: new Array<number>(count).fill(0), down: new Array<number>(count).fill(0) }));
     const buckets = Array.from({ length: count }, (_, n) => ({ start: first + n * bucket, up: 0, down: 0 }));
     for (let n = 0; n < count; n++) {
-      const secs = Math.max(0, Math.min(bucket, q.end - buckets[n].start));
+      const { start } = buckets[n];
       PROGRAMS.forEach((p, i) => {
-        const all = bytesIn(p, buckets[n].start, secs, q.utc_offset_secs);
+        const all = bytesIn(p, start, Math.min(start + bucket, q.end), q.utc_offset_secs);
         for (const flow of p.flows) {
           const b = { up: Math.round(all.up * flow.part), down: Math.round(all.down * flow.part) };
           if (passes(p, flow, "")) {
@@ -465,7 +502,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
     const d = new Date(ms);
     const start = new Date(d.getFullYear(), d.getMonth() - (d.getDate() < prefs.plan.reset_day ? 1 : 0), prefs.plan.reset_day, prefs.plan.reset_hour);
     const end = new Date(start.getFullYear(), start.getMonth() + 1, prefs.plan.reset_day, prefs.plan.reset_hour);
-    const used = totals.reduce((n, t) => ({ up: n.up + t.up, down: n.down + t.down }), { up: 5.1e9, down: 56e9 });
+    const used = bytesOfAll(start.getTime() / 1000, ms / 1000, localOffset(ms));
     return { ...used, allowance: prefs.plan.allowance_bytes, start: start.getTime() / 1000, end: end.getTime() / 1000, runs_out: null };
   }
 

@@ -57,6 +57,28 @@ test("made-up traffic adds up like the service's, under every filter", () => {
   assert.equal(sum(all.buckets), sum(all.kinds));
 });
 
+test("a time holds the same traffic however closely it is looked at", () => {
+  const pc = createPc({ now: NOW });
+  const midnight = Math.floor(NOW / 86_400_000) * 86_400 - 86_400;
+  const all = (secs: number, bucket: number) => {
+    const query = { start: midnight, end: midnight + secs, bucket_secs: bucket, utc_offset_secs: 0, app: null };
+    return (pc.answer("history_query", { query }, NOW) as HistoryReply).buckets.reduce((n, b) => n + b.up + b.down, 0);
+  };
+  assert.ok(all(86_400, 86_400) > 1e9);
+  assert.equal(all(86_400, 86_400), all(86_400, 3_600));
+  assert.equal(all(86_400, 3_600), all(86_400, 300));
+});
+
+test("a day of minutes is there, and older times only by the hour and the day", () => {
+  const pc = createPc({ now: NOW });
+  const filter = { apps: [], hosts: [], kinds: [], scope: null };
+  const bucket = (days: number) => {
+    const query = { start: NOW / 1000 - days * 86_400 - 240, end: NOW / 1000, bucket_secs: 300, utc_offset_secs: 0, filter };
+    return (pc.answer("traffic_query", { query }, NOW) as TrafficReply).bucket_secs;
+  };
+  assert.deepEqual([bucket(1), bucket(7), bucket(40)], [300, 3_600, 86_400]);
+});
+
 test("the last minutes lead up to the live numbers", () => {
   const pc = createPc({ now: NOW });
   const { rates } = pc.answer("recent_query", { rates: true }, NOW) as RecentReply;
