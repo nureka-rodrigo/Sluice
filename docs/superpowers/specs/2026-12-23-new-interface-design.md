@@ -125,12 +125,12 @@ Clicking an app turns the bank into the page of that app and dims the other stre
 
 Eight, each in light and dark: Estuary, Polder, Dusk, Blueprint, Glacier, Peat, Lagoon and Ink. Ink has the highest contrast and is used when a Windows contrast theme is on.
 
-A theme gives eleven colours per mode: water, land, ink, a softer ink and a line for each surface, down, up and gate. Everything else is worked out from them. `app/src/look/themes.ts` is the only file in the front end that names a colour. CSS and canvas both read from it.
+A theme gives ten colours per mode: water, land, ink, a softer ink and a line for each surface, down, up and gate. Everything else is worked out from them. `app/src/look/themes.ts` is the only file in the front end that names a colour. CSS and canvas both read from it.
 
 Rules every theme must pass, checked by a test:
 
 - Ink on water and land at least 7:1, softer ink at least 4.5:1.
-- Down (all three shades), up and gate at least 3:1 on water, gate at least 3:1 on land.
+- Down, up and gate at least 3:1 on water and on land, and all three shades of down at least 3:1 on water.
 - Down, up and gate told apart by people with red-green colour blindness (OKLab distance at least 8) and by everyone else (at least 15).
 - Text on a stream and on a gate-coloured button at least 4.5:1.
 
