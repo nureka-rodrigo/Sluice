@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.1](https://github.com/nureka-rodrigo/Sluice/compare/v1.0.0...v1.0.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* show the new taskbar icon after an upgrade ([#87](https://github.com/nureka-rodrigo/Sluice/issues/87)) ([d9a1bf1](https://github.com/nureka-rodrigo/Sluice/commit/d9a1bf1381e6adae056b7930157223c5f1f7b9cf))
+
+
+### Documentation
+
+* show real app icons in the screenshots ([#86](https://github.com/nureka-rodrigo/Sluice/issues/86)) ([bc7c096](https://github.com/nureka-rodrigo/Sluice/commit/bc7c096a4bad1f1b492304d0378952582a9857db))
+
 ## [1.0.0](https://github.com/nureka-rodrigo/Sluice/compare/v0.15.0...v1.0.0) (2026-12-23)
 
 
