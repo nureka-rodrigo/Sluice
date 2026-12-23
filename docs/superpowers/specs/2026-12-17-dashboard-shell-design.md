@@ -2,7 +2,7 @@
 
 Date: 2026-12-17. Status: approved by the user in conversation.
 Parent spec: [`2026-12-16-sluice-v1-design.md`](2026-12-16-sluice-v1-design.md), §8.0 (target UI) and §8.3 (Material Design 3).
-Visual target: [`docs/design/2026-12-17-dashboard-mockup.png`](../../design/2026-12-17-dashboard-mockup.png), rendered from the design canvas "Sluice dashboard shell".
+Visual target: [`docs/design/2026-12-17-dashboard-mockup.png`](../../design/2026-12-17-dashboard-mockup.png). The file now holds a screenshot of the app that replaced the original mockup on 2026-12-23.
 
 ## Intent
 
