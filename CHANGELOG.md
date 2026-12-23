@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.3](https://github.com/nureka-rodrigo/Sluice/compare/v1.0.2...v1.0.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **app:** keep the picture steady when the side folds ([#91](https://github.com/nureka-rodrigo/Sluice/issues/91)) ([96987e0](https://github.com/nureka-rodrigo/Sluice/commit/96987e03ee851210c34da0e10986a460a0987b40))
+
 ## [1.0.2](https://github.com/nureka-rodrigo/Sluice/compare/v1.0.1...v1.0.2) (2026-12-23)
 
 
