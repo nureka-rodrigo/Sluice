@@ -214,6 +214,19 @@
 .lane__app > .rate {
   grid-column: 3;
 }
+/* Numbers and units stand in columns with room for the widest, so nothing beside them moves when they change. */
+.lane__app > .rate [data-widest] {
+  display: inline-grid;
+  grid-template-rows: auto 0;
+}
+.lane__app > .rate [data-widest]::after {
+  content: attr(data-widest);
+  overflow: hidden;
+  visibility: hidden;
+}
+.lane__app > .rate > .rate__number {
+  justify-items: end;
+}
 /* Three lines fit: a name and two about its limit, or a name that needs two. */
 .lane__name,
 .lane__note {

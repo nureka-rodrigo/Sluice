@@ -1,6 +1,6 @@
 /* The small window next to the clock: the same water, wall and bank, with less room for each. */
 .win--popup {
-  --bank-open: 60vw;
+  --bank-open: 62vw;
   --side: 1.2rem;
   grid-template-rows: 100%;
 }
@@ -22,7 +22,19 @@
   padding-right: 1rem;
 }
 .win--popup .lane__app {
-  gap: 0.65rem;
+  gap: 0.55rem;
+}
+.win--popup .lane .rate {
+  font-size: calc(1.3rem * var(--display-scale));
+}
+/* In so little room the name comes first. */
+.win--popup .lane__words:has(.lane__note) .lane__name {
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.win--popup .lane__note {
+  -webkit-line-clamp: 1;
 }
 /* What a gate would do goes on the water, which is narrow here. */
 .win--popup .gate__says {
