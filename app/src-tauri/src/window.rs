@@ -62,6 +62,60 @@ pub fn open_main(app: &AppHandle) {
     });
 }
 
+/// Lets the web view rest while the window is minimised. It does not notice by
+/// itself, and would go on painting the river for nobody. Called whenever the
+/// size of the window changes.
+#[cfg(windows)]
+pub fn on_resized(window: &tauri::Window) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static MINIMISED: AtomicBool = AtomicBool::new(false);
+
+    let Ok(minimised) = window.is_minimized() else {
+        return;
+    };
+    if MINIMISED.swap(minimised, Ordering::Relaxed) == minimised {
+        return;
+    }
+    let Some(page) = window.app_handle().get_webview_window(MAIN) else {
+        return;
+    };
+    let _ = page.with_webview(move |view| {
+        if let Err(e) = rest(&view.controller(), minimised) {
+            eprintln!("could not let the window rest: {e}");
+        }
+    });
+}
+
+/// Hides the page and asks for as little memory as it can do with, or brings
+/// both back. The page still gets the traffic meanwhile, so nothing is missing.
+#[cfg(windows)]
+fn rest(
+    controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+    on: bool,
+) -> windows_core::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows_core::Interface;
+
+    let level = if on {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    // SAFETY: plain COM calls on a live controller, made on the thread that
+    // owns the web view, which is where `with_webview` runs its closure.
+    unsafe {
+        controller.SetIsVisible(!on)?;
+        // A WebView2 that is too old for this keeps its memory, as before.
+        if let Ok(view) = controller.CoreWebView2()?.cast::<ICoreWebView2_19>() {
+            view.SetMemoryUsageTargetLevel(level)?;
+        }
+    }
+    Ok(())
+}
+
 /// Shows the window that calls it. Windows are created hidden so the user never
 /// sees an empty frame, and the page calls this after its first paint.
 #[tauri::command]

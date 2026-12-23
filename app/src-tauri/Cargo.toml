@@ -33,6 +33,10 @@ sluice-limit-win.workspace = true
 tauri-winrt-notification = "0.8"
 # In lists.rs: the downloads the user asks for, with Windows' own TLS.
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
+# In window.rs: lets the web view rest while minimised. The versions that
+# Tauri uses.
+webview2-com = "0.39"
+windows-core = "0.62"
 # In icons.rs: SHGetFileInfoW and ShellExecuteW (Shell), DestroyIcon and
 # GetIconInfo (WindowsAndMessaging), GetDIBits and friends (Gdi), and
 # CoInitializeEx for the icon worker thread (Com). In service.rs: the Service

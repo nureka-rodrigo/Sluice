@@ -71,6 +71,10 @@ fn main() {
             if window.label() == window::MAIN && matches!(event, WindowEvent::Destroyed) {
                 window.state::<daemon::ConnectionsTask>().stop();
             }
+            #[cfg(windows)]
+            if window.label() == window::MAIN && matches!(event, WindowEvent::Resized(_)) {
+                window::on_resized(window);
+            }
             if window.label() == popup::LABEL && matches!(event, WindowEvent::Focused(false)) {
                 popup::on_blur(window.app_handle());
             }

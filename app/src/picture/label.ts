@@ -123,12 +123,12 @@ export interface Written {
 export function beside(name: Written, xs: number[], ys: number[]): number {
   const half = name.width / 2;
   let clear = Infinity;
-  xs.forEach((x, i) => {
-    const d = x - name.x;
+  for (let i = 0; i < xs.length; i++) {
+    const d = xs[i] - name.x;
     const after = Math.abs(d) - half;
     const over = Math.abs(ys[i] - along(name.arc, Math.max(-half, Math.min(half, d)))) - name.size * HALF;
     clear = Math.min(clear, Math.max(after, over));
-  });
+  }
   return Math.max(0, Math.min(1, clear / (name.size * 0.35)));
 }
 

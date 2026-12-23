@@ -33,12 +33,9 @@ export function createStrips(): Strips {
   let used = 0;
   let rim = 0.5;
   // The shape at hand: each edge from outside to inside, and the colour between.
-  const above: number[] = [];
-  const top: number[] = [];
-  const low: number[] = [];
-  const below: number[] = [];
-  const tint: number[] = [];
-  const NONE: number[] = [];
+  let columns = 0;
+  let [above, top, low, below] = [0, 0, 0, 0].map(() => new Float64Array(0));
+  let tint = new Uint32Array(0);
   let parsed = "";
   let [r, g, b] = [0, 0, 0];
 
@@ -63,15 +60,15 @@ export function createStrips(): Strips {
     ((Math.round(255 * a) << 24) | (Math.round(b * a) << 16) | (Math.round(g * a) << 8) | Math.round(r * a)) >>> 0;
 
   /** One row of triangles. An edge without a colour is where the shape has faded to nothing. */
-  function row(xs: number[], ups: number[], lows: number[], upInks: number[], lowInks: number[]) {
+  function row(xs: number[], ups: Float64Array, lows: Float64Array, upInks: Uint32Array | null, lowInks: Uint32Array | null) {
     const last = xs.length - 1;
     // The first and the last corner come twice, so that shapes do not hang together.
-    put(xs[0], ups[0], upInks === NONE ? 0 : upInks[0]);
+    put(xs[0], ups[0], upInks === null ? 0 : upInks[0]);
     for (let i = 0; i <= last; i++) {
-      put(xs[i], ups[i], upInks === NONE ? 0 : upInks[i]);
-      put(xs[i], lows[i], lowInks === NONE ? 0 : lowInks[i]);
+      put(xs[i], ups[i], upInks === null ? 0 : upInks[i]);
+      put(xs[i], lows[i], lowInks === null ? 0 : lowInks[i]);
     }
-    put(xs[last], lows[last], lowInks === NONE ? 0 : lowInks[last]);
+    put(xs[last], lows[last], lowInks === null ? 0 : lowInks[last]);
   }
 
   return {
@@ -87,9 +84,15 @@ export function createStrips(): Strips {
         const rgb = parseInt(colour.slice(1), 16);
         [r, g, b] = [rgb >> 16, (rgb >> 8) & 255, rgb & 255];
       }
+      if (n > columns) {
+        columns = n * 2;
+        [above, top, low, below] = [0, 0, 0, 0].map(() => new Float64Array(columns));
+        tint = new Uint32Array(columns);
+      }
       const whole = ink(alpha);
       for (let i = 0; i < n; i++) {
-        const [y0, y1] = [upper[i], lower[i]];
+        const y0 = upper[i];
+        const y1 = lower[i];
         const thick = Math.max(0, y1 - y0);
         const up = rim * stretch(xs, upper, i);
         const down = rim * stretch(xs, lower, i);
@@ -102,17 +105,24 @@ export function createStrips(): Strips {
         tint[i] = fits ? whole : ink((alpha * 2 * thick) / (thick + up + down));
       }
       makeRoom(n * 6 + 6);
-      row(xs, above, top, NONE, tint);
+      row(xs, above, top, null, tint);
       row(xs, top, low, tint, tint);
-      row(xs, low, below, tint, NONE);
+      row(xs, low, below, tint, null);
     },
     data: () => new Uint8Array(raw, 0, used * 4),
   };
 }
 
+// The lines on the water are worked out some hundred times in every frame as well. What the functions
+// below come to goes into the arrays that they are given.
+
 /** How far a line on the water is from the nearer bank at each column, straight across to it. Less than nothing is on land. */
-export function berth(xs: number[], ys: number[], upper: number[], lower: number[]): number[] {
-  return ys.map((y, i) => Math.min((y - upper[i]) / stretch(xs, upper, i), (lower[i] - y) / stretch(xs, lower, i)));
+export function berth(xs: number[], ys: number[], upper: number[], lower: number[], into: number[] = []): number[] {
+  into.length = ys.length;
+  for (let i = 0; i < ys.length; i++) {
+    into[i] = Math.min((ys[i] - upper[i]) / stretch(xs, upper, i), (lower[i] - ys[i]) / stretch(xs, lower, i));
+  }
+  return into;
 }
 
 export interface Dash {
@@ -126,38 +136,50 @@ export interface Dash {
 const PIECES = 8;
 
 /**
- * The dashes of a line, `on` pixels long and `off` pixels apart. A growing `shift` moves them to the
- * right. `room` is how much of it there is at each column.
+ * Calls `each` with the dashes of a line, `on` pixels long and `off` pixels apart. A growing `shift`
+ * moves them to the right. `room` is how much of it there is at each column. It is the same dash every
+ * time, with other numbers.
  */
 export function dashes(
   xs: number[],
   ys: number[],
   room: number[],
   { on, off, shift }: { on: number; off: number; shift: number },
-): Dash[] {
+  each: (dash: Dash) => void,
+): void {
   const every = on + off;
   const [first, last] = [xs[0], xs[xs.length - 1]];
   let i = 1;
-  const list: Dash[] = [];
+  const dash: Dash = { xs: [], ys: [], room: Infinity };
   for (let from = first + (((shift % every) + every) % every) - every; from < last; from += every) {
-    const [a, b] = [Math.max(first, from), Math.min(last, from + on)];
+    const a = Math.max(first, from);
+    const b = Math.min(last, from + on);
     if (b <= a) continue;
-    const dash: Dash = { xs: [], ys: [], room: Infinity };
+    dash.room = Infinity;
     for (let k = 0; k <= PIECES; k++) {
       const x = a + ((b - a) * k) / PIECES;
       while (i < xs.length - 1 && xs[i] < x) i++;
       const t = (x - xs[i - 1]) / (xs[i] - xs[i - 1] || 1);
-      dash.xs.push(x);
-      dash.ys.push(ys[i - 1] + (ys[i] - ys[i - 1]) * t);
+      dash.xs[k] = x;
+      dash.ys[k] = ys[i - 1] + (ys[i] - ys[i - 1]) * t;
       dash.room = Math.min(dash.room, room[i - 1] + (room[i] - room[i - 1]) * t);
     }
-    list.push(dash);
+    each(dash);
   }
-  return list;
+}
+
+export interface Ribbon {
+  upper: number[];
+  lower: number[];
 }
 
 /** The two edges of a line of this width. */
-export function ribbon(xs: number[], ys: number[], width: number): { upper: number[]; lower: number[] } {
-  const half = xs.map((_, i) => (width / 2) * stretch(xs, ys, i));
-  return { upper: ys.map((y, i) => y - half[i]), lower: ys.map((y, i) => y + half[i]) };
+export function ribbon(xs: number[], ys: number[], width: number, into: Ribbon = { upper: [], lower: [] }): Ribbon {
+  into.upper.length = into.lower.length = xs.length;
+  for (let i = 0; i < xs.length; i++) {
+    const half = (width / 2) * stretch(xs, ys, i);
+    into.upper[i] = ys[i] - half;
+    into.lower[i] = ys[i] + half;
+  }
+  return into;
 }

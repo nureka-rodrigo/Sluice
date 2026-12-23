@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { berth, createStrips, dashes, ribbon, STRIDE, type Strips } from "./strips.ts";
+import { berth, createStrips, dashes, ribbon, STRIDE, type Dash, type Strips } from "./strips.ts";
 
 interface Vertex {
   x: number;
@@ -80,9 +80,16 @@ test("a colour is kept with its alpha worked in", () => {
   assert.deepEqual(full.ink, [128, 64, 0, 128]);
 });
 
+/** All dashes of a line. */
+function cut(...line: [number[], number[], number[], { on: number; off: number; shift: number }]): Dash[] {
+  const list: Dash[] = [];
+  dashes(...line, (d) => list.push(structuredClone(d)));
+  return list;
+}
+
 test("a dashed line starts and ends with the line, and moves with it", () => {
   const spans = (shift: number) =>
-    dashes([0, 50, 100], [0, 0, 0], [9, 9, 9], { on: 20, off: 30, shift }).map((d) => [d.xs[0], d.xs[d.xs.length - 1]]);
+    cut([0, 50, 100], [0, 0, 0], [9, 9, 9], { on: 20, off: 30, shift }).map((d) => [d.xs[0], d.xs[d.xs.length - 1]]);
   assert.deepEqual(spans(0), [[0, 20], [50, 70]]);
   assert.deepEqual(spans(10), [[10, 30], [60, 80]]);
   assert.deepEqual(spans(-10), [[0, 10], [40, 60], [90, 100]], "cut off at both ends");
@@ -91,14 +98,14 @@ test("a dashed line starts and ends with the line, and moves with it", () => {
 });
 
 test("a dash follows the line it is on", () => {
-  const [d] = dashes([0, 100, 200], [0, 100, 0], [9, 9, 9], { on: 60, off: 300, shift: 70 });
+  const [d] = cut([0, 100, 200], [0, 100, 0], [9, 9, 9], { on: 60, off: 300, shift: 70 });
   d.xs.forEach((x, i) => assert.ok(Math.abs(d.ys[i] - (x <= 100 ? x : 200 - x)) < 12, `${x} is at ${d.ys[i]}`));
   assert.ok(d.xs.length >= 4, "in several pieces, as it bends");
 });
 
 test("a dash bends without corners", () => {
   const xs = Array.from({ length: 101 }, (_, i) => i * 2);
-  const [d] = dashes(xs, xs.map((x) => (x - 100) ** 2 / 40), xs.map(() => 9), { on: 26, off: 300, shift: 87 });
+  const [d] = cut(xs, xs.map((x) => (x - 100) ** 2 / 40), xs.map(() => 9), { on: 26, off: 300, shift: 87 });
   for (let i = 1; i < d.xs.length; i++) {
     const middle = (d.xs[i - 1] + d.xs[i]) / 2;
     const off = Math.abs((d.ys[i - 1] + d.ys[i]) / 2 - (middle - 100) ** 2 / 40);
@@ -107,7 +114,7 @@ test("a dash bends without corners", () => {
 });
 
 test("a dash knows how little water there is along it, as there may be none", () => {
-  const list = dashes([0, 100, 200], [0, 0, 0], [10, 0, 10], { on: 40, off: 40, shift: 0 });
+  const list = cut([0, 100, 200], [0, 0, 0], [10, 0, 10], { on: 40, off: 40, shift: 0 });
   assert.deepEqual(list.map((d) => [d.xs[0], Math.round(d.room)]), [[0, 6], [80, 0], [160, 6]]);
 });
 

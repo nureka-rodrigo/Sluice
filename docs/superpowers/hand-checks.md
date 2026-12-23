@@ -10,6 +10,7 @@ Drawn and tried in Chrome with made-up data only (`pnpm --filter sluice-app dev`
 
 - [ ] The river is there the moment the window opens, and its numbers agree with Chart, Table and Task Manager.
 - [ ] CPU of the open window at rest is no higher than with the live chart of 0.15.0. Closing the window frees it.
+- [ ] After an hour with the river open, Task Manager shows no more memory for Sluice than after a minute. Minimised, its CPU falls to about zero, and the river is complete when the window comes back.
 - [ ] Block, cap, times and an amount, each from a gate or from the page of an app. **Undo** takes them back, **Esc** ends a drag, and a decline at the admin prompt leaves everything as it was.
 - [ ] After updating the app alone, the window offers **Update the service** and comes to life once that is done.
 - [ ] The title bar wears the theme on Windows 11, light and dark, also when the theme changes while the window is open. Windows 10 keeps its normal bar.
