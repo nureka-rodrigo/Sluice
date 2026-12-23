@@ -9,7 +9,7 @@ import { along, arcThrough, beside, findSpot, HALF, leaning, lettersOf, type Arc
 import type { Lane } from "./lanes.ts";
 import { BEND, calm, fitScale, leave, stack, surface, through, turn, type Band, type Flow } from "./river.ts";
 import { flowing, reader, type Water } from "./streams.ts";
-import { berth, dashes, ribbon } from "./strips.ts";
+import { berth, dashes, ribbon, type Ribbon } from "./strips.ts";
 import { chartSides, columnsIn, everyNth, fanWidth } from "./track.ts";
 import type { Mark } from "./times.ts";
 
@@ -102,6 +102,8 @@ const [NO_LINE, FULL_LINE] = [1.4, 4.5];
 /** How fast things close in on their place, as a share per second: 1 - 1/e to the power of these. */
 const EASE = { gate: 12, place: 9, dim: 10, fade: 9, grow: 1.6, shrink: 5, bar: 4 };
 const DIMMED = 0.2;
+/** What an app without any traffic comes to. */
+const DRIED: Flow = { down: 0, up: 0 };
 /** Sizes of the names on the water, at 100% text. */
 const NAME_SIZES = [27, 23, 19, 16];
 /** Time between two looks for a place for a name that has none. */
@@ -136,6 +138,22 @@ interface Shape {
   there: number;
   /** Where it sets out for after the last column. */
   way: { x: number; band: Band };
+}
+
+/** Reads one app's traffic at any time. */
+type Reads = Record<"down" | "up" | "there", (t: number) => number>;
+
+/** What a moment comes to. */
+interface Column {
+  /** One for each app. */
+  flows: Flow[];
+  /** All of them together. */
+  all: Flow;
+  sum: number;
+  /** On the river. */
+  bands: Band[];
+  /** Which `laying` the bands are from. */
+  laid: number;
 }
 
 /** A name on the water. It belongs to a moment, so it floats along with the stream it is on. */
@@ -175,6 +193,26 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   let was: Lane[] = [];
   let turned = 1;
   let shapes: { xs: number[]; list: Shape[] } = { xs: [], list: [] };
+  // The moments of a river or a chart by their time. From frame to frame they only slide along, and
+  // working them all out thirty times a second makes a lot of garbage. They hold as long as `columnsOf`.
+  const columns = new Map<number, Column>();
+  // The two ends are at another time in every frame. What is out of use is filled again.
+  const ends: Column[] = [];
+  const spare: Column[] = [];
+  let columnsOf: { readers: Map<string, Reads>; apps: string[] } | null = null;
+  // Counts the times that their bands had to be laid in another way.
+  let laying = 0;
+  let laidBy = "";
+  // For what is worked out in every frame. The arrays stay, as new ones would be garbage in no time.
+  const [frameTimes, frameXs]: number[][] = [[], []];
+  const cut: Column[] = [];
+  const slices: Band[][] = [];
+  const bend: { xs: number[]; bands: Band[] } = { xs: [], bands: [] };
+  const [nameTop, nameLow]: number[][] = [[], []];
+  // The edges of a stream and the lines on it.
+  const [xsAll, top, mid, low, room, middle, eased, berths] = Array.from({ length: 8 }, (): number[] => []);
+  const edges: Ribbon = { upper: [], lower: [] };
+  let reads: { water: Water; river: boolean; holds: number | undefined; of: Map<string, Reads> } | null = null;
   const names = new Map<string, Name>();
   // When a name without a place looks for one again.
   const looks = new Map<string, number>();
@@ -219,27 +257,41 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     }
     fade = move(fade, 1, EASE.fade, 0.01);
 
-    const read = (values: number[]) => (v.picture === "river" ? flowing : reader)(v.water.at, values, v.holds);
-    const reads = new Map(
-      v.water.streams.map((s) => {
-        const alive = s.down.map((down, i) => (down + s.up[i] > 0 ? 1 : 0));
-        return [s.app, { down: read(s.down), up: read(s.up), there: alive.includes(0) ? read(alive) : () => 1 }];
-      }),
-    );
-    const flowOf = (app: string, t: number): Flow => {
-      const r = reads.get(app);
-      return r ? { down: r.down(t), up: r.up(t), there: r.there(t) } : { down: 0, up: 0 };
+    const readers = readersOf();
+    const flowOf = (app: string, t: number, into: Flow = { down: 0, up: 0, there: 1 }): Flow => {
+      const r = readers.get(app);
+      into.down = r ? r.down(t) : 0;
+      into.up = r ? r.up(t) : 0;
+      into.there = r ? r.there(t) : 1;
+      return into;
     };
     v.lanes.forEach((lane, i) => settle(lane, v.gates?.[i], v.bars(lane.app)));
 
     if (v.picture !== "river" || v.lanes.length === 0) brush.clear();
     c.globalAlpha = fade;
-    if (v.picture === "chart") chart(flowOf, [...reads.keys()]);
+    if (v.picture === "chart") chart(flowOf, [...readers.keys()]);
     else if (v.lanes.length === 0) dryBed();
     else if (v.picture === "river") river(flowOf);
     else bars();
     c.globalAlpha = 1;
     return moving;
+  }
+
+  /** The traffic of each app. It is the same until the next second comes in. */
+  function readersOf(): Map<string, Reads> {
+    const { water, holds } = v;
+    const river = v.picture === "river";
+    if (reads?.water !== water || reads.river !== river || reads.holds !== holds) {
+      const read = (values: number[]) => (river ? flowing : reader)(water.at, values, holds);
+      const of = new Map(
+        water.streams.map((s) => {
+          const alive = s.down.map((down, i) => (down + s.up[i] > 0 ? 1 : 0));
+          return [s.app, { down: read(s.down), up: read(s.up), there: alive.includes(0) ? read(alive) : () => 1 }];
+        }),
+      );
+      reads = { water, river, holds, of };
+    }
+    return reads.of;
   }
 
   function size() {
@@ -272,12 +324,16 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
    */
   function moments(): number[] {
     const { from, to } = track(v);
-    const columns = columnsIn(to - from);
-    if (!v.live) return between(v.water.at, columns);
-    const step = (v.to - v.from) / columns;
-    const ts = [v.from];
-    for (let t = Math.ceil(v.from / step) * step; t < v.to; t += step) if (t > v.from) ts.push(t);
-    ts.push(v.to);
+    const count = columnsIn(to - from);
+    if (!v.live) return between(v.water.at, count);
+    const step = (v.to - v.from) / count;
+    const ts = frameTimes;
+    let k = 0;
+    ts[k++] = v.from;
+    // Counted, not added up, so that a moment is the same number in every frame.
+    for (let n = Math.ceil(v.from / step); n * step < v.to; n++) if (n * step > v.from) ts[k++] = n * step;
+    ts[k++] = v.to;
+    ts.length = k;
     return ts;
   }
 
@@ -293,9 +349,40 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     return ts;
   }
 
+  /** Puts the columns at `ts` into `cut`. Only those that were not there before are worked out. */
+  function cutAt(ts: number[], apps: string[], flowOf: (app: string, t: number, into?: Flow) => Flow) {
+    const readers = readersOf();
+    const known = columnsOf;
+    if (known?.readers !== readers || known.apps.length !== apps.length || known.apps.some((a, i) => a !== apps[i])) {
+      for (const c of columns.values()) spare.push(c);
+      columns.clear();
+      columnsOf = { readers, apps };
+    }
+    while (ends.length > 0) spare.push(ends.pop()!);
+    cut.length = ts.length;
+    for (let k = 0; k < ts.length; k++) {
+      const t = ts[k];
+      let c = columns.get(t);
+      if (!c) {
+        c = spare.pop() ?? { flows: [], all: { down: 0, up: 0 }, sum: 0, bands: [], laid: 0 };
+        c.flows.length = apps.length;
+        c.all.down = c.all.up = c.sum = c.laid = 0;
+        for (let i = 0; i < apps.length; i++) {
+          const f = (c.flows[i] = flowOf(apps[i], t, c.flows[i]));
+          c.all.down += f.down;
+          c.all.up += f.up;
+          c.sum += f.down + f.up;
+        }
+        if (t > v.from && t < v.to) columns.set(t, c);
+        else ends.push(c);
+      }
+      cut[k] = c;
+    }
+  }
+
   // River
 
-  function river(flowOf: (app: string, t: number) => Flow) {
+  function river(flowOf: (app: string, t: number, into?: Flow) => Flow) {
     const { ink, water } = v;
     const s = ink.scale;
     const edge = track(v).to;
@@ -314,13 +401,10 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     if (turned === 1) was = [];
     const all = [...order, ...was.filter((l) => !order.some((o) => o.app === l.app))];
 
-    const flows = new Map(all.map((l) => [l.app, ts.map((t) => flowOf(l.app, t))]));
+    const apps = all.map((l) => l.app);
+    cutAt(ts, apps, flowOf);
     let peak = 0;
-    for (let k = 0; k < ts.length; k++) {
-      let sum = 0;
-      for (const f of flows.values()) sum += f[k].down + f[k].up;
-      peak = Math.max(peak, sum);
-    }
+    for (const c of cut) peak = Math.max(peak, c.sum);
     // What has been measured and is about to come into sight.
     let coming = peak;
     for (let i = water.at.length - 1; i >= 0 && water.at[i] > v.to; i--) {
@@ -335,14 +419,37 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     // Whatever the easing says, nothing leaves the bed.
     scale = Math.min(scale, fitScale(peak, room, v.floor));
 
+    const how = `${scale} ${bed.top} ${depth} ${s}`;
+    if (how !== laidBy) [laidBy, laying] = [how, laying + 1];
+    const under = { top: bed.top, depth };
+    const start = (h: number) => surface(h, under);
+    /** While apps change places there are two orders at once, and nothing is laid twice the same way. */
     const lay = (list: Lane[]) => {
-      const rows = list.map((l) => flows.get(l.app)!);
-      const columns = ts.map((_, k) => stack(rows.map((f) => f[k]), scale!, (h) => surface(h, { top: bed.top, depth }), GAP * s));
-      return new Map(list.map((l, i) => [l.app, columns.map((col) => col[i])]));
+      const rows = list.map((l) => apps.indexOf(l.app));
+      const laid = cut.map((c) => stack(rows.map((i) => c.flows[i]), scale!, start, GAP * s));
+      return new Map(list.map((l, i) => [l.app, laid.map((bands) => bands[i])]));
     };
-    const now = lay(order);
+    /** Else the apps are in the order of the flows. */
+    const settled = () => {
+      for (const c of cut) {
+        if (c.laid === laying) continue;
+        stack(c.flows, scale!, start, GAP * s, c.bands);
+        c.laid = laying;
+      }
+      return new Map(
+        apps.map((app, i) => {
+          const slice = (slices[i] ??= []);
+          slice.length = cut.length;
+          for (let k = 0; k < cut.length; k++) slice[k] = cut[k].bands[i];
+          return [app, slice];
+        }),
+      );
+    };
+    const now = was.length > 0 ? lay(order) : settled();
     const before = was.length > 0 ? lay(was) : null;
-    const xs = ts.map(x);
+    const xs = frameXs;
+    xs.length = ts.length;
+    for (let k = 0; k < ts.length; k++) xs[k] = x(ts[k]);
     const laid = all.map((lane) => {
       const [a, b] = [before?.get(lane.app), now.get(lane.app)];
       return {
@@ -367,9 +474,9 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
         };
       }),
     };
-    const known = Math.max(0, x(water.at[0] ?? v.from));
+    const first = Math.max(0, x(water.at[0] ?? v.from));
     // Never without any width, as nothing is then on either side of it.
-    const veil = { from: known, to: known + Math.max(0.01, edge * v.veil) };
+    const veil = { from: first, to: first + Math.max(0.01, edge * v.veil) };
     brush.begin(v.width, v.height, veil);
     for (const shape of shapes.list) stream(shape, edge);
     brush.end();
@@ -395,10 +502,21 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const { palette } = ink;
     const last = bands[bands.length - 1];
     const alpha = fade * there;
-    const out = end && turn({ x: edge, band: last }, way, { x: wall, band: end });
-    const xs = out ? [...shapes.xs, ...out.xs, v.width] : shapes.xs;
-    const all = out ? [...bands, ...out.bands, end] : bands;
-    const [top, mid, low] = [all.map((b) => b.top), all.map((b) => b.mid), all.map((b) => b.low)];
+    const out = end && turn({ x: edge, band: last }, way, { x: wall, band: end }, bend);
+    const count = bands.length + (out ? out.bands.length + 1 : 0);
+    const xs = xsAll;
+    for (const list of [xs, top, mid, low]) list.length = count;
+    const put = (i: number, x: number, band: Band) => {
+      xs[i] = x;
+      top[i] = band.top;
+      mid[i] = band.mid;
+      low[i] = band.low;
+    };
+    for (let i = 0; i < bands.length; i++) put(i, shapes.xs[i], bands[i]);
+    if (out) {
+      for (let i = 0; i < out.bands.length; i++) put(bands.length + i, out.xs[i], out.bands[i]);
+      put(count - 1, v.width, end);
+    }
     // Water that steps back takes on the colour of the ground, so nothing shows through it.
     const tint = (colour: string) => mix(palette.water, colour, place.dim);
     // Download goes under the upload as well, so no line of ground shows where they meet.
@@ -408,10 +526,10 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     // Where nothing gets through, the bed is dry.
     if (v.gates && !end && (place.shut > 0.5 || last.low > last.top)) {
       const y = (last.top + last.low) / 2;
-      const bend = (wall - edge) * BEND;
+      const reach = (wall - edge) * BEND;
       const p = new Path2D();
       p.moveTo(edge + 6, y);
-      p.bezierCurveTo(edge + bend, y, wall - bend, place.y, wall - 10, place.y);
+      p.bezierCurveTo(edge + reach, y, wall - reach, place.y, wall - 10, place.y);
       dots(p, alpha * place.dim * 0.75);
     }
 
@@ -419,18 +537,23 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const label = names.get(lane.app);
     // Lines run along with the water: download comes in from the left, upload goes out through the gate.
     const lines = (upper: number[], lower: number[], colour: string, way: 1 | -1) => {
-      const n = bands.length;
-      const room = upper.map((y, i) => lower[i] - y);
-      if (room.slice(0, n).every((r) => r <= LINES_FROM * ink.scale)) return;
+      room.length = middle.length = count;
+      let thick = false;
+      for (let i = 0; i < count; i++) {
+        room[i] = lower[i] - upper[i];
+        if (i < bands.length && room[i] > LINES_FROM * ink.scale) thick = true;
+      }
+      if (!thick) return;
       for (const { share, on, off, speed } of LINES) {
-        const ys = calm(xs, upper.map((y, i) => y + room[i] * share), CALM);
-        for (const d of dashes(xs, ys, berth(xs, ys, upper, lower), { on, off, shift: way * (nowMs / 1000) * speed })) {
+        for (let i = 0; i < count; i++) middle[i] = upper[i] + room[i] * share;
+        const ys = calm(xs, middle, CALM, eased);
+        dashes(xs, ys, berth(xs, ys, upper, lower, berths), { on, off, shift: way * (nowMs / 1000) * speed }, (d) => {
           let seen = Math.min(1, (d.room - NO_LINE) / (FULL_LINE - NO_LINE));
           if (label?.at) seen *= 1 - label.there * (1 - beside(label.at, d.xs, d.ys));
-          if (seen <= 0) continue;
-          const line = ribbon(d.xs, d.ys, 1.2);
+          if (seen <= 0) return;
+          const line = ribbon(d.xs, d.ys, 1.2, edges);
           brush.strip(d.xs, line.upper, line.lower, colour, alpha * place.dim * 0.32 * seen);
-        }
+        });
       }
     };
     lines(mid, low, palette.onDowns[lane.shade], 1);
@@ -441,11 +564,14 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   function name({ lane, bands, place, there }: Shape, i: number, edge: number) {
     const { ink } = v;
     const x = (t: number) => edge - ((v.to - t) / (v.to - v.from)) * edge;
-    const bed = (up: boolean): Bed => ({
-      xs: shapes.xs,
-      upper: bands.map((b) => (up ? b.top : b.mid)),
-      lower: bands.map((b) => (up ? b.mid : b.low)),
-    });
+    const bed = (up: boolean): Bed => {
+      nameTop.length = nameLow.length = bands.length;
+      for (let k = 0; k < bands.length; k++) {
+        nameTop[k] = up ? bands[k].top : bands[k].mid;
+        nameLow[k] = up ? bands[k].mid : bands[k].low;
+      }
+      return { xs: shapes.xs, upper: nameTop, lower: nameLow };
+    };
     let n = names.get(lane.app);
     if (!n) {
       if (nowMs < (looks.get(lane.app) ?? 0) && !v.still) return;
@@ -655,7 +781,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
 
   // Chart
 
-  function chart(flowOf: (app: string, t: number) => Flow, apps: string[]) {
+  function chart(flowOf: (app: string, t: number, into?: Flow) => Flow, apps: string[]) {
     const { ink, unit } = v;
     const s = ink.scale;
     const { from: x0, to: x1 } = track(v);
@@ -674,7 +800,8 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
       }
       return all;
     };
-    const total = ts.map(sum);
+    cutAt(ts, apps, flowOf);
+    const total = cut.map((c) => c.all);
     const scaleTo = topFor("chart", total.reduce((n, f) => Math.max(n, f.down, f.up), 0));
     const y = (rate: number) => y1 - ((rate * per) / scaleTo.top) * (y1 - y0);
 
@@ -687,7 +814,10 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const down = (f: Flow) => f.down;
     const up = (f: Flow) => f.up;
     const layers = [{ values: total, alpha: v.only === null ? 1 : DIMMED }];
-    if (v.only !== null) layers.push({ values: ts.map((t) => flowOf(v.only!, t)), alpha: 1 });
+    if (v.only !== null) {
+      const i = apps.indexOf(v.only);
+      layers.push({ values: cut.map((c) => c.flows[i] ?? DRIED), alpha: 1 });
+    }
     // Each line tints what is under it. What is in front covers the tint behind, so they never mix.
     for (const { values, alpha } of layers) {
       for (const [pick, colour] of [[down, ink.palette.down], [up, ink.palette.up]] as const) {

@@ -13,6 +13,8 @@ import type { Moment } from "./streams";
 
 /** Time between frames while nothing but the water moves. */
 const REST_MS = 1000 / 30 - 4;
+/** Waking up this long before the next one is due is early enough. */
+const EARLY_MS = 5;
 /** Apps named in the panel. */
 const NAMED = 3;
 
@@ -170,25 +172,35 @@ export default function Picture(props: Props) {
     onCleanup(() => watch.disconnect());
 
     let frame = 0;
+    let alarm: ReturnType<typeof setTimeout> | undefined;
     let drawn = -Infinity;
     // True until a frame finds everything at its place.
     let moving = true;
     const flows = () => props.scene.fixed === null && props.scene.water.at.length > 0 && !still();
+    const ask = () => {
+      clearTimeout(alarm);
+      if (frame === 0) frame = requestAnimationFrame(run);
+    };
     const run = (ms: number) => {
       frame = 0;
       if (moving || ms - drawn >= REST_MS) {
         drawn = ms;
         moving = paint(ms);
       }
-      if (moving || flows()) frame = requestAnimationFrame(run);
+      if (moving) ask();
+      // A fast screen has many frames in between, and each of them would keep the whole page busy.
+      else if (flows()) alarm = setTimeout(ask, Math.max(0, drawn + REST_MS - EARLY_MS - performance.now()));
     };
     // Whatever changes gets the next frame. Where nothing flows there are no others.
     createEffect(() => {
       view();
       moving = true;
-      if (frame === 0) frame = requestAnimationFrame(run);
+      ask();
     });
-    onCleanup(() => cancelAnimationFrame(frame));
+    onCleanup(() => {
+      clearTimeout(alarm);
+      cancelAnimationFrame(frame);
+    });
   });
   createEffect(() => {
     const { display } = shown().fonts;

@@ -26,27 +26,39 @@ export function fitScale(peak: number, height: number, floor: number): number {
   return height / Math.max(peak, floor);
 }
 
-/** Lays the streams of one moment below each other. `topFor` says where they start, given their height. */
-export function stack(flows: Flow[], scale: number, topFor: (height: number) => number, gap: number): Band[] {
-  const parts = flows.map(({ down, up, there = 1 }) => {
-    const h = (down + up) * scale;
-    const all = h > 0 ? Math.max(h, THREAD * there) : 0;
-    return { up: h > 0 ? (up * scale * all) / h : 0, all, gap: 0 };
-  });
+/** The gap below each stream of the moment at hand. */
+const gaps: number[] = [];
+
+/**
+ * Lays the streams of one moment below each other. `topFor` says where they start, given their height.
+ * The bands go into `into`, over those that are there.
+ */
+export function stack(flows: Flow[], scale: number, topFor: (height: number) => number, gap: number, into: Band[] = []): Band[] {
+  into.length = flows.length;
   // A gap belongs between two streams, so it opens as far as there is something below it.
   let [below, height] = [0, 0];
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const p = parts[i];
-    p.gap = gap * Math.min(1, p.all / WHOLE_GAP_FROM) * Math.min(1, below / THREAD);
-    below += p.all;
-    height += p.all + p.gap;
+  for (let i = flows.length - 1; i >= 0; i--) {
+    const { down, up, there = 1 } = flows[i];
+    const h = (down + up) * scale;
+    const all = h > 0 ? Math.max(h, THREAD * there) : 0;
+    // As if it started at zero, until it is known where it does.
+    const band = (into[i] ??= { top: 0, mid: 0, low: 0 });
+    band.mid = h > 0 ? (up * scale * all) / h : 0;
+    band.low = all;
+    gaps[i] = gap * Math.min(1, all / WHOLE_GAP_FROM) * Math.min(1, below / THREAD);
+    below += all;
+    height += all + gaps[i];
   }
   let y = topFor(height);
-  return parts.map((p) => {
-    const band = { top: y, mid: y + p.up, low: y + p.all };
-    y += p.all + p.gap;
-    return band;
-  });
+  for (let i = 0; i < into.length; i++) {
+    const band = into[i];
+    const next = y + (band.low + gaps[i]);
+    band.top = y;
+    band.mid += y;
+    band.low += y;
+    y = next;
+  }
+  return into;
 }
 
 /** How much of the room that is left shows above the river. The rest is below it. */
@@ -60,28 +72,37 @@ export function surface(height: number, bed: { top: number; depth: number }): nu
   return bed.top + (bed.depth - height) * LEAN;
 }
 
+/** What is between a line and zero, from its start to each column. Kept, so that no call makes another. */
+const sums: number[] = [];
+
 /**
  * The heights of a line that keeps to the general direction, as the mean over `reach` pixels to both
  * sides. Near an end it is over fewer, so that the line starts and ends where the stream does.
+ * They go into `into`.
  */
-export function calm(xs: number[], ys: number[], reach: number): number[] {
+export function calm(xs: number[], ys: number[], reach: number, into: number[] = []): number[] {
   const last = xs.length - 1;
-  // What is between the line and zero, from its start to each column.
-  const sums = [0];
-  for (let i = 1; i <= last; i++) sums.push(sums[i - 1] + ((ys[i - 1] + ys[i]) / 2) * (xs[i] - xs[i - 1]));
+  sums[0] = 0;
+  for (let i = 1; i <= last; i++) sums[i] = sums[i - 1] + ((ys[i - 1] + ys[i]) / 2) * (xs[i] - xs[i - 1]);
   /** The same up to any place, `i` being the column before it. */
   const upTo = (x: number, i: number) => {
     const dx = x - xs[i];
     return sums[i] + dx * (ys[i] + ((ys[i + 1] - ys[i]) * dx) / (xs[i + 1] - xs[i]) / 2);
   };
   let [a, b] = [0, 0];
-  return xs.map((x, i) => {
+  into.length = xs.length;
+  for (let i = 0; i <= last; i++) {
+    const x = xs[i];
     const r = Math.min(reach, x - xs[0], xs[last] - x);
-    if (r <= 0) return ys[i];
+    if (r <= 0) {
+      into[i] = ys[i];
+      continue;
+    }
     while (xs[a + 1] < x - r) a++;
     while (xs[b + 1] < x + r) b++;
-    return (upTo(x + r, b) - upTo(x - r, a)) / (2 * r);
-  });
+    into[i] = (upTo(x + r, b) - upTo(x - r, a)) / (2 * r);
+  }
+  return into;
 }
 
 /** A gate in the wall. */
@@ -142,22 +163,24 @@ export const BEND = 0.45;
 /** Columns in a turn. */
 const TURN = 40;
 
-/** The way from the last column of the picture to the gate, as further columns. It sets out towards `way`. */
+/** The way from the last column of the picture to the gate, as further columns, which go into `into`. It sets out towards `way`. */
 export function turn(
   from: { x: number; band: Band },
   way: { x: number; band: Band },
   to: { x: number; band: Band },
+  into: { xs: number[]; bands: Band[] } = { xs: [], bands: [] },
 ): { xs: number[]; bands: Band[] } {
   const bend = (to.x - from.x) * BEND;
-  const xs: number[] = [];
-  const bands: Band[] = [];
   for (let i = 1; i <= TURN; i++) {
     const t = i / TURN;
     const s = 1 - t;
     const curve = (a: number, b: number, c: number, d: number) => s * s * s * a + 3 * s * s * t * b + 3 * s * t * t * c + t * t * t * d;
     const edge = (k: keyof Band) => curve(from.band[k], way.band[k], to.band[k], to.band[k]);
-    xs.push(curve(from.x, way.x, to.x - bend, to.x));
-    bands.push({ top: edge("top"), mid: edge("mid"), low: edge("low") });
+    into.xs[i - 1] = curve(from.x, way.x, to.x - bend, to.x);
+    const band = (into.bands[i - 1] ??= { top: 0, mid: 0, low: 0 });
+    band.top = edge("top");
+    band.mid = edge("mid");
+    band.low = edge("low");
   }
-  return { xs, bands };
+  return into;
 }

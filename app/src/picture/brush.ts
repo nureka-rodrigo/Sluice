@@ -146,7 +146,9 @@ function onCard(canvas: HTMLCanvasElement, lost: () => void): Brush | null {
 }
 
 function onPaper(canvas: HTMLCanvasElement): Brush {
-  const c = canvas.getContext("2d")!;
+  // Nothing is read back, but this keeps the canvas in main memory. On the graphics card, so many new
+  // paths in every frame take one to three gigabytes there.
+  const c = canvas.getContext("2d", { willReadFrequently: true })!;
   let frame = { veil: { from: 0, to: 1 }, height: 0 };
   // Shapes of one colour that follow each other are filled together.
   let path: Path2D | null = null;
