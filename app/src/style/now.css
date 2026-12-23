@@ -78,6 +78,7 @@
   margin: 0;
 }
 .win--icons .cutoff {
+  width: calc(var(--wall) + var(--bank-strip));
   padding-inline: calc(var(--wall) + 0.9rem) 0.9rem;
 }
 .win--icons .cutoff__all {

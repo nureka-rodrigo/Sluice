@@ -33,6 +33,10 @@
   overflow: hidden auto;
   padding: 0.7rem 1.4rem 1.6rem calc(var(--wall) + var(--side));
 }
+/* As wide as they will be while the bank opens, or their words would run about. */
+.split__bank > .pane {
+  min-width: calc(var(--bank-open) - var(--side) - 1.4rem - 12px);
+}
 
 /* Folded: every matter is an icon at the same distance from the wall, under those of the bar. */
 .sign {
@@ -44,19 +48,30 @@
   border-top: 1px solid var(--line);
   scrollbar-width: none;
 }
-.win--icons .pane {
+.win--icons .split__bank > .pane {
   justify-items: center;
   gap: 0.35rem;
-  width: 4.4rem;
+  width: var(--bank-strip);
+  min-width: 0;
 }
-.win--icons .pane > :not(.sign, .picks) {
+.win--icons .split__bank .pane > :not(.sign, .picks) {
   display: none;
+}
+/* The list with the gates reaches over the wall, and the icons lie on it. */
+.win--icons .split:has(.split__body--gates) .split__side {
+  z-index: 2;
+  pointer-events: none;
+}
+.win--icons .split:has(.split__body--gates) :is(.sign, .cutoff__all) {
+  pointer-events: auto;
 }
 .win--icons .sign {
   display: grid;
   justify-items: center;
   gap: 0.2rem;
-  width: 3.8rem;
+  width: max-content;
+  min-width: 2.6rem;
+  max-width: 3.9rem;
   padding: 0.45rem 0;
   border: 0;
   border-radius: 4px;

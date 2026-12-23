@@ -156,6 +156,8 @@ const CONTROLS = "input:not(:disabled), select:not(:disabled)";
 /** Gives the keyboard to `place`, or to the first control in it that comes after `after`, and points it out. */
 function pointOut(place: HTMLElement, after?: HTMLElement): void {
   place.scrollIntoView({ block: "center" });
+  // Not sideways, where a bank that is still opening has more than it shows.
+  place.closest(".split__bank")?.scrollTo({ left: 0 });
   // One in a dialog that is closed cannot take the keyboard.
   const controls = [...place.querySelectorAll<HTMLElement>(CONTROLS)].filter(
     (c) => c.checkVisibility() && !(after && after.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING),

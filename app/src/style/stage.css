@@ -465,6 +465,7 @@
 
 /* Only icons: each stands at its gate, and says its name when it is pointed at. */
 .win--icons .lane__app {
+  width: var(--bank-strip);
   justify-content: center;
   grid-template-columns: auto;
   padding: 0;
@@ -475,7 +476,7 @@
 }
 .win--icons .stage__more {
   left: calc(var(--sea) + var(--wall));
-  right: 0;
+  width: var(--bank-strip);
   text-align: center;
 }
 .lane__flag {

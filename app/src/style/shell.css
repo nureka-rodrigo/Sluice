@@ -3,7 +3,8 @@
   /* The bank beside the wall, and the water on the other side of it. `--strip` goes from 0 to 1 while
      the bank becomes a strip of icons. */
   --bank-open: min(46vw, clamp(23rem, 28vw, 28.6rem));
-  --bank: round(calc(var(--bank-open) * (1 - var(--strip)) + 4.4rem * var(--strip)), 1px);
+  --bank-strip: 4.4rem;
+  --bank: round(calc(var(--bank-open) * (1 - var(--strip)) + var(--bank-strip) * var(--strip)), 1px);
   --sea: calc(100vw - var(--bank) - var(--wall));
   transition: --strip 0.32s var(--glide);
   container: win / inline-size;
@@ -51,8 +52,10 @@
   gap: 0.6rem;
   padding: 0 1.1rem 0 calc(var(--wall) + var(--side));
 }
-/* One below the other, into the room that the news leaves. */
+/* One below the other, into the room that the news leaves. Like all that is on the strip they keep their
+   distance from the wall while it moves. */
 .win--icons .bar__bank {
+  width: calc(var(--wall) + var(--bank-strip));
   z-index: 2;
   flex-direction: column-reverse;
   justify-content: flex-end;
