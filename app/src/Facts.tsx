@@ -1,13 +1,15 @@
 // What the day and the month came to, along the bottom of Now. Each opens the screen it belongs to.
 import { createMemo, For, onCleanup, onMount } from "solid-js";
 import { formatBytes, formatClock, formatRate } from "./format";
-import { monthQuery, totals } from "./historyData";
+import { firstOfMonth, midnight, monthQuery, totals } from "./historyData";
+import { showTime } from "./historyStore";
 import { connected, snap } from "./liveStore";
 import { msText } from "./ping";
 import { followPing, ping } from "./pingStore";
 import { go, type Screen } from "./place";
 import { planStatus, readPlanStatus } from "./planStore";
 import { rateUnit } from "./rateUnitStore";
+import { halfHourAt } from "./scrubberData";
 import type { HistoryReply } from "./types";
 import { createHistory } from "./useHistory";
 
@@ -17,6 +19,8 @@ interface Fact {
   what: string;
   value: string;
   opens: Screen;
+  /** Sets that screen to what the number is about. */
+  first?: () => void;
 }
 
 export default function Facts(props: { today: HistoryReply | null }) {
@@ -31,7 +35,7 @@ export default function Facts(props: { today: HistoryReply | null }) {
 
   const facts = createMemo<Fact[]>(() => {
     const list: Fact[] = [];
-    const add = (what: string, value: string | null, opens: Screen) => value !== null && list.push({ what, value, opens });
+    const add = (what: string, value: string | null, opens: Screen, first?: () => void) => value !== null && list.push({ what, value, opens, first });
     const sum = (reply: HistoryReply | null) => {
       if (reply === null) return null;
       const { up, down } = totals(reply);
@@ -41,12 +45,14 @@ export default function Facts(props: { today: HistoryReply | null }) {
     const answer = ping()?.on ? ping()!.last : null;
     const { down, up } = snap().peak_today;
     const peak = down.bps >= up.bps ? down : up;
-    add("Used today", sum(props.today), "history");
+    add("Used today", sum(props.today), "history", () => showTime("24h", { from: midnight(new Date()), to: null }));
     if (plan) add("Plan", `${formatBytes(plan.up + plan.down)} of ${formatBytes(plan.allowance)}`, "settings");
-    else add("This month", sum(month.data()), "history");
+    else add("This month", sum(month.data()), "history", () => showTime("30d", { from: firstOfMonth(new Date()), to: null }));
     add("Ping", answer && msText(answer.internet_ms), "connections");
     add("Connections", connected() && snap().unix_ms > 0 ? String(snap().connections.total) : null, "connections");
-    add("Peak today", peak.bps > 0 ? `${formatRate(peak.bps, rateUnit())}, ${formatClock(peak.unix_ms)}` : null, "history");
+    add("Peak today", peak.bps > 0 ? `${formatRate(peak.bps, rateUnit())}, ${formatClock(peak.unix_ms)}` : null, "history", () =>
+      showTime("24h", halfHourAt(peak.unix_ms / 1000, Date.now() / 1000)),
+    );
     return list;
   });
   // By what they are about, so that a new number does not make a new button under the pointer.
@@ -57,7 +63,14 @@ export default function Facts(props: { today: HistoryReply | null }) {
     <div class="facts">
       <For each={kinds()}>
         {(what) => (
-          <button type="button" class="fact" onClick={() => go(fact(what)?.opens ?? "history")}>
+          <button
+            type="button"
+            class="fact"
+            onClick={() => {
+              fact(what)?.first?.();
+              go(fact(what)?.opens ?? "history");
+            }}
+          >
             <span class="fact__what">{what}</span> <span class="fact__value flow">{fact(what)?.value}</span>
           </button>
         )}

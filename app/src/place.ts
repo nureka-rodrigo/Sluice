@@ -1,5 +1,6 @@
 // Where the user is: the screen, what is open on the bank, and what they are looking for.
 import { batch, createSignal } from "solid-js";
+import { list } from "./historyStore";
 import { lockdown } from "./limitsStore";
 import { changeLook, look } from "./look/lookStore";
 
@@ -40,11 +41,11 @@ export function closeApp(): void {
 /** Whether something lies over the bank. All that is under it has to be `inert`. */
 export const covered = () => lookOpen() || opened() !== null;
 
-/** The screens whose bank is a list of apps, which can be a strip of icons. */
-const LISTS_APPS: Screen[] = ["now"];
+/** Whether the bank is a list of apps, which are known by their icons. */
+const listsApps = () => screen() === "now" || (screen() === "history" && list() === "apps");
 
 /** Whether the bank can fold. A cut-off that did not reach the firewall needs words and a choice. */
-export const folds = () => LISTS_APPS.includes(screen()) && !(lockdown().chosen === true && lockdown().rules === "off");
+export const folds = () => listsApps() && !(lockdown().chosen === true && lockdown().rules === "off");
 
 /** Whether the bank is a strip of icons. While something is looked for it shows names, and an app's page needs its room. */
 export const iconsOnly = () => look().bank === "icons" && folds() && !finding() && query() === "" && opened() === null;
@@ -64,5 +65,9 @@ export function go(to: Screen): void {
     setOpened(null);
     if (to !== screen()) setQuery("");
     setScreen(to);
+  });
+  // What was clicked may be gone with its screen. The keyboard goes on from the tabs.
+  queueMicrotask(() => {
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>('.tab[aria-current="page"]')?.focus();
   });
 }

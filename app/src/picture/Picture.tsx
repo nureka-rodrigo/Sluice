@@ -173,7 +173,7 @@ export default function Picture(props: Props) {
     let drawn = -Infinity;
     // True until a frame finds everything at its place.
     let moving = true;
-    const flows = () => props.scene.fixed === null && !still();
+    const flows = () => props.scene.fixed === null && props.scene.water.at.length > 0 && !still();
     const run = (ms: number) => {
       frame = 0;
       if (moving || ms - drawn >= REST_MS) {

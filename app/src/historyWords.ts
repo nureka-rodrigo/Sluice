@@ -1,4 +1,4 @@
-// The sentence at the top of History: how much, when, and what it mostly was.
+// What History says at its top: how much, when, and what it mostly was.
 // No Solid, DOM or Tauri imports, so Node can run the tests.
 import { formatBytes } from "./format.ts";
 import type { RangeId } from "./historyData.ts";
@@ -33,22 +33,33 @@ export function periodText(range: RangeId, part: Selection | null, byDay: boolea
     if (oneDay) return ago === 0 ? "today" : day;
     return part.to === null ? `since ${date(first)}` : `from ${date(first)} to ${date(last)}`;
   }
+  const midnight = first.getHours() + first.getMinutes() === 0;
+  if (part.to === null && ago === 0 && midnight) return "today";
   if (part.to === null) return ago === 0 ? `since ${clock(part.from)}` : `since ${date(first)}, ${clock(part.from)}`;
   if (!oneDay) return `from ${date(first)}, ${clock(part.from)} to ${date(new Date(part.to * 1000))}, ${clock(part.to)}`;
-  const between = `between ${clock(part.from)} and ${clock(part.to)}`;
-  return ago === 0 ? between : `${day} ${between}`;
+  const [start, end] = [clock(part.from), clock(part.to)];
+  return ago === 0 ? `between ${start} and ${end}` : `${day}, ${start} to ${end}`;
 }
+
+/** One end of a part, by the clock or by the day. A day counts up to the midnight it ends at. */
+export function edgeText(t: number, which: "from" | "to", byDay: boolean, now: Date): string {
+  const d = new Date(t * 1000 - (byDay && which === "to" ? 1 : 0));
+  if (byDay) return dateText(d, now);
+  return daysBetween(d, now) === 0 ? clock(t) : `${dateText(d, now)}, ${clock(t)}`;
+}
+
+export const historyTitle = (bytes: number, when: string) => `${bytes === 0 ? "No traffic" : formatBytes(bytes)} ${when}`;
 
 /** This much of all is most of it. */
 const MOST = 0.6;
 
-export function historyTitle(apps: HistoryApp[], when: string): string {
+/** The app that most of it was, or nothing when it was many. */
+export function mostlyText(apps: HistoryApp[]): string {
   const size = (a: HistoryApp) => a.up + a.down;
   const all = apps.reduce((n, a) => n + size(a), 0);
-  if (all === 0) return `No traffic ${when}`;
+  if (all === 0) return "";
   const first = apps.reduce((a, b) => (size(b) > size(a) ? b : a));
-  const amount = `${formatBytes(all)} ${when}`;
   // The row without an app stands for many small ones.
-  if (first.app === "" || size(first) < MOST * all) return amount;
-  return `${amount}, ${size(first) === all ? "all of it" : "mostly"} ${plainName(first.app, first.name)}`;
+  if (first.app === "" || size(first) < MOST * all) return "";
+  return `${size(first) === all ? "All of it" : "Mostly"} ${plainName(first.app, first.name)}`;
 }

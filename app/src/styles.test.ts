@@ -206,25 +206,6 @@ test("drawer_width_animates_unless_motion_is_reduced", () => {
   );
 });
 
-test("chart_lines_are_solid", () => {
-  const chart = read("./ActivityChart.tsx");
-  assert.ok(!/dash\s*:/.test(chart), "no chart series is dashed");
-  for (const sel of [".legend__down", ".legend__up"]) {
-    const r = decls(styles, sel);
-    assert.ok(r.length > 0, `${sel} exists`);
-    assert.ok(r.every((d) => !/dashed/.test(d.get("border-top") ?? "")), `${sel} is a solid swatch`);
-    assert.ok(r.some((d) => d.get("height") === "2px"), `${sel} is a 2px line swatch`);
-  }
-});
-
-test("chart_lines_are_thin", () => {
-  const chart = read("./ActivityChart.tsx");
-  const width = Number(/const LINE_WIDTH = ([\d.]+);/.exec(chart)?.[1]);
-  assert.ok(width > 0 && width <= 1.2, `the line width is at most 1.2px (is ${width})`);
-  assert.equal((chart.match(/width: LINE_WIDTH/g) ?? []).length, 2, "both series use it");
-  assert.ok(!/stroke: (down|up), width: \d/.test(chart), "no series sets its own width");
-});
-
 test("scrollbars_are_slim_and_themed", () => {
   const bar = decls(styles, "::-webkit-scrollbar")[0];
   assert.ok(bar, "the scrollbar is styled");
@@ -237,15 +218,6 @@ test("scrollbars_are_slim_and_themed", () => {
   assert.ok(/var\(--md-sys-color-/.test(thumb.get("background-color") ?? ""), "the thumb takes its colour from a theme token");
   assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(/i.test(thumb.get("background-color") ?? ""), "no hard-coded colour");
   assert.ok(decls(styles, "::-webkit-scrollbar-track").some((r) => r.get("background") === "transparent"), "the track is clear");
-});
-
-test("top_apps_keeps_its_height", () => {
-  const live = read("./views/Live.tsx");
-  assert.ok(/top-apps__pad/.test(live), "Top apps pads to a fixed number of rows");
-  assert.ok(
-    decls(styles, ".top-apps__overlay").some((r) => r.get("position") === "absolute"),
-    "the empty message overlays the padded rows",
-  );
 });
 
 test("apps_and_connections_share_a_row_height", () => {
@@ -287,19 +259,6 @@ test("connections_groups_fold", () => {
     "the chevron turns when folded",
   );
   assert.ok(decls(styles, ".conn__toggle:focus-visible").length > 0, "the toggle shows a focus ring");
-});
-
-test("number_columns_have_fixed_widths", () => {
-  for (const [table, view] of [[".top-apps", "./views/Live.tsx"], [".apps", "./views/Apps.tsx"]] as const) {
-    assert.ok(
-      decls(styles, table).some((r) => r.get("table-layout") === "fixed"),
-      `${table} uses a fixed table layout`,
-    );
-    assert.ok(/<col class="col-num"/.test(read(view)), `${view} declares its number columns`);
-  }
-  const col = decls(styles, "col.col-num");
-  assert.ok(col.some((r) => r.get("font-family") === "var(--md-ref-typeface-mono)"), "col-num measures in the mono font");
-  assert.ok(col.some((r) => /9ch/.test(r.get("width") ?? "")), "col-num fits a 9-character rate such as 99.9 Mbps");
 });
 
 test("apps_numbers_align_right", () => {
@@ -435,37 +394,6 @@ test("connections_empty_row_keeps_the_column_count", () => {
   assert.equal(width(group), 8, "a group row covers eight columns");
 });
 
-test("active_connections_card", () => {
-  const live = read("./views/Live.tsx");
-  assert.ok(!/Apps online/.test(live), "the Apps online card is gone");
-  assert.ok(/Active connections/.test(live), "the dashboard has an Active connections card");
-  assert.ok(/<button\b[^>]*class="stat card stat--action"/.test(live), "the card is a real button");
-  assert.ok(/onClick=\{props\.onOpenConnections\}/.test(live), "activating the card opens Connections");
-  assert.ok(/aria-label=/.test(live.slice(live.indexOf("stat--action"))), "the button has an accessible name explaining the count");
-  const card = decls(styles, ".stat--action");
-  assert.ok(card.length > 0, ".stat--action exists");
-  assert.ok(card.some((r) => r.get("cursor") === "pointer"), "the card shows it is clickable");
-  const ring = decls(styles, ".stat--action:focus-visible");
-  assert.ok(ring.some((r) => r.has("outline")), "the card shows a focus ring");
-  // .card clips its overflow, so an outset ring would be cut off.
-  assert.ok(ring.some((r) => /^-/.test(r.get("outline-offset") ?? "")), "the focus ring sits inside the card");
-  assert.ok(decls(styles, ".stat--action:hover").some((r) => r.has("background")), "the card has a hover layer");
-});
-
-test("one loading spinner is used wherever the app waits for data", () => {
-  for (const file of ["./views/Live.tsx", "./views/Traffic.tsx", "./views/Connections.tsx"]) {
-    const src = readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.ok(/import Loading from "\.\.\/Loading"/.test(src), `${file} uses the shared Loading component`);
-    assert.ok(!/(Reading|Loading) (history|connections)…/.test(src), `${file} has no loading text`);
-  }
-  assert.ok(/@keyframes spinner-turn/.test(styles) && /@keyframes spinner-dash/.test(styles), "the spinner animates");
-  assert.ok(
-    decls(styles, ".spinner").some((r) => r.get("color") === "var(--md-sys-color-primary)"),
-    "the spinner takes the primary colour from the theme",
-  );
-  assert.ok(/prefers-reduced-motion: reduce[\s\S]*animation: none !important/.test(styles), "reduced motion stops it");
-});
-
 test("quick answers show no spinner and no flicker", () => {
   assert.ok(
     decls(styles, ".loading").some((r) => /loading-in 120ms linear 200ms backwards/.test(r.get("animation") ?? "")),
@@ -496,21 +424,6 @@ test("the snackbar announces itself and respects reduced motion", () => {
   assert.ok(/prefers-reduced-motion: reduce[\s\S]*animation: none !important/.test(styles), "reduced motion stops the animation");
 });
 
-test("the usage lists show every row in a scrolling dialog, not on the page", () => {
-  const list = readFileSync(new URL("./UsageList.tsx", import.meta.url), "utf8");
-  assert.ok(list.includes("dialog.showModal()"), "Show all opens a modal dialog");
-  assert.ok(!/setAll|Show fewer/.test(list), "the page list no longer expands in place");
-  assert.ok(
-    decls(styles, ".usage-dialog__scroll").some((r) => r.get("overflow-y") === "auto"),
-    "the dialog scrolls its rows",
-  );
-  assert.ok(
-    decls(styles, ".usage-dialog").some((r) => r.has("height")),
-    "the dialog has a bounded height",
-  );
-  assert.ok(decls(styles, ".usage-dialog::backdrop").some((r) => r.has("background")), "scrim backdrop");
-});
-
 test("a picked row and an active chip keep AA contrast in both schemes", () => {
   for (const light of [false, true]) {
     const t = scheme(light);
@@ -523,36 +436,4 @@ test("a picked row and an active chip keep AA contrast in both schemes", () => {
       assert.ok(g >= 3, `${light ? "light" : "dark"}: ${role} on a picked row is ${g.toFixed(2)}:1`);
     }
   }
-});
-
-test("the scrubber handles are real sliders with a target of at least 24px", () => {
-  const scrubber = readFileSync(new URL("./Scrubber.tsx", import.meta.url), "utf8");
-  for (const attr of ['role="slider"', "aria-valuenow", "aria-valuetext", "onKeyDown", "setPointerCapture", "scrubber__grip"]) {
-    assert.ok(scrubber.includes(attr), `Scrubber uses ${attr}`);
-  }
-  assert.ok(decls(styles, ".scrubber__handle").some((r) => r.get("width") === "24px"), "24px wide hit area");
-  assert.ok(decls(styles, ".scrubber__track").some((r) => r.get("touch-action") === "none"), "a drag does not scroll the page");
-});
-
-test("rows, chips and scope bars are buttons that say whether they are on", () => {
-  const list = readFileSync(new URL("./UsageList.tsx", import.meta.url), "utf8");
-  const summary = readFileSync(new URL("./SummaryBar.tsx", import.meta.url), "utf8");
-  const bar = readFileSync(new URL("./FilterBar.tsx", import.meta.url), "utf8");
-  assert.ok(/<button[^>]*\n?[^>]*class="usage__row"/.test(list) && list.includes("aria-pressed"), "usage rows toggle");
-  assert.ok(summary.includes("aria-pressed"), "scope bars toggle");
-  assert.ok(bar.includes('aria-label={`Remove filter'), "chips say what they remove");
-  assert.ok(bar.includes('aria-label="Active filters"'), "the chip bar is a named group");
-});
-
-test("the activity chart draws smooth curves, not straight segments", () => {
-  const chart = readFileSync(new URL("./ActivityChart.tsx", import.meta.url), "utf8");
-  assert.ok(chart.includes("uPlot.paths.spline"), "uses uPlot's monotone spline");
-  assert.equal((chart.match(/paths: smooth/g) ?? []).length, 2, "both the download and the upload line");
-});
-
-test("the activity chart keeps its axis and its lines from jumping", () => {
-  const chart = readFileSync(new URL("./ActivityChart.tsx", import.meta.url), "utf8");
-  assert.equal((chart.match(/pxAlign: 0/g) ?? []).length, 2, "the lines are not snapped to whole pixels, so they scroll smoothly");
-  assert.ok(chart.includes("holdScale") && chart.includes("easeTop"), "the y scale is held and eased");
-  assert.ok(chart.includes("axisWidth = Math.max(axisWidth"), "the y axis only ever grows wider");
 });

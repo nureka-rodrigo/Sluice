@@ -369,7 +369,15 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
 
     c.globalAlpha = fade;
     times(x);
-    measure(edge, bed.low - 4 * s);
+    // How far down the water reaches between two places, on its way to the gates as well.
+    measure(edge, bed.low - 4 * s, (left, right) => {
+      let y = 0;
+      for (const { bands, end: out, place } of shapes!.list) {
+        xs.forEach((at, k) => at >= left && at <= right && (y = Math.max(y, bands[k].low)));
+        if (right > edge && v.gates) y = Math.max(y, out ? out.low : place.y);
+      }
+      return y;
+    });
     if (v.cursor !== null) hair(x(v.cursor), bed.top, bed.low);
   }
 
@@ -574,7 +582,7 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
   }
 
   /** The bar that says how thick a speed or an amount is drawn. */
-  function measure(edge: number, low: number) {
+  function measure(edge: number, low: number, lowest: (left: number, right: number) => number) {
     const { ink, unit } = v;
     const per = perByte(unit);
     const most = (64 * ink.scale * per) / scale!;
@@ -583,8 +591,12 @@ export function createPainter(box: HTMLElement, canvas: HTMLCanvasElement): Pain
     const h = (nice / per) * scale!;
     const text = `${axisRate(nice, nice, unit)} ${v.each}`.trim();
     c.font = labelFont();
-    // Beside the river where there is room, else on it.
-    const x = Math.min(edge, v.wall - c.measureText(text).width - 34);
+    const wide = c.measureText(text).width + 13;
+    // Beside the river where there is room, else on it. A picture that stands still may have some at its start.
+    const beside = Math.min(edge, v.wall - wide - 21);
+    const start = 24 * ink.scale;
+    const free = (at: number) => lowest(at - 6, at + wide) < low - h - 6 * ink.scale;
+    const x = v.live || free(beside) || !free(start) ? beside : start;
     const bar = new Path2D();
     for (const y of [low, low - h]) {
       bar.moveTo(x - 4, y);

@@ -90,6 +90,9 @@
     clip-path: inset(50%);
   }
 }
+.about__past {
+  margin-top: 0.5rem;
+}
 .about__fact {
   white-space: nowrap;
 }

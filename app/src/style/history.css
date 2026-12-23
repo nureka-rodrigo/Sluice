@@ -1,0 +1,337 @@
+/* History: what is on show, the strip under the picture, and what it was made of. */
+.view__choices {
+  display: grid;
+  justify-items: end;
+  gap: 0.5rem;
+}
+/* Next to two rows of choices, the title keeps to one line. */
+.history .view__title {
+  font-size: calc(clamp(1.6rem, 3.6cqi, 2.6rem) * var(--display-scale));
+}
+@container win (max-width: 62rem) {
+  .history .view__sea {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.35rem 1rem;
+  }
+  .history :is(.view__words, .view__choices) {
+    display: contents;
+  }
+  .history :is(.view__title, .view__choices > :last-child, .only) {
+    grid-column: 1 / -1;
+  }
+  .history .view__choices > :last-child {
+    justify-self: start;
+  }
+  .history .view__mostly {
+    display: none;
+  }
+  .history .choice__face {
+    padding-inline: 0.6rem;
+  }
+}
+/* The answer for another range is on its way. A quick one is not worth a flicker. */
+.view :is(.stage__list, .picture, .view__words) {
+  transition: opacity 0.15s;
+}
+.view--waits :is(.stage__list, .picture, .view__words) {
+  opacity: 0.45;
+  transition-delay: 0.35s;
+}
+
+.view__mostly {
+  align-self: center;
+  color: var(--soft);
+  font-size: 1rem;
+}
+
+/* What was picked out. */
+.only {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  min-height: 2rem;
+}
+.only__word {
+  color: var(--soft);
+}
+.only__one {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 20rem;
+  min-height: 2rem;
+  padding: 0.1rem 0.55rem 0.1rem 0.8rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--ground);
+}
+.only__one:hover svg {
+  scale: 1.25;
+}
+.only__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history__bank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+/* A row with its amount along the foot. */
+.lane__app:has(.lane__bar) {
+  grid-template-rows: auto auto;
+  align-content: center;
+  row-gap: 0.1rem;
+}
+.lane__app:has(.lane__bar) > .appicon {
+  grid-row: 1 / 3;
+}
+.lane__app:not(:has(.appicon)) :is(.lane__words, .lane__bar) {
+  grid-column-start: 1;
+}
+.lane__app > .lane__bar {
+  grid-area: 2 / 2 / 3 / -1;
+}
+.lane__app:has(.lane__bar) .lane__note {
+  -webkit-line-clamp: 1;
+}
+/* One line, cut off at its start. */
+.lane__words .lane__name--tail {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  direction: rtl;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lane__note--warn {
+  color: var(--ink);
+  font-weight: 520;
+}
+:root[data-spacing="compact"] .lane__app:has(.lane__note) .lane__bar {
+  display: none;
+}
+.lane--chosen .lane__app {
+  background: color-mix(in srgb, var(--land-line) 55%, transparent);
+  box-shadow: inset 4px 0 var(--ink);
+}
+.lane--chosen .lane__name {
+  font-weight: 640;
+}
+.sharing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.2rem;
+  align-items: center;
+  gap: 0.8rem;
+}
+.sharing .amountbar {
+  height: 9px;
+  margin: 0;
+}
+
+/* The strip under the picture. */
+.history__foot {
+  align-items: start;
+}
+.scrub {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.6rem;
+  padding: 0.9rem 1.4rem 0.9rem var(--side);
+}
+.scrub__track {
+  position: relative;
+  height: 2.6rem;
+  border-bottom: 1px solid var(--soft);
+  cursor: crosshair;
+  touch-action: none;
+}
+.scrub__area {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: var(--soft);
+  opacity: 0.55;
+}
+.scrub__off {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--water) 68%, transparent);
+  pointer-events: none;
+}
+.scrub__part {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  cursor: grab;
+}
+.scrub__part:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.scrub__track--held,
+.scrub__track--held * {
+  cursor: grabbing;
+}
+/* A line with something to get hold of, and more room around it than it shows. */
+.scrub__handle {
+  position: absolute;
+  z-index: 1;
+  top: -0.3rem;
+  bottom: -0.3rem;
+  width: 24px;
+  cursor: ew-resize;
+  translate: -50% 0;
+}
+.scrub__handle::before {
+  content: "";
+  position: absolute;
+  inset: 0 11px;
+  background: var(--ink);
+}
+.scrub__handle::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 9px);
+  left: 7.5px;
+  width: 9px;
+  height: 18px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.scrub__says {
+  --ground: var(--land);
+  position: absolute;
+  z-index: 4;
+  bottom: calc(100% + 0.6rem);
+  padding: 0.1rem 0.8rem;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--land);
+  white-space: nowrap;
+  pointer-events: none;
+  translate: -50% 0;
+}
+.scrub__hint,
+.scrub__whole {
+  width: 13rem;
+  margin: 0;
+}
+.scrub__hint {
+  color: var(--soft);
+}
+.scrub__whole {
+  text-align: left;
+}
+@container win (max-width: 62rem) {
+  .scrub__hint {
+    display: none;
+  }
+  .scrub__whole {
+    width: auto;
+  }
+}
+
+/* Out to the internet, or not further than the house. */
+.scopes {
+  display: grid;
+  padding: 0.55rem 1.4rem 0.6rem calc(var(--wall) + var(--side));
+}
+.scopes__one {
+  display: grid;
+  grid-template-columns: 7.2rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 0 -0.5rem;
+  padding: 0.14rem 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  text-align: left;
+}
+.scopes__one:hover {
+  background: color-mix(in srgb, var(--land-line) 40%, transparent);
+}
+.scopes__one[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--land-line) 55%, transparent);
+  box-shadow: inset 4px 0 var(--ink);
+  font-weight: 600;
+}
+.scopes .amountbar {
+  margin: 0;
+}
+.scopes__rest {
+  margin: 0;
+  color: var(--soft);
+  font-size: 0.93rem;
+}
+
+/* A button with a few things to choose from. */
+.menu {
+  position: relative;
+}
+.menu__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 0;
+  padding: 0.28rem 0.5rem 0.28rem 0.85rem;
+  border-width: 1px;
+}
+.menu__list {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  display: grid;
+  padding: 0.35rem;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--ground);
+  animation: comein 0.12s;
+}
+.menu__one {
+  padding: 0.42rem 0.9rem;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+}
+.menu__one:hover,
+.menu__one:focus-visible {
+  outline: none;
+  background: var(--ink);
+  color: var(--ground);
+}
+@media (forced-colors: active) {
+  .scrub__handle::before,
+  .scrub__handle::after {
+    background: ButtonText;
+  }
+  .scrub__area {
+    fill: GrayText;
+  }
+  .only__one {
+    outline: 1px solid ButtonBorder;
+  }
+  :is(.menu__one:hover, .menu__one:focus-visible) {
+    outline: 2px solid Highlight;
+  }
+  :is(.lane--chosen .lane__app, .scopes__one[aria-pressed="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

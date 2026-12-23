@@ -3,8 +3,6 @@ import { test } from "node:test";
 import {
   appItems,
   barPct,
-  chipText,
-  chipsKey,
   downPct,
   filterOf,
   hostItems,
@@ -109,18 +107,8 @@ test("chips become the request filter", () => {
   assert.deepEqual(filterOf([]), { apps: [], hosts: [], kinds: [], scope: null });
 });
 
-test("the chips' key changes with the filter and not with the order", () => {
-  const a = chip("app", "a");
-  const h = chip("host", "h");
-  assert.equal(chipsKey([a, h]), chipsKey([h, a]));
-  assert.notEqual(chipsKey([a]), chipsKey([a, h]));
-  assert.equal(chipsKey([]), "");
-});
-
-test("a list marks its own chips only, and a chip says what it filters", () => {
+test("a list marks its own chips only", () => {
   const chips = [chip("app", "a"), chip("host", "h")];
   assert.deepEqual([...selectedKeys(chips, "host")], ["h"]);
   assert.deepEqual([...selectedKeys(chips, "kind")], []);
-  assert.equal(chipText(chip("host", "h", "example.com")), "Host: example.com");
-  assert.equal(chipText(chip("scope", "local", "Local network")), "Network: Local network");
 });

@@ -10,7 +10,7 @@ export function toastDuration(tone: ToastTone, button = false): number {
 
 /** What an export tells the user: where the file went, or why it did not. */
 export function exportToast(outcome: { where: string } | { error: unknown }): { message: string; tone: ToastTone } {
-  if ("where" in outcome) return { message: `Exported to ${outcome.where}`, tone: "info" };
+  if ("where" in outcome) return { message: `Saved as ${outcome.where}`, tone: "info" };
   const why = typeof outcome.error === "string" && outcome.error !== "" ? outcome.error : "unknown error";
-  return { message: `Could not export: ${why}`, tone: "error" };
+  return { message: `Could not save it: ${why}`, tone: "error" };
 }

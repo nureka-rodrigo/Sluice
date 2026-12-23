@@ -12,7 +12,9 @@ const WEEK = 7 * DAY;
 const MONDAY = 4;
 /** More steps than this run into each other. */
 const MOST_STEPS = 180;
-/** Seconds after which the pace of a step that is still filling says something. */
+/** A step that has only begun is drawn as if this much of it had gone on like the one before. */
+const LEAD = 1 / 4;
+/** Without one before, its pace says something after so many seconds. */
 const PACE_FROM_S = 10;
 
 /** What moved in one step, in bytes. */
@@ -21,7 +23,7 @@ export interface Step extends Moment {
 }
 
 export interface Past {
-  /** Bytes a step. One that is not complete is as thick as it will be at its pace. */
+  /** Bytes a step. One that is still filling is as thick as it will be if it goes on like this. */
   water: Water;
   /** The time on show, in unix seconds. */
   from: number;
@@ -71,9 +73,11 @@ export function pastOf(reply: Pick<TrafficReply, "bucket_secs" | "buckets" | "st
     return all;
   };
   // A day counts as a whole one from its first minute: what it will come to by the evening is a guess.
-  const least = Math.min(PACE_FROM_S, bucket / 2);
-  const covered = buckets.map((b) => (bucket >= DAY ? bucket : Math.min(bucket, Math.max(least, now - b.start))));
-  const pace = groups.map((g) => step / sum(covered, g));
+  const gone = buckets.map((b) => (bucket >= DAY ? bucket : Math.min(bucket, Math.max(0, now - b.start))));
+  const passed = groups.map((g) => sum(gone, g));
+  const begun = groups.length - 1;
+  const ends = Math.floor((buckets[groups[begun].first].start + shift) / step) * step + step - shift;
+  const lead = bucket < DAY && now < ends ? LEAD * step * (1 - passed[begun] / step) : 0;
 
   const steps = groups.map<Step>((g) => {
     const apps = streams
@@ -90,7 +94,14 @@ export function pastOf(reply: Pick<TrafficReply, "bucket_secs" | "buckets" | "st
   /** In the middle of its step, and out to both ends. */
   const spread = <T>(first: T, middle: T[], last: T) => (known.length > 0 ? [first, ...middle, last] : []);
   const row = (values: number[]) => {
-    const drawn = groups.slice(groups.length - known.length).map((g, i) => sum(values, g) * pace[groups.length - known.length + i]);
+    const drawn: number[] = [];
+    for (let i = groups.length - known.length; i < groups.length; i++) {
+      const before = drawn[drawn.length - 1];
+      const bytes = sum(values, groups[i]);
+      if (i < begun || lead === 0) drawn.push((bytes * step) / passed[i]);
+      else if (before === undefined) drawn.push((bytes * step) / Math.max(PACE_FROM_S, passed[i]));
+      else drawn.push((bytes * step + before * lead) / (passed[i] + lead));
+    }
     return spread(drawn[0], drawn, drawn[drawn.length - 1]);
   };
   return {

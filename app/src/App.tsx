@@ -1,4 +1,4 @@
-import { createEffect, createMemo, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 import AlertList from "./AlertList";
 import { alerts, clearAlerts, seeAll, watchAlerts } from "./alertsStore";
 import CapDialog from "./CapDialog";
@@ -15,9 +15,9 @@ import { applyTheme } from "./theme";
 import { setTheme } from "./themeStore";
 import Apps from "./views/Apps";
 import Connections from "./views/Connections";
+import History from "./views/History";
 import Now from "./views/Now";
 import Settings from "./views/Settings";
-import Traffic from "./views/Traffic";
 
 /** How often the limits are read, so that a change made elsewhere shows. */
 const LIMITS_EVERY_MS = 5000;
@@ -44,31 +44,40 @@ export default function App() {
 
   return (
     <Shell>
-      <Show when={screen() !== "now"} fallback={<Now />}>
-        <div class="content old">
-          <Switch>
-            <Match when={screen() === "history"}>
-              <Traffic query={query()} connected={connected()} inTauri icons={icons()} onApps={wantIcons} />
-            </Match>
-            <Match when={screen() === "connections"}>
-              <Connections query={query()} connected={connected()} inTauri icons={icons()} onRows={wantIcons} />
-            </Match>
-            <Match when={screen() === "limits"}>
-              <OldLimits />
-            </Match>
-            <Match when={screen() === "log"}>
-              <OldLog />
-            </Match>
-            <Match when={screen() === "settings"}>
-              <Settings service={service()} busy={busy()} last={last()} inTauri onAction={(action, shown) => void act(action, shown)} />
-            </Match>
-          </Switch>
-        </div>
-      </Show>
+      <Switch>
+        <Match when={screen() === "now"}>
+          <Now />
+        </Match>
+        <Match when={screen() === "history"}>
+          <History />
+        </Match>
+        <Match when={screen() === "connections"}>
+          <Old>
+            <Connections query={query()} connected={connected()} inTauri icons={icons()} onRows={wantIcons} />
+          </Old>
+        </Match>
+        <Match when={screen() === "limits"}>
+          <Old>
+            <OldLimits />
+          </Old>
+        </Match>
+        <Match when={screen() === "log"}>
+          <Old>
+            <OldLog />
+          </Old>
+        </Match>
+        <Match when={screen() === "settings"}>
+          <Old>
+            <Settings service={service()} busy={busy()} last={last()} inTauri onAction={(action, shown) => void act(action, shown)} />
+          </Old>
+        </Match>
+      </Switch>
       <CapDialog />
     </Shell>
   );
 }
+
+const Old = (props: { children: JSX.Element }) => <div class="content old">{props.children}</div>;
 
 function OldLimits() {
   const apps = createMemo(() => filterApps(withLimited(snap().apps, limits()), query()));

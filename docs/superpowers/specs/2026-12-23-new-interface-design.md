@@ -98,20 +98,31 @@ It replaces the Block switch, the cap chip and the cap dialog.
 
 ### 4.5 App page
 
-Clicking an app turns the bank into the page of that app and dims the other streams. It shows the rates now, what was used today and this month, the publisher's signature, its limit, the hosts it talks to, its open connections and its alerts. Back, or Esc, returns to the list. It opens from every screen that names an app. The gates in the wall stay in use beside it.
+Clicking an app turns the bank into the page of that app and dims the other streams. It shows the rates now, what was used today and this month, the publisher's signature, its limit, the hosts it talks to, its open connections and its alerts. Back, or Esc, returns to the list. It opens from every screen that names an app. The gates in the wall stay in use beside it. On History the hosts are those of the time on show, and the page can leave only this app in the picture. Everywhere else it leads to the app's history.
 
 The limit is a large gate seen from the front, with uploads flowing above downloads, so it shows what a cap holds back. Its plate is the slider for the cap and can be moved with the arrow keys. Beside it is the cap as a number, and under it the times and the amount. Nothing takes effect before Save, which changes all of it at once and asks Windows once. An app that is never limited has a sentence that says why.
 
-### 4.6 The other screens
+### 4.6 History
 
-- **History:** the same picture for 5 minutes to 1 year, the scrubber under it, filters above it. The bank switches between Apps, Hosts and Types and shows internet against local traffic. "Save as" exports CSV and JSON. Clicking a moment shows what caused it.
+The same picture for 5 minutes, an hour, a day, a week, a month or a year. The headline says how much and when ("2.5 GB in the last hour"), and beside the totals stands what it mostly was.
+
+- **Amounts, not speeds.** A stream is as thick as what moved in one step of time, from a minute to a week, so the picture and the lists beside it speak of the same bytes. The scale says so ("50 MB per minute"). Only the last 5 minutes are drawn as speeds, second by second, like Now.
+- **The bank** lists Apps, Hosts or Types. A row has its amount and a bar of what came in and went out. A click on an app opens its page. A click on a host or a type leaves only its traffic in the picture, and the river then runs straight to the wall, as there are no gates for these. Below the rows stands internet against local traffic, which filter as well.
+- **Filters** stand above the picture, each with a way to drop it. Find narrows the picture like a filter.
+- **The strip** under the picture shows the whole range. A stroke over it, its two handles or a click picks a part, and so does a click on the picture, which picks the moment with one step on each side. The strip works with the arrow keys too.
+- **"Save as"** exports what is on show as CSV (usage over time, apps, hosts, types) or all of it as JSON.
+- The numbers along the bottom of Now open History at what they are about: today, this month, the half hour around the peak.
+- A long range is read again less often, from every 2 seconds up to an hour to once a minute from a week on, as adding it up costs the service the most.
+
+### 4.7 The other screens
+
 - **Connections:** the table on the water. Ping, the filters and grouping on the bank.
 - **Limits:** every limit in one list on the water. Blocking of new programs, limit profiles and the admin approval switch on the bank.
 - **Log:** alerts as a timeline by day. Silenced apps and "Clear all" on the bank.
 - **Settings:** sections on the water. The service and its state on the bank.
 - **Find** (Ctrl+K): narrows the current screen as you type, and jumps to an app, a screen or a setting.
 
-### 4.7 States
+### 4.8 States
 
 - **No service yet, or stopped:** the river bed is dry. One sentence says why, one button sets it up or starts it. Nothing else competes with it.
 - **Another version of the service, an update:** a strip on the water under the bar.

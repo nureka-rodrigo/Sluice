@@ -8,7 +8,9 @@ import { openOf, shownPort, stateLabel } from "./connections";
 import { followConnections } from "./connectionsStore";
 import { formatBytes } from "./format";
 import { gateFor } from "./gateStore";
-import { monthQuery, NO_FILTER, todayQuery, totals, windowQuery } from "./historyData";
+import { midnight, monthQuery, NO_FILTER, refreshMs, todayQuery, totals, windowQuery } from "./historyData";
+import { byDay, chips, part, range, showTime, timeQuery, toggle } from "./historyStore";
+import { periodText } from "./historyWords";
 import { ChevronIcon, WarningIcon } from "./icons";
 import LimitEditor, { createEdit } from "./LimitEditor";
 import { limitable, whyNever } from "./limits";
@@ -17,9 +19,9 @@ import { isListed } from "./lists";
 import { blockList } from "./listsStore";
 import { connected, snap } from "./liveStore";
 import { plainName } from "./names";
-import { closeApp, go, lookOpen, setQuery } from "./place";
+import { closeApp, go, lookOpen, screen, setQuery } from "./place";
 import Rate from "./Rate";
-import { hostItems, markListed } from "./trafficData";
+import { hostItems, markListed, type Chip } from "./trafficData";
 import type { Connection, HistoryQuery, Publisher } from "./types";
 import Usage from "./Usage";
 import { createHistory, createTraffic } from "./useHistory";
@@ -66,10 +68,21 @@ export default function AppPage(props: { app: string; name: string }) {
   const today = used("today", todayQuery);
   const month = used("month", monthQuery);
 
+  // On History it is about the time on show there.
+  const past = () => screen() === "history";
+  const only = { ...NO_FILTER, apps: [app] };
   const talk = createTraffic(
-    () => (connected() ? { key: "hosts", build: (now) => windowQuery(midnight(now), null, now, { ...NO_FILTER, apps: [app] }) } : null),
-    () => HOSTS_EVERY_MS,
+    () => {
+      if (!connected()) return null;
+      if (!past()) return { key: "today", build: (now) => windowQuery(midnight(now), null, now, only) };
+      const [id, of] = [range(), part()];
+      return { key: JSON.stringify([id, of]), build: (now) => timeQuery(id, of, now, only) };
+    },
+    () => (past() ? refreshMs(Infinity) : HOSTS_EVERY_MS),
   );
+  const when = () => (past() ? periodText(range(), part(), byDay(range()), new Date()) : "today");
+  const chip: Chip = { dim: "app", key: app, label: name };
+  const alone = () => chips().some((c) => c.dim === "app" && c.key === app);
   const hosts = createMemo(() => {
     const items = hostItems(talk.data() ?? { hosts: [] })
       .filter((h) => h.up + h.down > 0)
@@ -123,6 +136,18 @@ export default function AppPage(props: { app: string; name: string }) {
             <Fact what="Today" value={today()} />
             <Fact what="This month" value={month()} />
           </div>
+          <Show
+            when={past()}
+            fallback={
+              <button type="button" class="link about__past" onClick={() => (showTime(range(), null, [chip]), go("history"))}>
+                Show its history
+              </button>
+            }
+          >
+            <button type="button" class="link about__past" onClick={() => toggle(chip)}>
+              {alone() ? "Show the other apps again" : "Show only this app"}
+            </button>
+          </Show>
         </Show>
 
         <Part title="Limit" side={gateFor(app, false).note}>
@@ -134,7 +159,7 @@ export default function AppPage(props: { app: string; name: string }) {
         </Part>
 
         <Show when={connected()}>
-          <Part title="Talked to today">
+          <Part title="Talked to" side={when()}>
             <Show when={hosts().length > 0} fallback={<p class="note">{talk.data() === null ? "\u00a0" : "Nothing yet."}</p>}>
               <Usage items={hosts().slice(0, HOSTS)} />
               <Show when={hosts().length > HOSTS}>
@@ -199,8 +224,6 @@ export default function AppPage(props: { app: string; name: string }) {
     </aside>
   );
 }
-
-const midnight = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
 
 /** "TCP 443", with the state when it is not simply open. */
 function portText(c: Connection): string {

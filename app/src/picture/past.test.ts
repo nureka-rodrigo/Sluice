@@ -69,9 +69,24 @@ test("a step that is still filling is drawn at its pace and read as it is", () =
   const past = pastOf(reply(0, MINUTE, [600, 300], [0, 0]), { ...LATER, now: 90 })!;
   assert.equal(past.water.streams[0].down.at(-1), 600);
   assert.equal(readPast(past, 100)!.down, 300);
-  // Its first seconds say little, so they are not blown up without end.
-  const early = pastOf(reply(0, MINUTE, [600, 30], [0, 0]), { ...LATER, now: 61 })!;
-  assert.equal(early.water.streams[0].down.at(-1), 180);
+});
+
+test("the first seconds of a step say little, so it goes on from the one before", () => {
+  const drawn = (bytes: number, seconds: number) =>
+    Math.round(pastOf(reply(0, MINUTE, [600, bytes], [0, 0]), { ...LATER, now: 60 + seconds })!.water.streams[0].down.at(-1)!);
+  // Neither blown up by a burst nor dry because nothing has come yet.
+  assert.ok(drawn(30, 1) > 600 && drawn(30, 1) < 700, String(drawn(30, 1)));
+  assert.ok(drawn(0, 1) > 550 && drawn(0, 1) < 600, String(drawn(0, 1)));
+  // The longer it lasts, the more it counts.
+  assert.ok(drawn(0, 30) < 150);
+  assert.ok(drawn(0, 59) < 5);
+  assert.equal(drawn(0, 60), 0);
+});
+
+test("a step of several buckets is still filling between two of them", () => {
+  const past = pastOf(reply(0, 300, [300, 300, 300, 600], [0, 0, 0, 0]), { ...LATER, now: 1200, step: 900 })!;
+  const last = past.water.streams[0].down.at(-1)!;
+  assert.ok(last > 900 && last < 1800, String(last));
 });
 
 test("today is drawn as much as it has been so far", () => {

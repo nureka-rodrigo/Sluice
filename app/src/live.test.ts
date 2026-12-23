@@ -2,28 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   appsLine,
-  approach,
   avatarLetter,
   axisRate,
-  carryOver,
-  connectionsCard,
   easeTop,
-  followRange,
-  formatAxisTime,
   formatClockSeconds,
   holdOrder,
   holdScale,
   LIVE_DELAY_S,
-  LIVE_SPAN_S,
-  liveRange,
-  peakLine,
-  peakSince,
   perByte,
-  settled,
   SHRINK_AFTER_MS,
   topApps,
   trackClock,
-  withAlpha,
   yScale,
 } from "./live.ts";
 import type { AppStat } from "./types";
@@ -34,15 +23,6 @@ const app = (name: string): AppStat => ({
   pids: [1],
   rate: { up_bps: 0, down_bps: 0 },
   total: { up: 0, down: 0 },
-});
-
-test("peakLine says so when there has been no traffic", () => {
-  assert.equal(peakLine({ bps: 0, unix_ms: 0 }), "No traffic yet today");
-});
-
-test("peakLine shows the peak in bits and the local time", () => {
-  const unix_ms = new Date(2026, 11, 17, 18, 40).getTime();
-  assert.equal(peakLine({ bps: 26_500_000, unix_ms }), "Peak today 212 Mbps · 18:40");
 });
 
 test("topApps keeps the first n in order", () => {
@@ -60,12 +40,6 @@ test("avatarLetter is the first letter or digit, upper-cased", () => {
   assert.equal(avatarLetter("·eclipse"), "E");
   assert.equal(avatarLetter(""), "?");
   assert.equal(avatarLetter("·"), "?");
-});
-
-test("withAlpha turns a hex colour into rgba", () => {
-  assert.equal(withAlpha("#7db5ff", 0.2), "rgba(125, 181, 255, 0.2)");
-  assert.equal(withAlpha(" #1B5FB0 ", 0.5), "rgba(27, 95, 176, 0.5)");
-  assert.equal(withAlpha("red", 0.2), "red");
 });
 
 /** True when `step` is m x 10^n with m in 1, 2, 2.5 or 5. */
@@ -120,28 +94,6 @@ test("appsLine is singular for one app", () => {
   assert.equal(appsLine(12), "across 12 apps");
 });
 
-test("connectionsCard shows the total and the apps behind it", () => {
-  assert.deepEqual(connectionsCard({ total: 42, apps: 6 }, true), { value: "42", note: "across 6 apps" });
-  assert.deepEqual(connectionsCard({ total: 1, apps: 1 }, true), { value: "1", note: "across 1 app" });
-});
-
-test("connectionsCard shows a placeholder, not a 0, when nothing is counted", () => {
-  assert.deepEqual(connectionsCard({ total: 0, apps: 0 }, true), { value: "—", note: "No open connections" });
-  assert.deepEqual(connectionsCard({ total: 0, apps: 0 }, false), { value: "—", note: "Service not running" });
-});
-
-test("axis labels are times of day up to two days and dates beyond", () => {
-  const unix = new Date(2026, 11, 18, 9, 5).getTime() / 1000;
-  assert.equal(formatAxisTime(unix, 3600), "09:05");
-  assert.equal(formatAxisTime(unix, 2 * 86400), "09:05");
-  assert.equal(formatAxisTime(unix, 7 * 86400), "Dec 18");
-});
-
-test("peakLine follows the unit", () => {
-  assert.equal(peakLine({ bps: 125_000, unix_ms: 0 }, "bytes").startsWith("Peak today 125 KB/s · "), true);
-  assert.equal(peakLine({ bps: 125_000, unix_ms: 0 }).startsWith("Peak today 1.0 Mbps · "), true);
-});
-
 test("yScale in bytes falls back to 1 KB/s when there is no traffic, and otherwise matches bits", () => {
   assert.deepEqual(yScale(0, "bytes"), { top: 1000, step: 250 });
   assert.deepEqual(yScale(NaN, "bytes"), { top: 1000, step: 250 });
@@ -165,58 +117,6 @@ test("trackClock takes the first sample as it is and then only nudges", () => {
   assert.ok(Math.abs(next - first) < 0.02);
   // An offset that jumps by more than 2 s (the clocks disagree, or the service was away) resets it.
   assert.equal(trackClock(first, 1100, 1095), 1100 - 1095 - LIVE_DELAY_S);
-});
-
-test("liveRange is a fixed span that ends at the clock plus the offset", () => {
-  const [lo, hi] = liveRange(2000, -1.5);
-  assert.equal(hi, 1998.5);
-  assert.equal(hi - lo, LIVE_SPAN_S);
-  // The span does not grow with time, so the right edge moves and the left edge follows it.
-  const [lo2, hi2] = liveRange(2010, -1.5);
-  assert.equal(hi2 - hi, 10);
-  assert.equal(lo2 - lo, 10);
-  // Before any sample the edge still trails by the delay.
-  assert.equal(liveRange(2000, null)[1], 2000 - LIVE_DELAY_S);
-});
-
-test("followRange keeps its span and ends a lag before the clock", () => {
-  assert.deepEqual(followRange(1000, 300, 5), [695, 995]);
-  const [a, b] = followRange(1010, 300, 5);
-  assert.deepEqual([a, b], [705, 1005]);
-});
-
-test("carryOver starts known times at their old value and new ones at their own", () => {
-  // Older history put in front, and a time that is not new: their own values.
-  assert.deepEqual(carryOver([2, 3], [20, 30], [1, 2, 3], [11, 25, 35]), [11, 20, 30]);
-  // Other times altogether: nothing to ease from.
-  assert.deepEqual(carryOver([1, 2], [10, 20], [7, 8], [1, 2]), [1, 2]);
-  assert.deepEqual(carryOver([], [], [7, 8], [1, 2]), [1, 2]);
-});
-
-test("carryOver grows a point newer than all on show from the newest value on show", () => {
-  assert.deepEqual(carryOver([1, 2, 3], [10, 20, 30], [2, 3, 4], [25, 35, 45]), [20, 30, 30]);
-  assert.deepEqual(carryOver([1, 2, 3], [10, 20, 30], [3, 4, 5], [35, 45, 55]), [30, 30, 30]);
-});
-
-test("approach moves a share of the way that does not depend on the frame rate", () => {
-  assert.deepEqual(approach([0, 10], [10, 20], 0), [0, 10]);
-  const once = approach([0], [100], 100)[0];
-  const twice = approach(approach([0], [100], 50), [100], 50)[0];
-  assert.ok(Math.abs(once - twice) < 1e-9, "two half steps equal one whole step");
-  assert.ok(approach([0], [100], 10_000)[0] > 99.99, "a long gap gets there");
-});
-
-test("settled is true once every value is within a fifth of a percent of the peak", () => {
-  assert.equal(settled([99.9, 50], [100, 50]), true);
-  assert.equal(settled([99, 50], [100, 50]), false);
-  assert.equal(settled([], []), true);
-});
-
-test("peakSince is the highest value of any series from a time on", () => {
-  const t = [1, 2, 3, 4];
-  assert.equal(peakSince(t, [[5, 1, 2, 3], [0, 0, 9, 0]], 2), 9);
-  assert.equal(peakSince(t, [[50, 1, 2, 3]], 2), 3);
-  assert.equal(peakSince(t, [[5, 5, 5, 5]], 5), 0);
 });
 
 test("holdScale takes a higher scale at once and the idle scale as a floor", () => {

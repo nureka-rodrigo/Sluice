@@ -2,7 +2,7 @@
 // colours of the two directions.
 import { For, Show } from "solid-js";
 import { formatBytes } from "./format";
-import { barPct, downPct, largest, type UsageItem } from "./trafficData";
+import { barPct, downPct, largest, total, type UsageItem } from "./trafficData";
 import type { ByteTotals } from "./types";
 
 export default function Usage(props: { items: UsageItem[] }) {
@@ -29,8 +29,10 @@ export default function Usage(props: { items: UsageItem[] }) {
 export function UsageBar(props: { item: ByteTotals; most: number }) {
   return (
     <span class="amountbar" style={{ width: `${barPct(props.item, props.most)}%` }} aria-hidden="true">
-      <i class="amountbar__down" style={{ "flex-grow": downPct(props.item) }} />
-      <i class="amountbar__up" style={{ "flex-grow": 100 - downPct(props.item) }} />
+      <Show when={total(props.item) > 0}>
+        <i class="amountbar__down" style={{ "flex-grow": downPct(props.item) }} />
+        <i class="amountbar__up" style={{ "flex-grow": 100 - downPct(props.item) }} />
+      </Show>
     </span>
   );
 }

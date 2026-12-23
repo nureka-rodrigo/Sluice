@@ -1,5 +1,4 @@
-// Pure helpers for the Traffic screen's lists and bars. No Solid, Tauri or
-// uPlot imports, so Node's type stripping can run the tests without a bundler.
+// Pure helpers for lists of what moved, and for filters. No Solid or Tauri imports, so Node can run the tests.
 import type { ByteTotals, ScopeTotals, TrafficFilter, TrafficReply } from "./types";
 
 /** One row of a usage list: an app, a host or a traffic type. */
@@ -127,28 +126,14 @@ export function filterOf(chips: Chip[]): TrafficFilter {
   };
 }
 
-/** A string that changes exactly when the filter does, for keying a reading. */
-export function chipsKey(chips: Chip[]): string {
-  return chips
-    .map((c) => `${c.dim}:${c.key}`)
-    .sort()
-    .join("|");
-}
-
 /** The keys of one list's chips, for marking its selected rows. */
 export function selectedKeys(chips: Chip[], dim: ChipDim): Set<string> {
   return new Set(chips.filter((c) => c.dim === dim).map((c) => c.key));
 }
 
-/** The words a chip shows: what it filters, then its name. */
-export function chipText(chip: Chip): string {
-  const what = { app: "App", host: "Host", kind: "Type", scope: "Network" }[chip.dim];
-  return `${what}: ${chip.label}`;
-}
-
 /** `items`, with those `listed` names saying so on their second line. */
 export function markListed(items: UsageItem[], listed: (key: string) => boolean): UsageItem[] {
   return items.map((i) =>
-    listed(i.key) ? { ...i, sub: i.sub ? `On your list · ${i.sub}` : "On your list", warn: true } : i,
+    listed(i.key) ? { ...i, sub: i.sub ? `On your list, ${i.sub}` : "On your list", warn: true } : i,
   );
 }

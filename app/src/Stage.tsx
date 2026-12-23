@@ -248,6 +248,8 @@ interface LaneProps {
   icon: string | null;
   /** Whether it is an app, with a gate. */
   gate: boolean;
+  /** The end of its name says the most, as with the name of a host. */
+  tail?: boolean;
   /** Its second line, when it has no limit to tell of. */
   sub?: string;
   warn?: boolean;
@@ -290,7 +292,9 @@ export function Lane(props: LaneProps) {
           <AppIcon app={props.icon!} name={spot.name()} />
         </Show>
         <span class="lane__words">
-          <span class="lane__name" id={nameId}>{spot.name()}</span>
+          <span class="lane__name" classList={{ "lane__name--tail": props.tail }} id={nameId}>
+            <bdi>{spot.name()}</bdi>
+          </span>
           <Show when={note()}>
             <span class="lane__note" classList={{ "lane__note--warn": props.warn && !gate()?.note }} id={noteId}>{note()}</span>
           </Show>

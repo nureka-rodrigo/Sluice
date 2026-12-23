@@ -1,4 +1,4 @@
-// Pure helpers for the Connections screen. No Solid, Tauri or uPlot imports,
+// Pure helpers for the Connections screen. No Solid or Tauri imports,
 // so Node's type stripping can run the tests without a bundler.
 import { countryName } from "./lists.ts";
 import type { ConnState, Connection } from "./types";

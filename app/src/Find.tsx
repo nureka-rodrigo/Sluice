@@ -1,14 +1,15 @@
 import { createEffect, onCleanup, onMount, Show } from "solid-js";
+import { list } from "./historyStore";
 import { CloseIcon, SearchIcon } from "./icons";
 import { closeApp, finding, iconsOnly, query, screen, setFinding, setLookOpen, setQuery, type Screen } from "./place";
 
 /** What Find looks through on each screen. The others have nothing to narrow. */
 const LOOKS_FOR: Partial<Record<Screen, string>> = {
   now: "Find an app",
-  history: "Find an app, host or traffic type",
   connections: "Find an app, host or address",
   limits: "Find an app",
 };
+const LOOKS_IN = { apps: "Find an app", hosts: "Find a host", types: "Find a type of traffic" };
 
 export default function Find() {
   let field: HTMLInputElement | undefined;
@@ -22,7 +23,7 @@ export default function Find() {
     window.addEventListener("keydown", key);
     onCleanup(() => window.removeEventListener("keydown", key));
   });
-  const what = () => LOOKS_FOR[screen()];
+  const what = () => (screen() === "history" ? LOOKS_IN[list()] : LOOKS_FOR[screen()]);
   const open = () => {
     if (!what()) return;
     // The field is on the bank, under whatever lies there.
