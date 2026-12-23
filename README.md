@@ -30,7 +30,7 @@ Every app is a stream, as thick as its traffic. The streams run to a wall, and e
 - **Connections.** Every open TCP connection and UDP flow, with its app, host, port, state and speed. Search, sort, group by app, and look at the internet or your local network alone.
 - **Names for Windows services.** Windows runs many of them as `svchost`. Connections names each one by the services it runs, and keeps them apart.
 - **Countries and listed hosts.** Download the country list in Settings, and Connections shows where each address is. Download a list of ad and malware hosts, and Connections and History mark what is on it. Nothing is blocked. Both are looked up on your PC.
-- **Ping.** Every connection has a **Ping** button that shows how far away its server is. Turn on **Watch the connection** to see your own ping, the pings lost and each dropout of the last day, with whether your router still answered.
+- **Ping.** Every connection to the internet has a **Ping** button that shows how far away its server is. Turn on **Watch the connection** to see your own ping, the pings lost and each dropout of the last day, with whether your router still answered.
 
 ### Holds apps back
 
@@ -61,7 +61,7 @@ Windows asks for admin approval for each change, unless you switch off **Ask bef
 
 - **5 minutes to a year.** Usage by app, by remote host and by type of traffic, in the same four pictures, with the internet and your local network apart. Drag over the strip at the bottom to zoom, click an app, host or type to see it alone, and save what you see as CSV or JSON.
 - **What caused a spike.** Click a moment, and the list beside it shows the apps, hosts and types of traffic of just then.
-- **Long memory.** Every minute is kept for 31 days and every day for 2 years, in a local database.
+- **Long memory.** The last day minute by minute, the last 31 days hour by hour and the last 2 years day by day, in a local database.
 - **Data plan.** Set a monthly allowance, the day it resets and the hour. Sluice counts your internet use for the cycle, says when it will run out, and notifies you at 50%, 80% and 100%. Off until you switch it on.
 
 ### Tells you when something changes
