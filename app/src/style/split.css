@@ -1,0 +1,316 @@
+/* A list on the water and what goes with it on the bank, each with its own scroller. */
+.split {
+  display: grid;
+  grid-template: 100% / var(--sea) minmax(0, 1fr);
+  height: 100%;
+}
+.split__sea {
+  display: grid;
+  grid-area: 1 / 1;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  --thumb: var(--water-soft);
+}
+.split__body {
+  container: sheet / inline-size;
+  position: relative;
+  overflow: hidden auto;
+  /* What the keyboard goes to comes clear of the headings that stay at the top. */
+  scroll-padding: 3.6rem 0 0.8rem;
+}
+/* Its rows go on over the wall. The bar to scroll it with stands clear of the plates. */
+.split__body--gates {
+  z-index: 1;
+  width: calc(100% + var(--wall) + 24px);
+}
+.split__side {
+  display: grid;
+  grid-area: 1 / 2;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+}
+.split__bank {
+  overflow: hidden auto;
+  padding: 0.7rem 1.4rem 1.6rem calc(var(--wall) + var(--side));
+}
+/* As wide as they will be while the bank opens, or their words would run about. */
+.split__bank > .pane {
+  min-width: calc(var(--bank-open) - var(--side) - 1.4rem - 12px);
+}
+
+/* Folded: every matter is an icon at the same distance from the wall, under those of the bar. */
+.sign {
+  display: none;
+}
+.win--icons .split__bank {
+  margin: 2.2rem 0 0 var(--wall);
+  padding: 0.6rem 0 1rem;
+  border-top: 1px solid var(--line);
+  scrollbar-width: none;
+}
+.win--icons .split__bank > .pane {
+  justify-items: center;
+  gap: 0.35rem;
+  width: var(--bank-strip);
+  min-width: 0;
+}
+.win--icons .split__bank .pane > :not(.sign, .picks) {
+  display: none;
+}
+/* The list with the gates reaches over the wall, and the icons lie on it. */
+.win--icons .split:has(.split__body--gates) .split__side {
+  z-index: 2;
+  pointer-events: none;
+}
+.win--icons .split:has(.split__body--gates) :is(.sign, .cutoff__all) {
+  pointer-events: auto;
+}
+.win--icons .sign {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  width: max-content;
+  min-width: 2.6rem;
+  max-width: 3.9rem;
+  padding: 0.45rem 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--soft);
+  line-height: 1.1;
+}
+.win--icons .sign:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
+}
+.sign__says {
+  font-size: 0.93rem;
+}
+.sign__says.flow {
+  font-size: calc(1.15rem * var(--display-scale));
+}
+
+.pane + .pane {
+  margin-top: 1.5rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--line);
+}
+.win--icons .pane + .pane {
+  margin-top: 0.35rem;
+  padding-top: 0;
+  border: 0;
+}
+.pane {
+  display: grid;
+  justify-items: start;
+  gap: 0.9rem;
+}
+.pane > :not(.link, .do, .choice, .sign) {
+  width: 100%;
+}
+.pane__title {
+  margin: 0;
+  font: 480 calc(1.5rem * var(--display-scale)) / 1.15 var(--display-font);
+}
+.pane__sub {
+  margin: 0.2rem 0 -0.5rem;
+  font-size: 1rem;
+  font-weight: 560;
+}
+
+/* A name with a choice beside it. */
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+.setting__name {
+  font-weight: 520;
+}
+
+/* A setting that is on or off. The switch is a small gate: its plate stands to one side or the other. */
+.toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.15rem 1.2rem;
+}
+.toggle__name {
+  font-weight: 520;
+}
+.toggle__switch {
+  position: relative;
+  grid-area: 1 / 2;
+  width: 2.7rem;
+  height: 1.5rem;
+}
+.toggle__input {
+  position: absolute;
+  z-index: 1;
+  /* Easier to hit than it is large. */
+  inset: -0.35rem;
+  width: calc(100% + 0.7rem);
+  height: calc(100% + 0.7rem);
+  margin: 0;
+  opacity: 0;
+}
+.toggle__track {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--soft);
+  border-radius: 4px;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.toggle__track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 4px);
+  border-radius: 2px;
+  background: var(--soft);
+  transition:
+    translate 0.18s var(--glide),
+    background-color 0.15s;
+}
+.toggle__input:hover:enabled + .toggle__track {
+  border-color: var(--ink);
+}
+.toggle__input:checked + .toggle__track {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.toggle__input:checked + .toggle__track::after {
+  background: var(--ground);
+  translate: calc(100% + 2px) 0;
+}
+.toggle__input:focus-visible + .toggle__track {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.toggle--off :is(.toggle__name, .toggle__track) {
+  opacity: 0.55;
+}
+.toggle__note {
+  grid-column: 1 / -1;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+.toggle__note:empty {
+  display: none;
+}
+.toggle__trouble {
+  margin: 0.2rem 0 0;
+  color: var(--ink);
+  font-weight: 520;
+}
+
+/* One of a few, one below the other. */
+.picks {
+  display: grid;
+}
+.picks__label {
+  margin-bottom: 0.3rem;
+  font-weight: 520;
+}
+.picks__one {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 -0.7rem;
+  padding: 0.22rem 0.7rem;
+  border-radius: 4px;
+}
+.picks__one:hover {
+  background: color-mix(in srgb, var(--line) 40%, transparent);
+}
+.picks__one:has(:checked) {
+  background: color-mix(in srgb, var(--line) 55%, transparent);
+  box-shadow: inset 4px 0 var(--ink);
+  font-weight: 600;
+}
+.picks__one:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+}
+.picks__one--none .picks__name {
+  color: var(--soft);
+}
+.picks__icon {
+  display: grid;
+  align-self: center;
+  color: var(--soft);
+}
+.picks__one:has(:checked) .picks__icon {
+  color: var(--ink);
+}
+.picks__name {
+  flex: 1;
+}
+.win--icons :is(.picks__label, .picks__name) {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.win--icons .picks {
+  gap: 0.35rem;
+  justify-items: center;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+.win--icons .picks__one {
+  display: grid;
+  justify-content: center;
+  justify-items: center;
+  gap: 0.2rem;
+  width: 3.8rem;
+  margin: 0;
+  padding: 0.3rem 0;
+  box-shadow: none;
+  background: none;
+  line-height: 1.1;
+}
+.win--icons .picks__count {
+  font-size: calc(1.15rem * var(--display-scale));
+}
+.win--icons .picks__one:not(:has(:checked)) .picks__count {
+  color: var(--soft);
+}
+.win--icons .picks__icon {
+  place-items: center;
+  width: 2.3rem;
+  height: 2rem;
+  border-radius: 4px;
+}
+.win--icons .picks__one:hover .picks__icon {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.win--icons .picks__one:has(:checked) .picks__icon {
+  background: var(--ink);
+  color: var(--ground);
+}
+.picks__count {
+  font-weight: 400;
+}
+
+@media (forced-colors: active) {
+  .toggle__track::after {
+    background: ButtonText;
+  }
+  .toggle__input:checked + .toggle__track {
+    border-color: Highlight;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .toggle__input:checked + .toggle__track::after {
+    background: HighlightText;
+  }
+  .picks__one:has(:checked) {
+    outline: 2px solid Highlight;
+  }
+}

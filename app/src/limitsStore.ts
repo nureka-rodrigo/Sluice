@@ -1,7 +1,9 @@
 // The limits as Solid signals, and the Tauri calls around them.
 import { invoke } from "@tauri-apps/api/core";
-import { createSignal } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
+import { keepFocus } from "./focus.ts";
 import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, profileFailed, promptFailed, type LockdownView } from "./limits.ts";
+import { connected } from "./liveStore.ts";
 import { waitingText } from "./schedule.ts";
 import { showToast } from "./toastStore.ts";
 import type { Elevated, LimitChange, LimitsReply, LockdownRules } from "./types";
@@ -22,11 +24,20 @@ export const [lockdown, setLockdown] = createSignal<LockdownView>({ chosen: null
 /** Whether the question before cutting off is showing. */
 export const [confirmLockdown, setConfirmLockdown] = createSignal(false);
 
+let reads = 0;
+let misses = 0;
+
 export async function refreshLimits(): Promise<void> {
+  const mine = ++reads;
   const [reply, rules] = await Promise.all([
     invoke<LimitsReply>("limits_list").catch(() => null),
     invoke<LockdownRules>("lockdown_state").catch(() => null),
   ]);
+  // A newer one was asked since, maybe after a change that this one does not know of.
+  if (mine !== reads) return;
+  misses = reply ? 0 : misses + 1;
+  // One that fails says nothing about the gates. They stay as they were until the next.
+  if (misses === 1) return;
   setLimits(reply);
   if (reply) setHasRules(reply.rules.length > 0);
   setLockdown((was) => ({
@@ -36,10 +47,40 @@ export async function refreshLimits(): Promise<void> {
   }));
 }
 
+/** Whether the network is cut off, for as long as the service cannot say. Without this there would be
+ * no way back in the window until the service runs again. */
+async function refreshCutOff(): Promise<void> {
+  const rules = await invoke<LockdownRules>("lockdown_state").catch(() => null);
+  if (!connected()) setLockdown((was) => ({ chosen: null, rules: rules ?? was.rules, problem: null }));
+}
+
+/** How often the limits are read, so that a change made elsewhere shows. */
+const EVERY_MS = 5000;
+
+/** Reads the limits for as long as the calling component lives. */
+export function followLimits(): void {
+  createEffect(() => {
+    const read = connected() ? refreshLimits : refreshCutOff;
+    if (!connected()) {
+      reads += 1;
+      setLimits(null);
+    }
+    void read();
+    const timer = setInterval(() => void read(), EVERY_MS);
+    onCleanup(() => clearInterval(timer));
+  });
+}
+
 /** Make one change. `also` is added to what is said when it went through, as
- * only one message shows at a time. */
-export async function changeLimit(change: LimitChange, name: string, also?: string): Promise<boolean> {
+ * only one message shows at a time. `done` is for a change that simply worked. */
+export async function changeLimit(
+  change: LimitChange,
+  name: string,
+  also?: string,
+  done?: { text: string; undo: () => void },
+): Promise<boolean> {
   if (pending() !== null) return false;
+  const backToIt = keepFocus();
   setPending("app" in change ? change.app : change.kind);
   try {
     const result = await invoke<Elevated>("limits_change", { change }).catch(
@@ -75,16 +116,19 @@ export async function changeLimit(change: LimitChange, name: string, also?: stri
     // limit that waits for its hours or amount changes nothing now either.
     let why: string | null = null;
     let waits: string | null = null;
-    if (change.kind === "block" || change.kind === "cap") {
-      const didNothing = change.kind === "block" ? blockDidNothing : capDidNothing;
-      why = didNothing(limits(), change.app);
+    if (change.kind === "block" || change.kind === "cap" || change.kind === "set") {
+      const blocks = change.kind === "set" ? change.limit.blocked : change.kind === "block";
+      why = (blocks ? blockDidNothing : capDidNothing)(limits(), change.app);
       const rule = limitOf(limits(), change.app);
       if (rule?.waiting) waits = waitingText(rule);
     }
-    const said = [why ?? waits, also].filter(Boolean).join(" ");
-    if (said) showToast(said, why ? "error" : "info");
+    // `done` says itself when the limit applies.
+    const said = [why ?? done?.text ?? waits, also].filter(Boolean).join(" ");
+    const undo = done && { label: "Undo", run: done.undo };
+    if (said) showToast(said, why ? "error" : "info", undo);
     return true;
   } finally {
     setPending(null);
+    backToIt();
   }
 }

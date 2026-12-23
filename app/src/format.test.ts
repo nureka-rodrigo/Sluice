@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatBytes, formatClock, formatPct, formatRate } from "./format.ts";
+import { formatBytes, formatClock, formatRate } from "./format.ts";
 
 test("formatRate shows bits per second", () => {
   const cases: [number, string][] = [
@@ -19,11 +19,6 @@ test("formatRate shows bits per second", () => {
 test("formatClock is local, 24-hour and zero-padded", () => {
   assert.equal(formatClock(new Date(2026, 11, 17, 9, 5).getTime()), "09:05");
   assert.equal(formatClock(new Date(2026, 11, 17, 23, 59).getTime()), "23:59");
-});
-
-test("formatPct has one decimal", () => {
-  assert.equal(formatPct(0.4), "0.4%");
-  assert.equal(formatPct(12), "12.0%");
 });
 
 test("formatBytes is unchanged", () => {

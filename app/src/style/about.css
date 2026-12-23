@@ -1,0 +1,417 @@
+/* The page of one app. It lies on the bank and leaves the gates free, so they stay in use beside it. */
+.about {
+  position: fixed;
+  z-index: 5;
+  inset: 0 0 0 auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* A plate reaches out of the wall by this much. */
+  width: calc(var(--bank-open) - 10px);
+  background: var(--land);
+  animation: comein 0.2s var(--glide);
+}
+.about:focus-visible {
+  outline: none;
+}
+.about__head {
+  display: flex;
+  align-items: center;
+  height: 3.7rem;
+  padding: 0 1.1rem 0 calc(var(--side) - 10px - 0.55rem);
+}
+.about__back {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.35rem;
+  padding: 0 0.8rem 0 0.3rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-weight: 500;
+}
+.about__back svg {
+  rotate: 90deg;
+}
+.about__back:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.about__body {
+  container: about / inline-size;
+  overflow: hidden auto;
+  padding: 0.2rem calc(1.4rem - 12px) 2rem calc(var(--side) - 10px);
+  scrollbar-gutter: stable;
+}
+.about__who {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.9rem;
+}
+.about__name {
+  margin: 0;
+  font: 480 calc(1.9rem * var(--display-scale)) / 1.1 var(--display-font);
+  overflow-wrap: anywhere;
+}
+.about__by,
+.about__path {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.about__by {
+  margin-top: 0.55rem;
+}
+.about__by--warn {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 520;
+}
+.about__path {
+  color: var(--soft);
+  font-size: 0.93rem;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.about__now {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: baseline;
+  gap: 0.2rem 1rem;
+  margin-top: 1rem;
+}
+.about__now > .rate {
+  font-size: calc(1.6rem * var(--display-scale));
+}
+/* The colour says which way where there is no room for the word. */
+@container about (max-width: 21rem) {
+  .about__now .rate__way {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .about__what {
+    display: block;
+  }
+}
+.about__past {
+  margin-top: 0.5rem;
+}
+.about__fact {
+  white-space: nowrap;
+}
+.about__what {
+  color: var(--soft);
+}
+.about__save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 0.7rem 1.4rem 0.9rem calc(var(--side) - 10px);
+  border-top: 1px solid var(--soft);
+}
+.about__acts {
+  display: flex;
+  gap: 0.6rem;
+}
+.about__will {
+  flex: 1 1 12rem;
+  margin: 0;
+  font-weight: 520;
+  text-wrap: pretty;
+}
+
+.part {
+  margin-top: 1.5rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+.part__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.1rem 1rem;
+  margin-bottom: 0.6rem;
+}
+.part__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 560;
+}
+.part__side {
+  color: var(--soft);
+}
+
+/* What is said under or beside a control. */
+.note {
+  margin: 0;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.5rem;
+}
+.field__what {
+  flex-basis: 100%;
+  font-weight: 520;
+}
+.field__in {
+  width: 5.2rem;
+  height: 2.35rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+  background: none;
+}
+.field__in:hover {
+  border-color: var(--ink);
+}
+.field__in:focus-visible {
+  outline-offset: 1px;
+}
+/* Dashed like a gate that is not in effect: this is typed, and does not count. */
+.field__in[aria-invalid="true"] {
+  border: 2px dashed var(--ink);
+  margin: -1px;
+}
+/* As wide as the clock of Windows needs, with or without "PM". */
+.field__in[type="time"] {
+  width: auto;
+}
+
+/* The limit editor. */
+.limit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.4rem;
+}
+.limit__cap {
+  display: grid;
+  flex: 1 1 9rem;
+  align-content: start;
+  gap: 0.5rem;
+}
+.limit__group {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  margin-top: 1.1rem;
+}
+.limit__what {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 520;
+}
+.times,
+.amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+}
+.times__one {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.day {
+  position: relative;
+}
+.day__face {
+  display: grid;
+  place-items: center;
+  min-width: 2.6rem;
+  height: 2.1rem;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+  color: var(--soft);
+}
+.day:hover .day__face {
+  color: var(--ink);
+}
+.day input:checked + .day__face {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
+}
+.day input:focus-visible + .day__face {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* The gate from the front: two posts, water between them, and a plate that comes down into it. */
+.tall {
+  --lip: 1.5rem;
+  --post: 0.45rem;
+  position: relative;
+  display: flex;
+  flex: none;
+  height: 14rem;
+  border-radius: 4px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+.tall:focus-visible {
+  outline-offset: 5px;
+}
+.tall__frame {
+  position: relative;
+  width: 6.8rem;
+  border: solid var(--ink);
+  border-width: 0 var(--post);
+}
+.tall__opening {
+  position: absolute;
+  inset: var(--lip) 0 0;
+  overflow: hidden;
+  background: linear-gradient(to bottom, var(--up) calc(var(--uploads) * 100%), var(--down) 0);
+}
+.tall__up,
+.tall__down {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+.tall__up {
+  bottom: calc((1 - var(--uploads)) * 100% + 0.4rem);
+  color: var(--on-up);
+}
+.tall__down {
+  bottom: 0.7rem;
+  color: var(--on-down);
+}
+.tall__plate {
+  position: absolute;
+  inset: 0 -3px auto;
+  height: calc(var(--lip) + (100% - var(--lip)) * var(--depth));
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: var(--ink);
+  transition: --depth 0.2s var(--glide);
+}
+.tall:active .tall__plate {
+  transition-duration: 0s;
+}
+/* Something to get hold of. */
+.tall__plate::after {
+  content: "";
+  position: absolute;
+  right: 28%;
+  bottom: 0.42rem;
+  left: 28%;
+  height: 0.4rem;
+  border-block: 2px solid color-mix(in srgb, var(--land) 75%, transparent);
+}
+.tall--held .tall__plate {
+  border-color: var(--gate);
+  background: var(--gate);
+}
+/* Not in effect: only its outline, and the land behind it. */
+.tall--held.tall--pending .tall__plate {
+  border-style: dashed;
+  background: var(--land);
+}
+.tall--held.tall--pending .tall__plate::after {
+  border-color: var(--gate);
+}
+.tall__marks {
+  position: relative;
+  width: 6.2rem;
+  margin: var(--lip) 0 0;
+  color: var(--soft);
+}
+.tall__mark {
+  position: absolute;
+  top: calc(100% * var(--at));
+  left: 0;
+  padding: 0.1rem 0.3rem 0.1rem 0.95rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  translate: 0 -50%;
+}
+.tall__mark::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 0.55rem;
+  border-top: 1.5px solid var(--soft);
+}
+.tall__mark:hover,
+.tall__mark--on {
+  color: var(--ink);
+}
+.tall__mark--on {
+  font-weight: 560;
+}
+
+/* A list with an amount or a time at the right. */
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rows__one {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 1rem;
+  align-items: baseline;
+  padding: 0.35rem 0;
+}
+.rows__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rows__sub {
+  grid-column: 1;
+  color: var(--soft);
+  font-size: 0.93rem;
+}
+.rows__sub--warn {
+  color: var(--ink);
+  font-weight: 520;
+}
+.rows__one > :is(.rate, .rows__when) {
+  grid-area: 1 / 2;
+}
+.amountbar {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 2px;
+  min-width: 3px;
+  height: 5px;
+  margin-top: 0.2rem;
+}
+.amountbar__down {
+  min-width: 0;
+  border-radius: 1px;
+  background: var(--down);
+}
+.amountbar__up {
+  min-width: 0;
+  border-radius: 1px;
+  background: var(--up);
+}
+@media (forced-colors: active) {
+  .tall__opening,
+  .tall__plate,
+  .amountbar i {
+    forced-color-adjust: none;
+  }
+}

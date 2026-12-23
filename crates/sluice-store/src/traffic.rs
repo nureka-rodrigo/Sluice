@@ -16,8 +16,10 @@ use super::{
 
 pub(crate) const HOUR: i64 = 3_600;
 
-/// A query whose window starts within this many hours of now reads minutes.
-pub const MINUTE_TIER_HOURS: i64 = 24;
+/// A query whose window starts within this many seconds of now reads minutes.
+/// Half an hour over a day: the last 24 hours are asked for from a round time
+/// before that, and the window grows a little older while it is on show.
+const MINUTE_TIER: i64 = DAY + HOUR / 2;
 /// Minute rows are deleted past this age: a margin over the tier above, so a
 /// window that starts just inside it still has all its rows.
 pub const MINUTE_KEEP_HOURS: i64 = 25;
@@ -142,6 +144,22 @@ pub struct TrafficUsage {
     pub hosts: Vec<HostUsage>,
     pub kinds: Vec<KindUsage>,
     pub scopes: ScopeTotals,
+    /// The same bytes as `buckets`, app by app, busiest first. Unlike
+    /// `apps` they follow the app filter too.
+    pub streams: Vec<Stream>,
+}
+
+/// Most apps with a stream of their own in one answer. The others share one.
+pub const MAX_STREAMS: usize = 8;
+
+/// One app's bytes in every bucket. An empty path stands for all the apps
+/// past [`MAX_STREAMS`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Stream {
+    pub path: String,
+    pub name: String,
+    pub up: Vec<i64>,
+    pub down: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -234,47 +252,122 @@ fn resolve(conn: &Connection, f: &TrafficFilter) -> Result<Resolved> {
     })
 }
 
-fn traffic_buckets(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<(i64, i64, i64)>> {
+/// An app that gets a stream of its own.
+struct Top {
+    id: i64,
+    path: String,
+    name: String,
+}
+
+/// Bytes per bucket, for each app in `top` and for all the others together.
+/// The streams that moved nothing are left out.
+fn traffic_streams(
+    conn: &Connection,
+    plan: &Plan,
+    f: &Resolved,
+    top: Vec<Top>,
+) -> Result<Vec<Stream>> {
+    let ids: Vec<String> = top.iter().map(|t| t.id.to_string()).collect();
     let sql = format!(
-        "SELECT (t.{key} - {lo}) / {step}, SUM(t.up), SUM(t.down)
-             FROM {table} t WHERE {w} GROUP BY 1",
+        "SELECT (t.{key} - {lo}) / {step},
+                CASE WHEN t.app_id IN ({ids}) THEN t.app_id END,
+                SUM(t.up), SUM(t.down)
+             FROM {table} t WHERE {w} GROUP BY 1, 2",
         key = plan.key,
         table = plan.table,
         lo = plan.lo,
         step = plan.step,
+        ids = ids.join(","),
         w = where_clause(plan, f, Dim::None),
     );
+    let n = usize::try_from(plan.n).unwrap_or(0);
+    let row_of: HashMap<i64, usize> = top.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
+    let rest = Top {
+        id: -1,
+        path: String::new(),
+        name: OTHER_NAME.to_owned(),
+    };
+    let mut streams: Vec<Stream> = top
+        .into_iter()
+        .chain([rest])
+        .map(|t| Stream {
+            path: t.path,
+            name: t.name,
+            up: vec![0; n],
+            down: vec![0; n],
+        })
+        .collect();
+    let last = streams.len() - 1;
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(rows)
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        let id: Option<i64> = r.get(1)?;
+        let stream = id.and_then(|id| row_of.get(&id)).copied().unwrap_or(last);
+        let Some(at) = usize::try_from(r.get::<_, i64>(0)?).ok().filter(|&i| i < n) else {
+            continue;
+        };
+        streams[stream].up[at] = r.get(2)?;
+        streams[stream].down[at] = r.get(3)?;
+    }
+    streams.retain(|s| s.up.iter().chain(&s.down).any(|&b| b > 0));
+    Ok(streams)
 }
 
-fn traffic_apps(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<AppUsage>> {
+/// The graph: the streams added up. Reading it from them instead of the
+/// database means the two can never disagree.
+fn traffic_buckets(plan: &Plan, streams: &[Stream]) -> Vec<Bucket> {
+    let sums: Vec<(i64, i64, i64)> = (0..plan.n)
+        .zip(0usize..)
+        .map(|(at, i)| {
+            (
+                at,
+                streams.iter().map(|s| s.up[i]).sum(),
+                streams.iter().map(|s| s.down[i]).sum(),
+            )
+        })
+        .collect();
+    plan.buckets(&sums)
+}
+
+/// The apps list, and the busiest apps the filter lets through.
+fn traffic_apps(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<(Vec<AppUsage>, Vec<Top>)> {
     let sql = format!(
-        "SELECT a.path, COALESCE(a.display_name, a.path), SUM(t.up), SUM(t.down)
+        "SELECT t.app_id, a.path, COALESCE(a.display_name, a.path), SUM(t.up), SUM(t.down)
              FROM {table} t JOIN apps a ON a.id = t.app_id
              WHERE {w} GROUP BY t.app_id",
         table = plan.table,
         w = where_clause(plan, f, Dim::App),
     );
     let mut stmt = conn.prepare(&sql)?;
-    let mut apps = stmt
+    let mut found = stmt
         .query_map([], |r| {
-            Ok(AppUsage {
-                path: r.get(0)?,
-                name: r.get(1)?,
-                up: r.get(2)?,
-                down: r.get(3)?,
-            })
+            Ok((
+                r.get::<_, i64>(0)?,
+                AppUsage {
+                    path: r.get(1)?,
+                    name: r.get(2)?,
+                    up: r.get(3)?,
+                    down: r.get(4)?,
+                },
+            ))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    apps.sort_by(|a, b| {
+    found.sort_by(|(_, a), (_, b)| {
         (b.up + b.down)
             .cmp(&(a.up + a.down))
             .then_with(|| a.path.cmp(&b.path))
     });
+    let top = found
+        .iter()
+        .filter(|(id, _)| f.apps.as_ref().is_none_or(|ids| ids.contains(id)))
+        .take(MAX_STREAMS)
+        .map(|(id, a)| Top {
+            id: *id,
+            path: a.path.clone(),
+            name: a.name.clone(),
+        })
+        .collect();
+    let mut apps: Vec<AppUsage> = found.into_iter().map(|(_, a)| a).collect();
     if apps.len() > MAX_APP_ROWS {
         let rest = apps.split_off(MAX_APP_ROWS);
         apps.push(AppUsage {
@@ -284,7 +377,7 @@ fn traffic_apps(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<AppU
             down: rest.iter().map(|a| a.down).sum(),
         });
     }
-    Ok(apps)
+    Ok((apps, top))
 }
 
 fn traffic_hosts(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<HostUsage>> {
@@ -479,15 +572,23 @@ pub struct OpenMinute<'a> {
 fn run_query(conn: &Connection, q: &TrafficQuery) -> Result<TrafficUsage> {
     let plan = traffic_plan(q)?;
     let filter = resolve(conn, &q.filter)?;
-    let buckets = traffic_buckets(conn, &plan, &filter)?;
+    let (apps, top) = traffic_apps(conn, &plan, &filter)?;
+    let streams = traffic_streams(conn, &plan, &filter, top)?;
     Ok(TrafficUsage {
         bucket_secs: plan.span,
-        buckets: plan.buckets(&buckets),
-        apps: traffic_apps(conn, &plan, &filter)?,
+        buckets: traffic_buckets(&plan, &streams),
+        apps,
         hosts: traffic_hosts(conn, &plan, &filter)?,
         kinds: traffic_kinds(conn, &plan, &filter)?,
         scopes: traffic_scopes(conn, &plan, &filter)?,
+        streams,
     })
+}
+
+/// What an hour here is ahead of one in UTC, in seconds. Where clocks are half
+/// an hour off, hours are kept as they are there, so that they add up to days.
+fn past_the_hour(utc_offset_secs: i64) -> i64 {
+    utc_offset_secs.rem_euclid(HOUR)
 }
 
 /// Add one minute of rows to all three tiers.
@@ -498,7 +599,7 @@ fn write_rows(
     rows: &[TrafficRow<'_>],
 ) -> Result<()> {
     let minute = unix_secs.div_euclid(MINUTE);
-    let hour = unix_secs.div_euclid(HOUR);
+    let hour = (unix_secs + past_the_hour(utc_offset_secs)).div_euclid(HOUR);
     let day = (unix_secs + utc_offset_secs).div_euclid(DAY);
     let mut apps: HashMap<&str, i64> = HashMap::new();
     let mut hosts: HashMap<&str, i64> = HashMap::new();
@@ -573,7 +674,7 @@ fn traffic_plan(q: &TrafficQuery) -> Result<Plan> {
 
     let tier = if q.bucket_secs >= DAY || q.start < q.now_secs - HOUR_TIER_DAYS * DAY {
         Tier::Day
-    } else if q.start < q.now_secs - MINUTE_TIER_HOURS * HOUR {
+    } else if q.start < q.now_secs - MINUTE_TIER {
         Tier::Hour
     } else {
         Tier::Minute
@@ -595,7 +696,11 @@ fn traffic_plan(q: &TrafficQuery) -> Result<Plan> {
             round_up(q.bucket_secs, DAY),
         ),
     };
-    let shift = local_offset.unwrap_or(0);
+    let shift = match tier {
+        Tier::Minute => 0,
+        Tier::Hour => past_the_hour(q.utc_offset_secs),
+        Tier::Day => q.utc_offset_secs,
+    };
     let lo = (q.start + shift).div_euclid(unit);
     let origin = lo * unit - shift;
     let n = (q.end - origin + bucket - 1) / bucket;
@@ -718,6 +823,7 @@ mod tests {
         assert_eq!(total, sum(u.apps.iter().map(|a| (a.up, a.down))), "apps");
         assert_eq!(total, sum(u.hosts.iter().map(|h| (h.up, h.down))), "hosts");
         assert_eq!(total, sum(u.kinds.iter().map(|k| (k.up, k.down))), "kinds");
+        assert_streams_add_up(u);
         let s = &u.scopes;
         assert_eq!(
             total,
@@ -728,6 +834,21 @@ mod tests {
             "scopes"
         );
         total
+    }
+
+    /// In every bucket the streams hold the bytes the graph shows.
+    fn assert_streams_add_up(u: &TrafficUsage) {
+        for s in &u.streams {
+            assert_eq!(
+                (s.up.len(), s.down.len()),
+                (u.buckets.len(), u.buckets.len())
+            );
+        }
+        for (i, b) in u.buckets.iter().enumerate() {
+            let up: i64 = u.streams.iter().map(|s| s.up[i]).sum();
+            let down: i64 = u.streams.iter().map(|s| s.down[i]).sum();
+            assert_eq!((up, down), (b.up, b.down), "bucket {i}");
+        }
     }
 
     fn sample(store: &mut Store, at: i64) {
@@ -838,6 +959,74 @@ mod tests {
     }
 
     #[test]
+    fn each_app_has_a_stream_that_follows_every_filter() {
+        let mut store = Store::open_in_memory().unwrap();
+        sample(&mut store, T0);
+        sample(&mut store, T0 + 120);
+        let mut query = q(T0, T0 + 180, 60, T0 + 180);
+
+        let u = store.query_traffic(&query).unwrap();
+
+        let names: Vec<_> = u.streams.iter().map(|s| s.path.as_str()).collect();
+        assert_eq!(names, ["steam.exe", "chrome.exe"]); // busiest first
+        assert_eq!(u.streams[0].down, [1_120, 0, 1_120]);
+        assert_eq!(u.streams[1].up, [3, 0, 3]);
+
+        for filter in [
+            TrafficFilter {
+                apps: vec!["chrome.exe".into()],
+                ..TrafficFilter::default()
+            },
+            TrafficFilter {
+                hosts: vec!["cdn.steam.com".into()],
+                ..TrafficFilter::default()
+            },
+            TrafficFilter {
+                kinds: vec!["DNS".into(), "SMB".into()],
+                scope: Some(Scope::Local),
+                ..TrafficFilter::default()
+            },
+            TrafficFilter {
+                apps: vec!["no-such-app.exe".into()],
+                ..TrafficFilter::default()
+            },
+        ] {
+            query.filter = filter;
+            let u = store.query_traffic(&query).unwrap();
+            assert_streams_add_up(&u);
+            assert!(u.streams.iter().all(|s| sum(s
+                .up
+                .iter()
+                .copied()
+                .zip(s.down.iter().copied()))
+                > 0));
+        }
+    }
+
+    #[test]
+    fn apps_past_the_limit_share_the_last_stream() {
+        let mut store = Store::open_in_memory().unwrap();
+        let names: Vec<String> = (0..MAX_STREAMS + 3)
+            .map(|i| format!("app{i}.exe"))
+            .collect();
+        let rows: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| row(n, "h", "HTTPS", Scope::Internet, 1, 100 - i as u64))
+            .collect();
+        store.add_traffic_batch(T0, 0, &rows).unwrap();
+
+        let u = store.query_traffic(&q(T0, T0 + 60, 60, T0 + 60)).unwrap();
+
+        assert_streams_add_up(&u);
+        assert_eq!(u.streams.len(), MAX_STREAMS + 1);
+        assert_eq!(u.streams[0].path, "app0.exe");
+        let rest = u.streams.last().unwrap();
+        assert_eq!((rest.path.as_str(), rest.name.as_str()), ("", OTHER_NAME));
+        assert_eq!(rest.up, [3]);
+    }
+
+    #[test]
     fn unknown_filter_names_match_nothing() {
         let mut store = Store::open_in_memory().unwrap();
         sample(&mut store, T0);
@@ -870,6 +1059,29 @@ mod tests {
     }
 
     #[test]
+    fn the_last_24_hours_read_minutes_from_the_round_time_they_start_at() {
+        let mut store = Store::open_in_memory().unwrap();
+        // 24 hours before this is 12:04, and its five minutes start at 12:00.
+        let now = T0 + 5 * DAY + 12 * HOUR + 4 * MINUTE;
+        let start = now - DAY - 4 * MINUTE;
+        sample(&mut store, start);
+        sample(&mut store, start + 10 * MINUTE);
+
+        let u = store.query_traffic(&q(start, now, 300, now)).unwrap();
+
+        assert_eq!(u.bucket_secs, 300);
+        assert_eq!(u.buckets[0].start, start);
+        let busy: Vec<_> = u.buckets.iter().filter(|b| b.up + b.down > 0).collect();
+        assert_eq!(busy.len(), 2);
+
+        // Its first minutes alone, too.
+        let u = store
+            .query_traffic(&q(start, start + 5 * MINUTE, 60, now))
+            .unwrap();
+        assert_eq!((u.bucket_secs, u.buckets.len()), (60, 5));
+    }
+
+    #[test]
     fn day_buckets_and_old_windows_read_days_in_local_time() {
         let mut store = Store::open_in_memory().unwrap();
         let offset = 5 * 3_600 + 1_800;
@@ -897,6 +1109,36 @@ mod tests {
         // A short bucket on a window past the hour tier also reads days.
         query.bucket_secs = HOUR;
         assert_eq!(store.query_traffic(&query).unwrap().bucket_secs, DAY);
+    }
+
+    #[test]
+    fn hours_begin_with_the_local_hour_where_clocks_are_half_an_hour_off() {
+        let mut store = Store::open_in_memory().unwrap();
+        let offset = 5 * HOUR + 1_800;
+        // Local midnight of three days ago, to the next one.
+        let (from, to) = (T0 + 10 * DAY - offset, T0 + 11 * DAY - offset);
+        let now = to + 2 * DAY;
+        // A byte a minute, from an hour before that day to an hour after it.
+        for minute in -60..(DAY + HOUR) / MINUTE {
+            store
+                .add_traffic_batch(
+                    from + minute * MINUTE,
+                    offset,
+                    &[row("a.exe", "h", "HTTPS", Scope::Internet, 0, 1)],
+                )
+                .unwrap();
+        }
+        let mut query = q(from, to, HOUR, now);
+        query.utc_offset_secs = offset;
+
+        let u = store.query_traffic(&query).unwrap();
+
+        assert_eq!((u.bucket_secs, u.buckets.len()), (HOUR, 24));
+        assert_eq!(u.buckets[0].start, from);
+        assert_eq!(u.buckets.iter().map(|b| b.down).sum::<i64>(), 1_440);
+        // The day as such says the same.
+        query.bucket_secs = DAY;
+        assert_eq!(store.query_traffic(&query).unwrap().buckets[0].down, 1_440);
     }
 
     #[test]

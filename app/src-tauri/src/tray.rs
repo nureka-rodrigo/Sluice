@@ -11,6 +11,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager};
 
 use crate::daemon::DaemonStatus;
+use crate::look::{light_taskbar, Flow};
 use crate::prefs::{PrefsState, RateUnit};
 use crate::tray_icon::{render, SAMPLES, SIZE};
 use crate::window::open_main;
@@ -34,12 +35,12 @@ struct Shown {
 impl Shown {
     /// Add a second and say what the icon should be now, `None` when it
     /// already is.
-    fn push(&mut self, sample: (u64, u64)) -> Option<Option<Vec<u8>>> {
+    fn push(&mut self, sample: (u64, u64), wears: Flow) -> Option<Option<Vec<u8>>> {
         if self.samples.len() == SAMPLES {
             self.samples.pop_front();
         }
         self.samples.push_back(sample);
-        let graph = render(self.samples.make_contiguous());
+        let graph = render(self.samples.make_contiguous(), wears);
         self.draw(graph)
     }
 
@@ -112,7 +113,8 @@ pub fn on_snapshot(app: &AppHandle, snapshot: &Snapshot) {
         return;
     }
     let (down, up) = totals(snapshot);
-    let graph = lock(&app.state::<TrayState>()).push((down, up));
+    let wears = prefs.tray_look.on(light_taskbar());
+    let graph = lock(&app.state::<TrayState>()).push((down, up), wears);
     let text = tooltip(&DaemonStatus::Connected, down, up, prefs.rate_unit);
     show(app, &text, graph);
 }
@@ -187,6 +189,7 @@ pub fn set_shown(app: &AppHandle, shown: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::look::TrayLook;
 
     #[test]
     fn rates_read_like_the_window() {
@@ -224,13 +227,17 @@ mod tests {
     #[test]
     fn the_icon_changes_only_when_the_graph_does() {
         let mut shown = Shown::default();
-        assert_eq!(shown.push((0, 0)), None); // the app's icon already
-        let graph = shown.push((1_000_000, 0)).expect("a graph now");
+        let look = TrayLook::default();
+        assert_eq!(shown.push((0, 0), look.dark), None); // the app's icon already
+        let graph = shown.push((1_000_000, 0), look.dark).expect("a graph now");
         assert!(graph.is_some());
+        // The taskbar turned light, or the theme changed: the same traffic in other colours.
+        let light = shown.push((0, 0), look.light).expect("another graph");
+        assert_ne!(light, graph);
         assert_eq!(shown.clear(), Some(None)); // back to the app's icon
         assert_eq!(shown.clear(), None);
         for _ in 0..200 {
-            shown.push((1, 1));
+            shown.push((1, 1), look.dark);
         }
         assert_eq!(shown.samples.len(), SAMPLES);
     }

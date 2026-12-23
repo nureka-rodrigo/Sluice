@@ -155,10 +155,10 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin + Caller>(
                 });
                 send(&mut stream, &response).await?;
             }
-            Request::Recent => {
+            Request::Recent { rates } => {
                 let response = match &history {
                     Some(history) => Response::Recent {
-                        reply: history.recent_reply(),
+                        reply: history.recent_reply(rates),
                     },
                     None => Response::Error {
                         message: HISTORY_UNAVAILABLE.into(),
@@ -171,6 +171,7 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin + Caller>(
             | Request::RemoveLimit { .. }
             | Request::SetSchedule { .. }
             | Request::SetQuota { .. }
+            | Request::SetLimit { .. }
             | Request::SetLockdown { .. }
             | Request::SetBlockNew { .. }
             | Request::SaveProfile { .. }
@@ -223,6 +224,8 @@ async fn limit_response(limits: Option<Limits>, request: Request, admin: bool) -
                 .and_then(|()| limits.set_schedule(&app, schedule)),
             Request::SetQuota { app, quota } => allowed(may_change(limits.prompt(), admin))
                 .and_then(|()| limits.set_quota(&app, quota)),
+            Request::SetLimit { app, limit } => allowed(may_change(limits.prompt(), admin))
+                .and_then(|()| limits.set_limit(&app, limit)),
             Request::SetLockdown { on } => {
                 allowed(may_change(limits.prompt(), admin)).and_then(|()| limits.set_lockdown(on))
             }
@@ -343,12 +346,13 @@ fn request_name(request: &Request) -> &'static str {
         Request::SubscribeConnections => "SubscribeConnections",
         Request::History { .. } => "History",
         Request::Traffic { .. } => "Traffic",
-        Request::Recent => "Recent",
+        Request::Recent { .. } => "Recent",
         Request::Alerts { .. } => "Alerts",
         Request::SetBlocked { .. } => "SetBlocked",
         Request::SetCap { .. } => "SetCap",
         Request::SetSchedule { .. } => "SetSchedule",
         Request::SetQuota { .. } => "SetQuota",
+        Request::SetLimit { .. } => "SetLimit",
         Request::SetLockdown { .. } => "SetLockdown",
         Request::SaveProfile { .. } => "SaveProfile",
         Request::ApplyProfile { .. } => "ApplyProfile",
@@ -968,7 +972,9 @@ mod tests {
         let (mut client, _tx, _served) = connect(snap(0));
         handshake(&mut client).await;
 
-        write_frame(&mut client, &Request::Recent).await.unwrap();
+        write_frame(&mut client, &Request::Recent { rates: false })
+            .await
+            .unwrap();
 
         assert_eq!(
             read_frame::<_, Response>(&mut client).await.unwrap(),
@@ -986,6 +992,7 @@ mod tests {
             let now = crate::history::unix_secs() as u64 * 1000;
             rec.recent.advance(now);
             rec.recent.record(now, sluice_core::Direction::Down, 123);
+            rec.rates.push(now, &snap(7).apps);
         }
         let (client, server) = tokio::io::duplex(64 * 1024);
         let (_tx, rx) = watch::channel(snap(0));
@@ -994,7 +1001,9 @@ mod tests {
         let mut client = client;
         handshake(&mut client).await;
 
-        write_frame(&mut client, &Request::Recent).await.unwrap();
+        write_frame(&mut client, &Request::Recent { rates: false })
+            .await
+            .unwrap();
 
         let Response::Recent { reply } = read_frame::<_, Response>(&mut client).await.unwrap()
         else {
@@ -1002,6 +1011,15 @@ mod tests {
         };
         assert_eq!(reply.bucket_secs, 5);
         assert_eq!(reply.buckets.iter().map(|b| b.down).sum::<i64>(), 123);
+        assert_eq!(reply.rates, None);
+
+        let ask = Request::Recent { rates: true };
+        write_frame(&mut client, &ask).await.unwrap();
+        let Response::Recent { reply } = read_frame::<_, Response>(&mut client).await.unwrap()
+        else {
+            panic!("not a recent reply");
+        };
+        assert_eq!(reply.rates.expect("the rates").at.len(), 1);
 
         write_frame(&mut client, &Request::Snapshot).await.unwrap();
         assert_eq!(

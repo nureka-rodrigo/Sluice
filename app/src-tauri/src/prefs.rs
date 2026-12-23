@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::look::TrayLook;
 use crate::plan::{Plan, Told};
 
 /// How speeds are written, as `RateUnit` in the front end.
@@ -24,6 +25,7 @@ pub struct Prefs {
     /// Closing the window leaves Sluice next to the clock.
     pub keep_in_tray: bool,
     pub rate_unit: RateUnit,
+    pub tray_look: TrayLook,
     pub plan: Plan,
     pub plan_told: Option<Told>,
     pub notify_new_app: bool,
@@ -44,6 +46,7 @@ impl Default for Prefs {
         Self {
             keep_in_tray: true,
             rate_unit: RateUnit::default(),
+            tray_look: TrayLook::default(),
             plan: Plan::default(),
             plan_told: None,
             notify_new_app: true,
@@ -149,6 +152,15 @@ pub fn prefs_set_rate_unit(
     state.update(|p| p.rate_unit = unit).map(|_| ())
 }
 
+/// What the tray wears. The page sends it whenever the look changes.
+#[tauri::command]
+pub fn prefs_set_tray_look(
+    state: tauri::State<'_, PrefsState>,
+    look: TrayLook,
+) -> Result<(), String> {
+    state.update(|p| p.tray_look = look.checked()).map(|_| ())
+}
+
 #[tauri::command]
 pub fn prefs_set_notify(
     state: tauri::State<'_, PrefsState>,
@@ -215,6 +227,11 @@ mod tests {
         let chosen = Prefs {
             keep_in_tray: false,
             rate_unit: RateUnit::Bytes,
+            tray_look: TrayLook {
+                light: TrayLook::default().dark,
+                size: 125,
+                ..TrayLook::default()
+            },
             plan: Plan {
                 enabled: true,
                 ..Plan::default()

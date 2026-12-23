@@ -35,7 +35,7 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 
 **The release PR is the gate, and a person always merges it.** Sluice installs a service that runs as LocalSystem, the installers are unsigned for now, and the `v*` tag ruleset makes a bad tag permanent. So nothing auto-merges the release PR and nothing publishes without that one click. Everything else is automatic.
 
-**First release (`v0.1.0`), by hand.** The Release workflow runs only when started manually, so no release PR sits open to be merged by mistake. `v0.1.0` is **unsigned**: the README tells people to check the hash and the attestation. The first signed release will be `v1.0.0`, after SignPath Foundation approves the project.
+**First release (`v0.1.0`), by hand.** The Release workflow runs only when started manually, so no release PR sits open to be merged by mistake. `v0.1.0` is **unsigned**: the README tells people to check the hash and the attestation. So is every release until SignPath Foundation approves the project.
 
 1. Merge PRs with Conventional Commit titles into `main`.
 2. Run **Actions > Release > Run workflow**. release-please opens or updates a PR named `chore: release X.Y.Z`. It bumps `version.txt`, `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`, syncs `Cargo.lock`, and writes `CHANGELOG.md`.
@@ -50,7 +50,7 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 - Install it on a real machine, and check that the service is running and the app shows live data.
 - Run an interactive upgrade over an older install and check that history and "Open Sluice when I sign in" survive.
 - Uninstall with the history box unticked, then again with it ticked.
-- Unpack the portable ZIP on a machine that has no service and check that the first-run banner offers Set up.
+- Unpack the portable ZIP on a machine that has no service and check that the window offers Set up.
 
 **If a release run fails**
 - Build failed and the code is fine: **Re-run failed jobs**. release-please's outputs are kept and only the build repeats. (Do not use "Re-run all jobs", because the guard sees the draft and stops.)
@@ -83,6 +83,24 @@ Until this is done the Release workflow fails at "Get GitHub App token"; nothing
 ## Code signing (later)
 
 Installers are unsigned for now, so SmartScreen warns. Options: SignPath Foundation (free for OSS), Azure Trusted Signing, or a certificate. Wire it into `build-windows` in `.github/workflows/release.yml`.
+
+## Pictures of the app
+
+The pictures in `docs/images` show the made-up PC of the demo, so nobody's traffic is in them. To take one again:
+
+1. Run `pnpm --filter sluice-app dev` and open `http://localhost:1420/?look=mode:light` in Chrome. The address also picks a state (`?demo=stopped`), a theme (`&look=theme:dusk,mode:dark`) or the small window next to the clock (`&popup`). The top of `app/src/demo/start.ts` lists them all.
+2. In the developer tools turn on the device toolbar, set it to 1280 × 800 (440 × 500 for the small window) with a pixel ratio of 2, and choose **Capture screenshot**.
+3. Save it as WebP under the name it has now.
+
+`gate.gif` is a recording of eight seconds at 10 frames a second, as GitHub lets people pause a GIF.
+
+## The logo
+
+An S cut from one block, whose upper end is a gate. Blue `#1A7CC1`, gate `#D41F7D`. Both stand out on a light and on a dark taskbar. The name beside it is Geologica at weight 600, as outlines.
+
+- `docs/images/logo-light.svg` and `logo-dark.svg` are the mark with the name, for light and dark pages.
+- `app/src-tauri/icons/source` holds the drawings behind the icon files. 16, 20, 24, 32 and 48 px have one each, fitted to whole pixels. All other sizes come from `256.svg`. `tauri icon` makes every size from one drawing, so the small ones would get blurred edges.
+- `header.bmp` (150 × 57) and `sidebar.bmp` (328 × 628) in `app/src-tauri/windows` are the pictures of the setup.
 
 ## Dependencies
 

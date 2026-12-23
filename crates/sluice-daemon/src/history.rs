@@ -12,11 +12,13 @@ use sluice_core::{AppId, AppInfo, Direction};
 use sluice_ipc::{
     Alert, AlertKind, AlertsReply, ByteTotals, HistoryApp, HistoryBucket, HistoryQuery,
     HistoryReply, RecentReply, ScopeTotals, TrafficHost, TrafficKind, TrafficQuery, TrafficReply,
+    TrafficStream,
 };
 use sluice_store::{Query, Store, TrafficFilter, TrafficRow, UsageRow};
 
 use crate::alerts::Watch;
 use crate::datadir;
+use crate::rates::RateRing;
 use crate::recent::RecentRing;
 use crate::traffic::{ClosedTraffic, TrafficBuffer};
 
@@ -126,6 +128,7 @@ pub struct Recorder {
     pub usage: UsageBuffer,
     pub traffic: TrafficBuffer,
     pub recent: RecentRing,
+    pub rates: RateRing,
 }
 
 /// The history database, shared between the tick loop (writes) and the
@@ -301,13 +304,15 @@ impl History {
         }
     }
 
-    /// The last few minutes of total traffic in five-second buckets. Served
-    /// from memory, so it never waits for the database.
-    pub fn recent_reply(&self) -> RecentReply {
+    /// The last few minutes of total traffic in five-second buckets, and each
+    /// app's rates if asked for. Served from memory, so it never waits for
+    /// the database.
+    pub fn recent_reply(&self, rates: bool) -> RecentReply {
         let now_ms = unix_secs().saturating_mul(1000);
-        self.recorder()
-            .recent
-            .reply(u64::try_from(now_ms).unwrap_or(0))
+        let recorder = self.recorder();
+        let mut reply = recorder.recent.reply(u64::try_from(now_ms).unwrap_or(0));
+        reply.rates = rates.then(|| recorder.rates.reply());
+        reply
     }
 
     /// Read the watched system settings and raise alerts for what is new.
@@ -532,6 +537,16 @@ fn traffic_reply(usage: sluice_store::TrafficUsage) -> TrafficReply {
             local: totals(usage.scopes.local),
             unclassified: totals(usage.scopes.unclassified),
         },
+        streams: usage
+            .streams
+            .into_iter()
+            .map(|s| TrafficStream {
+                app: s.path,
+                name: s.name,
+                up: s.up,
+                down: s.down,
+            })
+            .collect(),
     }
 }
 
@@ -631,7 +646,7 @@ mod tests {
         };
         after.restore_recent();
 
-        let reply = after.recent_reply();
+        let reply = after.recent_reply(false);
         assert_eq!(reply.buckets.iter().map(|b| b.down).sum::<i64>(), 42);
     }
 

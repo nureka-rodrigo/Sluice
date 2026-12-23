@@ -71,6 +71,32 @@ impl Quota {
     }
 }
 
+/// All that one app is held to, to set it in one change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Limit {
+    pub blocked: bool,
+    /// Upload cap in bytes per second.
+    pub up_bps: Option<u64>,
+    /// When it is in force. `None` is always.
+    pub schedule: Option<Schedule>,
+    /// How much the app uses before it applies. `None` is nothing.
+    pub quota: Option<Quota>,
+}
+
+impl Limit {
+    pub fn valid(&self) -> bool {
+        self.up_bps
+            .is_none_or(|rate| (MIN_CAP_BPS..=MAX_CAP_BPS).contains(&rate))
+            && self.schedule.is_none_or(|s| s.valid())
+            && self.quota.is_none_or(|q| q.valid())
+    }
+
+    /// Whether it limits nothing. Times and an amount alone do not.
+    pub fn is_none(&self) -> bool {
+        !self.blocked && self.up_bps.is_none()
+    }
+}
+
 /// Programs that are never limited: Windows' shared service host, and Sluice's
 /// own programs.
 const NEVER: [&str; 4] = ["svchost.exe", "sluiced.exe", "sluice-app.exe", "sluice.exe"];
@@ -230,6 +256,65 @@ mod tests {
         ] {
             assert!(!Schedule { from, to, days }.valid(), "{from} {to} {days}");
         }
+    }
+
+    #[test]
+    fn a_limit_is_valid_only_when_each_part_is() {
+        let cap = |up_bps| Limit {
+            up_bps: Some(up_bps),
+            ..Limit::default()
+        };
+        assert!(cap(MIN_CAP_BPS).valid() && cap(MAX_CAP_BPS).valid());
+        assert!(!cap(MIN_CAP_BPS - 1).valid() && !cap(MAX_CAP_BPS + 1).valid());
+        let night = Schedule {
+            from: 1320,
+            to: 360,
+            days: 0x7f,
+        };
+        let block = Limit {
+            blocked: true,
+            schedule: Some(night),
+            quota: Some(Quota {
+                bytes: MIN_QUOTA,
+                period: Period::Day,
+            }),
+            ..Limit::default()
+        };
+        assert!(block.valid());
+        let never = Limit {
+            schedule: Some(Schedule { days: 0, ..night }),
+            ..block
+        };
+        let tiny = Limit {
+            quota: Some(Quota {
+                bytes: MIN_QUOTA - 1,
+                period: Period::Day,
+            }),
+            ..block
+        };
+        assert!(!never.valid() && !tiny.valid());
+    }
+
+    #[test]
+    fn times_without_a_block_or_cap_limit_nothing() {
+        let times = Limit {
+            schedule: Some(Schedule {
+                from: 0,
+                to: 60,
+                days: 1,
+            }),
+            ..Limit::default()
+        };
+        assert!(times.is_none() && Limit::default().is_none());
+        let block = Limit {
+            blocked: true,
+            ..times
+        };
+        let cap = Limit {
+            up_bps: Some(MIN_CAP_BPS),
+            ..times
+        };
+        assert!(!block.is_none() && !cap.is_none());
     }
 
     #[test]

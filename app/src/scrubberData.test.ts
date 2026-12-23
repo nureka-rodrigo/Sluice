@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaPath, fraction, moveHandle, moveWindow, pairOf, selectionOf, snapTime, timeAt, visible, windowBucket, spikeSelection } from "./scrubberData.ts";
+import {
+  areaPath,
+  brush,
+  fraction,
+  halfHourAt,
+  moveHandle,
+  moveWindow,
+  pairOf,
+  selectionOf,
+  snapTime,
+  timeAt,
+  visible,
+  windowBucket,
+} from "./scrubberData.ts";
 
 const LO = 1_000_000;
 const B = 60;
@@ -21,6 +34,16 @@ test("times snap to the overview's bucket edges, not to the clock", () => {
   // Day buckets that start at noon stay at noon.
   const noon = 43_200;
   assert.equal(snapTime(noon + 86_400 * 3 + 5_000, noon, 86_400), noon + 86_400 * 3);
+});
+
+test("a stroke over the strip picks what it went over, in either direction", () => {
+  assert.deepEqual(brush(LO + 600, LO + 1_190, LO, HI, B), { from: LO + 600, to: LO + 1_200 });
+  assert.deepEqual(brush(LO + 1_190, LO + 600, LO, HI, B), { from: LO + 600, to: LO + 1_200 });
+  // Never less than two buckets, nor past an end.
+  assert.deepEqual(brush(LO + 600, LO + 610, LO, HI, B), { from: LO + 600, to: LO + 720 });
+  assert.deepEqual(brush(LO + 610, LO + 580, LO, HI, B), { from: LO + 480, to: LO + 600 });
+  assert.deepEqual(brush(HI - 10, HI + 500, LO, HI, B), { from: HI - 120, to: HI });
+  assert.deepEqual(brush(LO + 10, LO - 500, LO, HI, B), { from: LO, to: LO + 120 });
 });
 
 test("fractions and times convert both ways and stay inside the overview", () => {
@@ -55,6 +78,13 @@ test("a window that covers everything is no selection, and one at the right edge
   assert.deepEqual(selectionOf({ from: LO + 600, to: HI }, LO, HI, B), { from: LO + 600, to: null });
   assert.deepEqual(selectionOf({ from: LO + 600, to: HI - 20 }, LO, HI, B), { from: LO + 600, to: null });
   assert.deepEqual(selectionOf({ from: LO, to: LO + 1_200 }, LO, HI, B), { from: LO, to: LO + 1_200 });
+});
+
+test("the half hour around a moment, at round times", () => {
+  const at = 100 * 3_600 + 47 * 60;
+  assert.deepEqual(halfHourAt(at, at + 7_200), { from: 100 * 3_600 + 30 * 60, to: 101 * 3_600 + 5 * 60 });
+  // It does not reach into what is still to come.
+  assert.deepEqual(halfHourAt(at, at + 60), { from: 100 * 3_600 + 30 * 60, to: null });
 });
 
 test("a selection that the overview has slid past is not visible", () => {
@@ -104,30 +134,16 @@ test("a sliding window stops at the edges instead of shrinking", () => {
   assert.deepEqual(selectionOf(edge, LO, HI, B), { from: HI - 600, to: null });
 });
 
-test("a click picks the moment around it", () => {
-  // An hour of minute buckets.
-  assert.deepEqual(spikeSelection(605, 60, 0, 3600), { from: 540, to: 720 });
-  // The fine graph has five-second buckets, the history only minutes.
-  assert.deepEqual(spikeSelection(605, 5, 0, 3600), { from: 540, to: 720 });
-  // At the start and at the live end, closed both times.
-  assert.deepEqual(spikeSelection(10, 60, 0, 3600), { from: 0, to: 120 });
-  assert.deepEqual(spikeSelection(3599, 60, 0, 3600), { from: 3480, to: 3600 });
-  // A day is picked alone, and the one whose point is nearest.
-  assert.deepEqual(spikeSelection(200_000, 86_400, 0, 864_000), { from: 172_800, to: 259_200 });
-  assert.deepEqual(spikeSelection(9.95 * 86_400, 86_400, 0, 30 * 86_400), { from: 864_000, to: 950_400 });
-  assert.equal(spikeSelection(-5, 60, 0, 3600), null);
-  assert.equal(spikeSelection(30, 60, 0, 120), null, "all of it is picked already");
-});
-
-test("what a click picks can be seen on every graph", () => {
-  for (const bucket of [60, 300, 3600, 86_400]) {
-    const hi = 50 * bucket;
-    for (const t of [0, hi / 2, hi - 1]) {
-      assert.ok(visible(spikeSelection(t, bucket, 0, hi), 0), `${bucket} at ${t}`);
-    }
+test("a part of days begins and ends at midnight, also across a clock change", () => {
+  const was = process.env.TZ;
+  process.env.TZ = "Europe/Berlin";
+  try {
+    const at = (month: number, day: number, hour = 0) => new Date(2026, month - 1, day, hour).getTime() / 1000;
+    // Edges that were counted in days of 24 hours from the winter before.
+    assert.deepEqual(selectionOf({ from: at(6, 8, 1), to: at(6, 15, 1) }, at(1, 1), at(12, 24), 86_400), { from: at(6, 8), to: at(6, 15) });
+    assert.deepEqual(selectionOf({ from: at(6, 8, 1), to: at(6, 8, 5) }, at(6, 1), at(6, 30), 3_600), { from: at(6, 8, 1), to: at(6, 8, 5) });
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
   }
-  // A second click on the finer graph of a picked part.
-  assert.ok(visible(spikeSelection(1800, 60, 0, 50 * 3600), 0));
-  // Still seen when the overview has moved on a bucket.
-  assert.ok(visible(spikeSelection(0, 60, 0, 3600), 60));
 });

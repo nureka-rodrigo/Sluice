@@ -28,6 +28,8 @@ Thanks for helping. Sluice is licensed under GPL-3.0; by contributing you agree 
 
 `pnpm dev:live` (or double-clicking `scripts\dev.cmd`) is the quick way to see live data: the service needs administrator rights, the GUI does not. The GUI runs as you; the service stops when the GUI closes. Its logs are in `target\dev\`. An installed Sluice service is paused for the session and started again afterwards. Settings shows it as stopped meanwhile, so do not press Start or Repair there.
 
+`pnpm --filter sluice-app dev` shows the GUI in a browser at `http://localhost:1420`, with a made-up PC and no service. `?demo=stopped` and others in the address pick a state to look at. They are listed at the top of `app/src/demo/start.ts`.
+
 Linux backends are stubs for now; Linux contributors can work on `sluice-core`, `sluice-store`, `sluice-ipc` and the CLI.
 
 ## Workflow

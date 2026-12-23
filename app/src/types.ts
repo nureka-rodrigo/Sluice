@@ -177,6 +177,24 @@ export interface RecentReply {
   /** When the service began to count, in unix seconds. Earlier time is unknown, not quiet. */
   from: number;
   buckets: HistoryBucket[];
+  /** Only when asked for. */
+  rates: RecentRates | null;
+}
+
+/** Each app's rates over the last minutes, one value a second. */
+export interface RecentRates {
+  /** Unix milliseconds, oldest first. */
+  at: number[];
+  /** Busiest first. A last one with an empty id is all the others together. */
+  apps: AppRates[];
+}
+
+/** Bytes per second at each time in `RecentRates.at`. */
+export interface AppRates {
+  app: string;
+  name: string;
+  up: number[];
+  down: number[];
 }
 
 export interface ByteTotals {
@@ -216,6 +234,16 @@ export interface TrafficReply {
   hosts: TrafficHost[];
   kinds: TrafficKind[];
   scopes: ScopeTotals;
+  /** The same traffic app by app. With every filter the streams add up to `buckets`. */
+  streams: TrafficStream[];
+}
+
+/** One app's bytes in every bucket. The last may have an empty id: all the others together. */
+export interface TrafficStream {
+  app: string;
+  name: string;
+  up: number[];
+  down: number[];
 }
 
 // Mirrors the Tauri backend's ServiceState (the command `service_state`): where
@@ -306,7 +334,17 @@ export interface Quota {
   period: "day" | "month";
 }
 
+/** `sluice_core::Limit`: all that one app is held to. Times and an amount alone limit nothing. */
+export interface WholeLimit {
+  blocked: boolean;
+  /** Upload cap in bytes per second. */
+  up_bps: number | null;
+  schedule: Schedule | null;
+  quota: Quota | null;
+}
+
 export type LimitChange =
+  | { kind: "set"; app: string; limit: WholeLimit }
   | { kind: "block"; app: string }
   | { kind: "unblock"; app: string }
   | { kind: "cap"; app: string; up_bps: number }
@@ -317,6 +355,14 @@ export type LimitChange =
   | { kind: "block_new"; on: boolean }
   | { kind: "profile_save" | "profile_apply" | "profile_delete" | "profile_here" | "profile_away"; name: string }
   | { kind: "prompt"; on: boolean };
+
+/** Mirrors the Tauri backend's Publisher (the command `app_signature`). Both empty means nothing is known. */
+export interface Publisher {
+  /** Who signed the program. */
+  by: string | null;
+  /** What is wrong with its signature. */
+  note: string | null;
+}
 
 /** What the Rust side keeps in `prefs.json`. */
 export interface Prefs {

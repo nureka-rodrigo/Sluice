@@ -1,17 +1,18 @@
-// Pure helpers for the history ranges, the month total and CSV export. No
-// Solid, Tauri or uPlot imports, so Node's type stripping can run the tests
-// without a bundler.
+// Pure helpers for the history ranges, the month total and CSV export. No Solid
+// or Tauri imports, so Node's type stripping can run the tests without a bundler.
+import { midnightNear } from "./picture/times.ts";
 import { windowBucket } from "./scrubberData.ts";
-import type { HistoryBucket, HistoryQuery, HistoryReply, RecentReply, TrafficFilter, TrafficQuery, TrafficReply } from "./types";
+import type { HistoryBucket, HistoryQuery, HistoryReply, TrafficFilter, TrafficQuery, TrafficReply } from "./types";
 
 const MINUTE = 60;
 const HOUR = 3600;
 const DAY = 86400;
+/** How long the service keeps hours. What is older is there by the day. */
+const HOURS_KEPT = 31 * DAY;
 
 export type RangeId = "5m" | "1h" | "24h" | "7d" | "30d" | "1y";
 
 interface RangeSpec {
-  label: string;
   /** How far back the range reaches, in days (day buckets) or seconds. */
   seconds: number;
   /** Bucket length in seconds. */
@@ -19,26 +20,22 @@ interface RangeSpec {
 }
 
 const RANGES: Record<RangeId, RangeSpec> = {
-  "5m": { label: "5 m", seconds: 5 * MINUTE, bucket: MINUTE },
-  "1h": { label: "1 h", seconds: HOUR, bucket: MINUTE },
-  "24h": { label: "24 h", seconds: DAY, bucket: 5 * MINUTE },
-  "7d": { label: "7 d", seconds: 7 * DAY, bucket: 30 * MINUTE },
-  "30d": { label: "30 d", seconds: 30 * DAY, bucket: DAY },
-  "1y": { label: "1 y", seconds: 365 * DAY, bucket: DAY },
+  "5m": { seconds: 5 * MINUTE, bucket: MINUTE },
+  "1h": { seconds: HOUR, bucket: MINUTE },
+  "24h": { seconds: DAY, bucket: 5 * MINUTE },
+  "7d": { seconds: 7 * DAY, bucket: HOUR },
+  "30d": { seconds: 30 * DAY, bucket: DAY },
+  "1y": { seconds: 365 * DAY, bucket: DAY },
 };
-
-export function rangeLabel(id: RangeId): string {
-  return RANGES[id].label;
-}
 
 /** How far back a range reaches, in seconds. */
 export function rangeSecs(id: RangeId): number {
   return RANGES[id].seconds;
 }
 
-/** Bucket length of a range, in seconds. */
-export function bucketSecs(id: RangeId): number {
-  return RANGES[id].bucket;
+/** How often to read `seconds` of traffic again, in milliseconds. A minute of a week is a hair in its picture, and costs the service far more to add up. */
+export function refreshMs(seconds: number): number {
+  return Math.min(60_000, Math.max(2_000, seconds / 1.8));
 }
 
 /** Local time minus UTC, in seconds, at `d`. */
@@ -51,30 +48,24 @@ function localNoon(now: Date, daysBack: number): number {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack, 12).getTime() / 1000;
 }
 
+/** No filter: every app, host and traffic type, internet and local. */
+export const NO_FILTER: TrafficFilter = { apps: [], hosts: [], kinds: [], scope: null };
+
 /**
  * The request for a range ending at `now`. Minute ranges end now and start a
  * whole number of buckets back; day ranges cover that many local days up to
  * and including today.
  */
-export function rangeQuery(id: RangeId, now: Date, app: string | null = null): HistoryQuery {
+export function trafficQuery(id: RangeId, now: Date, filter: TrafficFilter = NO_FILTER): TrafficQuery {
   const { seconds, bucket } = RANGES[id];
   const end = Math.floor(now.getTime() / 1000);
-  const offset = utcOffsetSecs(now);
   const start = bucket >= DAY ? localNoon(now, seconds / DAY - 1) : Math.floor((end - seconds) / bucket) * bucket;
-  return { start, end, bucket_secs: bucket, utc_offset_secs: offset, app };
+  return { start, end, bucket_secs: bucket, utc_offset_secs: utcOffsetSecs(now), filter };
 }
 
-/** No filter: every app, host and traffic type, internet and local. */
-export const NO_FILTER: TrafficFilter = { apps: [], hosts: [], kinds: [], scope: null };
-
-/**
- * The traffic request for a range ending at `now`, same window as
- * [`rangeQuery`]. The service may answer with coarser buckets than asked (an
- * hour for windows older than a day), and says so in its reply.
- */
-export function trafficQuery(id: RangeId, now: Date, filter: TrafficFilter = NO_FILTER): TrafficQuery {
-  const { start, end, bucket_secs, utc_offset_secs } = rangeQuery(id, now);
-  return { start, end, bucket_secs, utc_offset_secs, filter };
+/** `reply` with its days beginning at midnight here, also those before the clocks changed. */
+export function onLocalDays<R extends { buckets: HistoryBucket[] }>(reply: R, bucket: number): R {
+  return bucket < DAY ? reply : { ...reply, buckets: reply.buckets.map((b) => ({ ...b, start: midnightNear(b.start) })) };
 }
 
 /**
@@ -82,23 +73,41 @@ export function trafficQuery(id: RangeId, now: Date, filter: TrafficFilter = NO_
  * null while it runs up to now. The bucket fits the window's length.
  */
 export function windowQuery(from: number, to: number | null, now: Date, filter: TrafficFilter = NO_FILTER): TrafficQuery {
-  const end = to ?? Math.floor(now.getTime() / 1000);
-  return {
-    start: from,
-    // At least a minute, so a window picked a moment ago is never empty.
-    end: Math.max(end, from + MINUTE),
-    bucket_secs: windowBucket(end - from),
-    utc_offset_secs: utcOffsetSecs(now),
-    filter,
-  };
+  const nowS = Math.floor(now.getTime() / 1000);
+  const end = to ?? nowS;
+  const bucket_secs = windowBucket(end - from);
+  const rest = { bucket_secs, utc_offset_secs: utcOffsetSecs(now), filter };
+  if (bucket_secs >= DAY || from < nowS - HOURS_KEPT) {
+    // By the day, from the noon of the first to the noon of the last.
+    const start = localNoon(new Date(from * 1000), 0);
+    const last = to === null ? end : localNoon(new Date(to * 1000 - 1), 0);
+    return { start, end: Math.max(last, start + 1), ...rest };
+  }
+  // At least a minute, so a window picked a moment ago is never empty.
+  return { start: from, end: Math.max(end, from + MINUTE), ...rest };
 }
 
-/** The request behind "Used this month": local days from the 1st to today. */
+/** When the day and the month began here, in unix seconds. */
+export const midnight = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+export const firstOfMonth = (now: Date) => new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000;
+
+/** The request behind "This month": local days from the 1st to today. */
 export function monthQuery(now: Date): HistoryQuery {
-  const start = new Date(now.getFullYear(), now.getMonth(), 1, 12).getTime() / 1000;
+  return daysFrom(new Date(now.getFullYear(), now.getMonth(), 1, 12), now);
+}
+
+/** The request behind "Used today". */
+export function todayQuery(now: Date): HistoryQuery {
+  return daysFrom(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12), now);
+}
+
+/** Whole local days, from the one that `noon` is in. Noon is that day in summer and winter time alike. */
+function daysFrom(noon: Date, now: Date): HistoryQuery {
+  const start = noon.getTime() / 1000;
   return {
     start,
-    end: Math.floor(now.getTime() / 1000),
+    // Before noon today's start is still to come, and an end must follow it. The day counts as a whole.
+    end: Math.max(Math.floor(now.getTime() / 1000), start + 1),
     bucket_secs: DAY,
     utc_offset_secs: utcOffsetSecs(now),
     app: null,
@@ -114,53 +123,6 @@ export function totals(reply: { buckets: HistoryBucket[] }): { up: number; down:
     down += b.down;
   }
   return { up, down };
-}
-
-/**
- * Chart series for a reply: bucket start in seconds, and the bucket's average
- * speed in bits per second. The bucket still filling (it ends after `nowS`)
- * is averaged over the time that has passed in it, but over at least 10 s, so
- * a fresh bucket does not read as a dip or jump around on its first seconds.
- */
-export function replySeries(
-  reply: { buckets: HistoryBucket[] },
-  bucket: number,
-  nowS: number = Number.POSITIVE_INFINITY,
-): { t: number[]; down: number[]; up: number[] } {
-  // Never more than half a bucket, so a fine bucket's first seconds are not stretched over its whole length.
-  const floor = Math.min(MIN_PARTIAL_SPAN, bucket / 2);
-  const span = (start: number) => (start + bucket > nowS ? Math.min(bucket, Math.max(floor, nowS - start)) : bucket);
-  return {
-    t: reply.buckets.map((b) => b.start),
-    down: reply.buckets.map((b) => (b.down * 8) / span(b.start)),
-    up: reply.buckets.map((b) => (b.up * 8) / span(b.start)),
-  };
-}
-
-/**
- * The window of the fine graph and the buckets in it: the last `seconds`
- * ending where the newest bucket ends, whole buckets only. The window is
- * fixed to that length even when the service has not been counting that long,
- * so the axis always shows the same stretch of time and the unwatched part
- * stays empty. Null when there is no bucket.
- */
-export function recentWindow(
-  reply: Pick<RecentReply, "bucket_secs" | "buckets">,
-  seconds: number,
-): { buckets: HistoryBucket[]; window: [number, number] } | null {
-  const last = reply.buckets[reply.buckets.length - 1];
-  if (!last) return null;
-  const end = last.start + reply.bucket_secs;
-  const start = end - seconds;
-  return { buckets: reply.buckets.filter((b) => b.start >= start), window: [start, end] };
-}
-
-/** The shortest stretch a still-filling bucket is averaged over, in seconds. */
-const MIN_PARTIAL_SPAN = 10;
-
-/** The first of the month as "Dec 1", for the card note. */
-export function monthStartLabel(now: Date): string {
-  return new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

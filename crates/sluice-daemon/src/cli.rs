@@ -7,7 +7,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use sluice_core::{Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
+use sluice_core::{Limit, Period, Quota, Schedule, MAX_CAP_BPS, MIN_CAP_BPS};
 
 /// The command finished.
 pub const EXIT_OK: u8 = 0;
@@ -62,6 +62,8 @@ pub enum LimitCommand {
     Schedule(String, Option<Schedule>),
     /// Set how much the app uses before its limit applies, or `None`.
     Quota(String, Option<Quota>),
+    /// Hold the app to exactly this, all in one change.
+    Set(String, Limit),
     /// Cut every program off from the network, or restore it.
     Lockdown(bool),
     SaveProfile(String),
@@ -91,6 +93,8 @@ const USAGE: &str = "usage: sluiced [install [--allow-any-path] | uninstall [--p
                      limit cap <path> <bytes-per-second> | limit uncap <path> |\n\
                      limit schedule <path> off|<from-minute> <to-minute> <days>, |\n\
                      limit quota <path> off|<bytes> day|month |\n\
+                     limit set <path> off|[block] [cap <bytes-per-second>]\n\
+                     [between <from-minute> <to-minute> <days>] [after <bytes> day|month] |\n\
                      limit lockdown on|off | limit new block|allow | limit prompt on|off]\n\
                      With no arguments, runs in this console until Ctrl+C.";
 
@@ -164,6 +168,38 @@ fn quota(bytes: &str, period: &str) -> Option<Quota> {
     quota.valid().then_some(quota)
 }
 
+/// The words after `limit set <path>`: `off`, or a block, a cap or both, and
+/// what they wait for. Each at most once.
+fn whole_limit(words: &[&str]) -> Option<Limit> {
+    if words == ["off"] {
+        return Some(Limit::default());
+    }
+    let mut limit = Limit::default();
+    let mut rest = words;
+    while !rest.is_empty() {
+        rest = match rest {
+            ["block", rest @ ..] if !limit.blocked => {
+                limit.blocked = true;
+                rest
+            }
+            ["cap", rate, rest @ ..] if limit.up_bps.is_none() => {
+                limit.up_bps = Some(cap_rate(rate)?);
+                rest
+            }
+            ["between", from, to, days, rest @ ..] if limit.schedule.is_none() => {
+                limit.schedule = Some(schedule(from, to, days)?);
+                rest
+            }
+            ["after", bytes, period, rest @ ..] if limit.quota.is_none() => {
+                limit.quota = Some(quota(bytes, period)?);
+                rest
+            }
+            _ => return None,
+        };
+    }
+    (!limit.is_none()).then_some(limit)
+}
+
 /// `limit block|unblock|uncap <path>`, `limit cap <path> <bytes-per-second>`
 /// or `limit prompt on|off`.
 fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
@@ -183,6 +219,9 @@ fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
         ["quota", path, bytes, period] if quota(bytes, period).is_some() => {
             LimitCommand::Quota((*path).to_owned(), quota(bytes, period))
         }
+        ["set", path, limit @ ..] if whole_limit(limit).is_some() => {
+            LimitCommand::Set((*path).to_owned(), whole_limit(limit).unwrap_or_default())
+        }
         ["lockdown", "on"] => LimitCommand::Lockdown(true),
         ["lockdown", "off"] => LimitCommand::Lockdown(false),
         ["profile", "save", name] => LimitCommand::SaveProfile((*name).to_owned()),
@@ -200,7 +239,10 @@ fn parse_limit(rest: &[String]) -> Result<Command, UsageError> {
                  limit cap <path> <bytes-per-second>, limit uncap <path>, \
                  limit profile save|apply|delete|here|away <name>, \
                  limit schedule <path> off|<from-minute> <to-minute> <days> \
-                 limit quota <path> off|<bytes> day|month or limit prompt on|off",
+                 limit quota <path> off|<bytes> day|month, \
+                 limit set <path> off|[block] [cap <bytes-per-second>] \
+                 [between <from-minute> <to-minute> <days>] [after <bytes> day|month] \
+                 or limit prompt on|off",
             ))
         }
     };
@@ -434,6 +476,62 @@ mod tests {
         );
         for bad in [["60", "60", "1"], ["0", "60", "0"], ["x", "60", "1"]] {
             assert!(of(&["limit", "schedule", path, bad[0], bad[1], bad[2]]).is_err());
+        }
+    }
+
+    #[test]
+    fn a_whole_limit_is_read_word_by_word() {
+        let path = r"C:\Program Files\A B\a.exe";
+        let of = |rest: &str| {
+            let words = ["limit", "set", path];
+            parse(
+                args(&words)
+                    .into_iter()
+                    .chain(rest.split_whitespace().map(str::to_owned)),
+            )
+        };
+        let set = |limit| Ok(Command::Limit(LimitCommand::Set(path.into(), limit)));
+        assert_eq!(
+            of("block cap 125000 between 1320 360 127 after 5000000 month"),
+            set(Limit {
+                blocked: true,
+                up_bps: Some(125_000),
+                schedule: Some(Schedule {
+                    from: 1320,
+                    to: 360,
+                    days: 127
+                }),
+                quota: Some(Quota {
+                    bytes: 5_000_000,
+                    period: Period::Month
+                }),
+            })
+        );
+        assert_eq!(
+            of("cap 8000"),
+            set(Limit {
+                up_bps: Some(8_000),
+                ..Limit::default()
+            })
+        );
+        assert_eq!(of("off"), set(Limit::default()));
+        for bad in [
+            "",
+            "off block",
+            "block off",
+            "block block",
+            "cap",
+            "cap 1",
+            "cap 8000 cap 9000",
+            "between 1320 360 127",
+            "after 5000000 day",
+            "block between 60 60 1",
+            "block between 1320 360",
+            "block after 1 day",
+            "block after 5000000 year",
+            "block maybe",
+        ] {
+            assert!(of(bad).is_err(), "{bad:?}");
         }
     }
 

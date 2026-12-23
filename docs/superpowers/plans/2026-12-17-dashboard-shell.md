@@ -14,7 +14,7 @@
 
 **Tech Stack:** Rust (workspace MSRV 1.89, windows-sys 0.61), Tauri 2, SolidJS, TypeScript, uPlot, `node --test`.
 
-**Spec:** `docs/superpowers/specs/2026-12-17-dashboard-shell-design.md`. Its parent is `docs/superpowers/specs/2026-12-16-sluice-v1-design.md` §8.0 and §8.3. The visual target is `docs/design/2026-12-17-dashboard-mockup.png`.
+**Spec:** `docs/superpowers/specs/2026-12-17-dashboard-shell-design.md`. Its parent is `docs/superpowers/specs/2026-12-16-sluice-v1-design.md` §8.0 and §8.3.
 
 ## Global Constraints
 

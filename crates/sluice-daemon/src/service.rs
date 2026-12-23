@@ -566,6 +566,10 @@ fn limit_request(limit: LimitCommand) -> Request {
             app: AppId(normalise_path(&path)),
             quota,
         },
+        LimitCommand::Set(path, limit) => Request::SetLimit {
+            app: AppId(normalise_path(&path)),
+            limit,
+        },
         LimitCommand::Lockdown(on) => Request::SetLockdown { on },
         LimitCommand::SaveProfile(name) => Request::SaveProfile { name },
         LimitCommand::ApplyProfile(name) => Request::ApplyProfile { name },

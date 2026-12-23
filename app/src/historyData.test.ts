@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   appsCsv,
-  bucketSecs,
   bucketsCsv,
   viewJson,
   bucketTime,
@@ -11,15 +10,15 @@ import {
   hostsCsv,
   kindsCsv,
   monthQuery,
-  rangeQuery,
-  replySeries,
+  todayQuery,
   totals,
   trafficQuery,
-  recentWindow,
   rangeSecs,
+  refreshMs,
   windowQuery,
   utcOffsetSecs,
   NO_FILTER,
+  onLocalDays,
 } from "./historyData.ts";
 import type { HistoryReply, TrafficReply } from "./types";
 
@@ -39,28 +38,23 @@ const REPLY: HistoryReply = {
 
 test("minute ranges end now and start on a whole bucket", () => {
   for (const id of ["1h", "24h", "7d"] as const) {
-    const q = rangeQuery(id, NOW);
+    const q = trafficQuery(id, NOW);
     assert.equal(q.end, Math.floor(NOW.getTime() / 1000));
-    assert.equal(q.bucket_secs, bucketSecs(id));
+    assert.equal(q.bucket_secs, { "1h": 60, "24h": 300, "7d": 3600 }[id]);
     assert.equal(q.start % q.bucket_secs, 0);
     assert.ok(q.end - q.start >= { "1h": 3600, "24h": 86400, "7d": 604800 }[id]);
     assert.ok(q.end - q.start < { "1h": 3600, "24h": 86400, "7d": 604800 }[id] + q.bucket_secs);
-    assert.equal(q.app, null);
     assert.equal(q.utc_offset_secs, utcOffsetSecs(NOW));
   }
 });
 
-test("a range can be narrowed to one app", () => {
-  assert.equal(rangeQuery("24h", NOW, "C:\\a.exe").app, "C:\\a.exe");
-});
-
 test("day ranges start at local noon so many local days are covered, today included", () => {
-  const q30 = rangeQuery("30d", NOW);
+  const q30 = trafficQuery("30d", NOW);
   const start = new Date(q30.start * 1000);
   assert.equal(start.getHours(), 12);
   assert.equal(start.getDate(), new Date(2026, 10, 19).getDate()); // 29 days before Dec 18
   assert.equal(q30.bucket_secs, 86400);
-  const year = new Date(rangeQuery("1y", NOW).start * 1000);
+  const year = new Date(trafficQuery("1y", NOW).start * 1000);
   assert.equal(year.getFullYear(), 2025);
   assert.equal(year.getMonth(), 11);
   assert.equal(year.getDate(), 19);
@@ -74,22 +68,27 @@ test("the month query starts at noon on the 1st", () => {
   assert.equal(q.end, Math.floor(NOW.getTime() / 1000));
 });
 
-test("the month query works on the 1st itself", () => {
-  const first = new Date(2026, 11, 1, 0, 5);
-  const q = monthQuery(first);
-  assert.ok(q.end <= q.start + 86400, "one day at most");
+test("the month and today's query work at any hour, the morning of the 1st included", () => {
+  for (const now of [new Date(2026, 11, 1, 0, 0, 0), new Date(2026, 11, 1, 8, 5), new Date(2026, 11, 1, 23, 59)]) {
+    for (const q of [monthQuery(now), todayQuery(now)]) {
+      // The service turns down a query that ends before it starts.
+      assert.ok(q.end > q.start, now.toString());
+      assert.ok(q.end <= q.start + 86400, "one day at most");
+      assert.equal(new Date(q.start * 1000).toDateString(), now.toDateString());
+    }
+  }
+});
+
+test("today's query is one local day", () => {
+  const q = todayQuery(NOW);
+  assert.equal(new Date(q.start * 1000).toDateString(), NOW.toDateString());
+  assert.equal(q.bucket_secs, 86400);
+  assert.equal(q.app, null);
 });
 
 test("totals add every bucket", () => {
   assert.deepEqual(totals(REPLY), { up: 30, down: 100 });
   assert.deepEqual(totals({ buckets: [], apps: [] }), { up: 0, down: 0 });
-});
-
-test("series are bucket averages in bits per second", () => {
-  const s = replySeries(REPLY, 60);
-  assert.deepEqual(s.t, [0, 60]);
-  assert.deepEqual(s.down, [(100 * 8) / 60, 0]);
-  assert.deepEqual(s.up, [(10 * 8) / 60, (20 * 8) / 60]);
 });
 
 test("bucket times are local, with a time of day only below a day", () => {
@@ -129,18 +128,22 @@ test("export names say what, which range and when", () => {
 });
 
 test("the 5 minute range is five or six one-minute buckets ending now", () => {
-  const q = rangeQuery("5m", NOW);
+  const q = trafficQuery("5m", NOW);
   assert.equal(q.bucket_secs, 60);
   assert.equal(q.end, Math.floor(NOW.getTime() / 1000));
   assert.equal(q.start % 60, 0);
   assert.ok(q.end - q.start >= 300 && q.end - q.start < 360);
 });
 
-test("a traffic request covers the same window as the range and carries the filter", () => {
-  const q = trafficQuery("24h", NOW);
-  const r = rangeQuery("24h", NOW);
-  assert.deepEqual([q.start, q.end, q.bucket_secs, q.utc_offset_secs], [r.start, r.end, r.bucket_secs, r.utc_offset_secs]);
-  assert.deepEqual(q.filter, NO_FILTER);
+test("a long time is read again less often, as nobody sees a second of it", () => {
+  assert.equal(refreshMs(rangeSecs("5m")), 2_000);
+  assert.equal(refreshMs(rangeSecs("1h")), 2_000);
+  assert.equal(refreshMs(rangeSecs("24h")), 48_000);
+  assert.equal(refreshMs(rangeSecs("1y")), 60_000);
+});
+
+test("a request carries the filter, and has none unless told", () => {
+  assert.deepEqual(trafficQuery("24h", NOW).filter, NO_FILTER);
   const f = { apps: ["a.exe"], hosts: [], kinds: ["HTTPS"], scope: "local" as const };
   assert.deepEqual(trafficQuery("1h", NOW, f).filter, f);
 });
@@ -157,10 +160,9 @@ const TRAFFIC: TrafficReply = {
   scopes: { internet: { up: 5, down: 500 }, local: { up: 0, down: 0 }, unclassified: { up: 0, down: 1 } },
 };
 
-test("a traffic reply draws and totals like a history reply", () => {
+test("a traffic reply adds up like a history reply", () => {
   assert.deepEqual(totals(TRAFFIC), { up: 30, down: 100 });
   // Bucket averages use the bucket the service used.
-  assert.deepEqual(replySeries(TRAFFIC, 3600).down, [(100 * 8) / 3600, 0]);
 });
 
 test("hosts and traffic types export in bytes, formula-safe", () => {
@@ -175,17 +177,6 @@ test("export names cover the four lists", () => {
   for (const what of ["usage", "apps", "hosts", "types"] as const) {
     assert.equal(exportName(what, "7d", NOW), `sluice-${what}-7d-2026-12-18.csv`);
   }
-});
-
-test("the bucket still filling is averaged over the time that has passed in it", () => {
-  const reply = { buckets: [{ start: 0, up: 0, down: 600 }, { start: 60, up: 0, down: 600 }] };
-  // 30 s into the second bucket: 600 bytes in 30 s, not in 60 s.
-  assert.deepEqual(replySeries(reply, 60, 90).down, [(600 * 8) / 60, (600 * 8) / 30]);
-  // Early in a bucket the span is floored at 10 s.
-  assert.equal(replySeries(reply, 60, 61).down[1], (600 * 8) / 10);
-  // A bucket that is over keeps its full length; so does any when no time is given.
-  assert.equal(replySeries(reply, 60, 500).down[1], (600 * 8) / 60);
-  assert.equal(replySeries(reply, 60).down[1], (600 * 8) / 60);
 });
 
 test("a picked window asks for its own span with a bucket that fits", () => {
@@ -203,41 +194,45 @@ test("a picked window asks for its own span with a bucket that fits", () => {
   assert.equal(exportName("usage", "selection", now), "sluice-usage-selection-2026-12-18.csv");
 });
 
-test("the fine graph covers the last five minutes of five-second buckets", () => {
-  const reply = {
-    bucket_secs: 5,
-    buckets: Array.from({ length: 72 }, (_, i) => ({ start: 1_000 + i * 5, up: 1, down: 2 })),
-  };
-  const w = recentWindow(reply, rangeSecs("5m"))!;
-  assert.equal(rangeSecs("5m"), 300);
-  // The window ends where the newest bucket ends and is exactly five minutes long.
-  assert.deepEqual(w.window, [1_060, 1_360]);
-  assert.equal(w.buckets.length, 60);
-  assert.equal(w.buckets[0].start, 1_060);
-  assert.equal(w.buckets[59].start, 1_355);
-  assert.equal(recentWindow({ bucket_secs: 5, buckets: [] }, 300), null);
+/** Runs `check` as if this PC stood in another place. */
+function inZone(zone: string, check: () => void) {
+  const was = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    check();
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
+}
+
+test("days are those of the calendar on both sides of a clock change", () => {
+  inZone("Europe/Berlin", () => {
+    const at = (month: number, day: number, hour = 0) => new Date(2026, month - 1, day, hour).getTime() / 1000;
+    // The service counts all of them with the offset of now.
+    const winter = [at(6, 8, 1), at(6, 9, 1), at(12, 22), at(12, 23)].map((start) => ({ start, up: 1, down: 1 }));
+    assert.deepEqual(onLocalDays({ buckets: winter }, 86_400).buckets.map((b) => b.start), [at(6, 8), at(6, 9), at(12, 22), at(12, 23)]);
+    const summer = [new Date(2025, 9, 26, 23).getTime() / 1000, at(4, 5)].map((start) => ({ start, up: 1, down: 1 }));
+    assert.deepEqual(onLocalDays({ buckets: summer }, 86_400).buckets.map((b) => bucketTime(b.start, 86_400)), ["2025-10-27", "2026-04-05"]);
+    // Hours are what they are.
+    const hours = { buckets: [{ start: at(6, 8, 1), up: 1, down: 1 }] };
+    assert.equal(onLocalDays(hours, 3_600), hours);
+  });
 });
 
-test("a service that began counting a moment ago still gets the full five-minute axis", () => {
-  const reply = {
-    bucket_secs: 5,
-    buckets: Array.from({ length: 24 }, (_, i) => ({ start: 10_000 + i * 5, up: 0, down: 1 })),
-  };
-  const w = recentWindow(reply, 300)!;
-  // Two minutes of data, five minutes of axis: the left part stays empty.
-  assert.equal(w.buckets.length, 24);
-  assert.equal(w.window[1] - w.window[0], 300);
-  assert.equal(w.window[0], 10_000 + 24 * 5 - 300);
-});
-
-test("a fine bucket still filling is not stretched over its whole length", () => {
-  const reply = { buckets: [{ start: 100, up: 0, down: 500 }] };
-  // 3 s into a 5 s bucket: averaged over 3 s.
-  assert.equal(replySeries(reply, 5, 103).down[0], (500 * 8) / 3);
-  // Right at its start: floored at half a bucket (2.5 s), not 10 s.
-  assert.equal(replySeries(reply, 5, 100.5).down[0], (500 * 8) / 2.5);
-  // A minute bucket keeps the 10 s floor.
-  assert.equal(replySeries({ buckets: [{ start: 100, up: 0, down: 600 }] }, 60, 101).down[0], (600 * 8) / 10);
+test("a day picked long ago is asked for as that day, whatever the clocks did since", () => {
+  inZone("Europe/Berlin", () => {
+    const now = new Date(2026, 11, 23, 15);
+    const [from, to] = [new Date(2026, 5, 8).getTime() / 1000, new Date(2026, 5, 9).getTime() / 1000];
+    const q = windowQuery(from, to, now);
+    // As the service counts it.
+    const day = (t: number) => Math.floor((t + q.utc_offset_secs) / 86_400);
+    assert.equal(bucketTime(day(q.start) * 86_400, 86_400), "2026-06-08");
+    assert.equal(Math.ceil((q.end + q.utc_offset_secs) / 86_400) - day(q.start), 1);
+    // What the service still has by the hour is asked for as it is.
+    const recent = windowQuery(now.getTime() / 1000 - 5 * 86_400, now.getTime() / 1000 - 4 * 86_400, now);
+    assert.equal(recent.start, now.getTime() / 1000 - 5 * 86_400);
+  });
 });
 
 test("the whole view goes out as JSON, saying what was asked", () => {

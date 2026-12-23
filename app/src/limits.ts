@@ -16,8 +16,49 @@ export function limitable(app: string): boolean {
   return !NEVER.includes(parts[parts.length - 1].toLowerCase());
 }
 
+/** Why this app is never limited, or `null` when it can be. */
+export function whyNever(app: string): string | null {
+  if (limitable(app)) return null;
+  const exe = app.slice(app.lastIndexOf("\\") + 1).toLowerCase();
+  if (app === "system") return "This is Windows itself, so Sluice does not limit it.";
+  if (app === "unknown") return "This program had closed before Sluice could tell which program it was, so there is nothing to limit.";
+  if (exe === "svchost.exe") return "Windows needs the services that share this program, so Sluice does not limit it.";
+  if (NEVER.includes(exe)) return "This is Sluice itself, so there is no limit to set.";
+  return "Sluice can only limit programs on a drive of this PC.";
+}
+
+const programs = new Map<string, string>();
+
+/**
+ * What stays the same when an update moves a program into a folder with another version number: its
+ * path with `*` for that number. The same as `version_key` in the service, which holds every version
+ * of a program to one limit.
+ */
+export function programOf(path: string): string {
+  let program = programs.get(path);
+  if (program === undefined) {
+    const parts = path.split("\\");
+    // The server of `\\server\share` may be an address, not a version. The file keeps its name.
+    const server = path.startsWith("\\\\") ? 2 : -1;
+    program = parts
+      .map((part, i) => (i === parts.length - 1 || i === server ? part : part.split("_").map(withoutVersion).join("_")))
+      .join("\\");
+    programs.set(path, program);
+  }
+  return program;
+}
+
+/** A dotted number at the end becomes `*` when it stands alone or follows `-` or `v`. */
+function withoutVersion(piece: string): string {
+  // A build number may come after it, as in Defender's `4.18.24090.11-0`.
+  const built = /^(.*\d)-\d+$/.exec(piece)?.[1];
+  const text = built?.includes(".") ? built : piece;
+  const [, name, number] = /^(.*?)([\d.]*)$/s.exec(text)!;
+  return /^\d+(\.\d+)+$/.test(number) && /(^|[-v])$/.test(name) ? `${name}*` : text;
+}
+
 export function limitOf(reply: LimitsReply | null, app: string): LimitStatus | undefined {
-  return reply?.rules.find((r) => r.app === app);
+  return reply?.rules.find((r) => r.app === app) ?? reply?.rules.find((r) => programOf(r.app) === programOf(app));
 }
 
 /** `apps`, plus a row for each limited app that has no traffic, so its limit can be found and lifted. */
@@ -36,11 +77,11 @@ export function withLimited(apps: AppStat[], reply: LimitsReply | null): AppStat
   return idle.length ? [...apps, ...idle] : apps;
 }
 
-/** The counts in the Top apps header, or `null` with no limits. A limit that is off is not counted as one. */
+/** How many limits do what, or `null` with none. A limit that is off is not counted as one. */
 export function limitsNote(reply: LimitsReply | null): string | null {
   const rules = reply?.rules ?? [];
   const blocked = rules.filter((r) => r.blocked && r.active).length;
-  const capped = rules.filter((r) => r.up_bps !== null && r.cap_active).length;
+  const capped = rules.filter((r) => r.up_bps !== null && r.cap_active && !(r.blocked && r.active)).length;
   const off = rules.filter(
     (r) => !r.waiting && ((r.blocked && !r.active) || (r.up_bps !== null && !r.cap_active)),
   ).length;
@@ -51,20 +92,18 @@ export function limitsNote(reply: LimitsReply | null): string | null {
     off ? `${off} not in effect` : "",
     waiting ? `${waiting} waiting` : "",
   ].filter(Boolean);
-  return parts.join(" · ") || null;
+  return parts.join(", ") || null;
 }
 
-/** Caps offered as one click, in bytes per second. */
-export const CAP_PRESETS = [32_000, 125_000, 250_000, 625_000, 1_250_000];
 // As MIN_CAP_BPS and MAX_CAP_BPS in sluice-core. The service decides.
-const MIN_CAP = 8_000;
+export const MIN_CAP = 8_000;
 const MAX_CAP = 1_250_000_000;
 /** The slider stops at 1 Gbps. The number field goes on to the highest cap. */
-const SLIDER_CAP = 125_000_000;
+export const SLIDER_CAP = 125_000_000;
 const SLIDER_STEPS = 1000;
 
 /** A cap as it was set, where `formatRate` would round 1.25 Mbps to 1.3. */
-function capText(bps: number, unit: RateUnit): string {
+export function capText(bps: number, unit: RateUnit): string {
   const units = unit === "bytes" ? ["B/s", "KB/s", "MB/s", "GB/s"] : ["bps", "Kbps", "Mbps", "Gbps"];
   let value = unit === "bytes" ? bps : bps * 8;
   let step = 0;
@@ -75,13 +114,8 @@ function capText(bps: number, unit: RateUnit): string {
   return `${Number(value.toFixed(3))} ${units[step]}`;
 }
 
-/** What a cap chip says. */
-export function capLabel(bps: number | null, unit: RateUnit): string {
-  return bps === null ? "No cap" : `↑ ${capText(bps, unit)}`;
-}
-
 /** Bytes per second in one of the number field's units, Mbps or MB/s. */
-function fieldUnit(unit: RateUnit): number {
+export function fieldUnit(unit: RateUnit): number {
   return unit === "bytes" ? 1_000_000 : 125_000;
 }
 
@@ -124,6 +158,7 @@ export function sliderFromCap(bps: number): number {
 const NO_DAEMON = "Sluice cannot find sluiced.exe.";
 
 const FAILED_WORDS = {
+  set: { done: "The change", undone: "change the limits of" },
   block: { done: "Block", undone: "block" },
   unblock: { done: "Unblock", undone: "unblock" },
   cap: { done: "Cap", undone: "cap" },
@@ -238,7 +273,7 @@ export function lockdownText({ chosen, rules, problem }: LockdownView): string |
  * the first day after installing. */
 export function blockNewHelper(from: number | null | undefined, now = new Date()): string {
   const what =
-    "A program that goes online for the first time is blocked within a minute, until you press Unblock in Alerts. Programs that come with Windows or sit on a network share are not blocked. An update installed in a new folder can count as new.";
+    "A program that goes online for the first time is blocked within a minute, until you unblock it here or in the log. Programs that come with Windows or sit on a network share are not blocked. An update installed in a new folder can count as new.";
   if (!from) return what;
   return `${what} Starts ${alertWhen(from, now)}. Programs seen before then are allowed.`;
 }
@@ -259,6 +294,9 @@ export function capDidNothing(reply: LimitsReply | null, app: string): string | 
 
 export const BLOCK_HINT = "Cuts this program off. Windows still does name lookups and background downloads for it.";
 export const STOPPED_NOTE = "Blocked and capped apps stay limited while the service is stopped.";
+
+/** A setting in a word, for where there is no room for more. `null` until it is known. */
+export const onOff = (on: boolean | undefined) => (on === undefined ? null : on ? "On" : "Off");
 
 export function promptHelper(on: boolean): string {
   return on

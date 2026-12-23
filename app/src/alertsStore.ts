@@ -1,10 +1,10 @@
 // The alerts as Solid signals. The app's Rust side decides which there are.
 import { invoke } from "@tauri-apps/api/core";
-import { createSignal } from "solid-js";
+import { createMemo, createRoot, createSignal } from "solid-js";
 import { keepRows } from "./alerts";
-import { demoAlerts } from "./demo";
 import { showToast } from "./toastStore.ts";
 import type { Alert } from "./types";
+import { NOTHING_READ, parseRead, readAll, readOne, startReading, unread, type Read } from "./unread.ts";
 
 /** How often the list is read again. */
 const EVERY_MS = 15_000;
@@ -13,12 +13,43 @@ const EVERY_MS = 15_000;
 export const [alerts, setAlerts] = createSignal<Alert[]>([]);
 /** Programs whose unusual uploads are not told. */
 export const [muted, setMuted] = createSignal<string[]>([]);
-/** The dialog with every alert, opened by the bell. */
-export const [alertsOpen, setAlertsOpen] = createSignal(false);
+
+const READ_KEY = "sluice.read";
+
+function stored(): string | null {
+  try {
+    return window.localStorage.getItem(READ_KEY);
+  } catch {
+    return null;
+  }
+}
+
+// `null` until the first alerts came, on a PC where nothing was saved.
+const [seen, setSeen] = createSignal<Read | null>(parseRead(stored()));
+
+function see(next: Read): void {
+  setSeen(next);
+  try {
+    window.localStorage.setItem(READ_KEY, JSON.stringify(next));
+  } catch {
+    // It then lasts until the window closes.
+  }
+}
+
+/** The alerts nobody has looked at. Newest first. */
+export const news = createRoot(() => createMemo(() => unread(alerts(), seen() ?? NOTHING_READ)));
+
+/** One was dealt with. It stays in the log. */
+export const putAway = (alert: Alert) => see(readOne(seen() ?? NOTHING_READ, alert, alerts()));
+
+/** The log was opened, so all of them have been seen. */
+export const seeAll = () => see(readAll(seen() ?? NOTHING_READ, alerts()));
 
 async function read(): Promise<void> {
   try {
     const next = await invoke<Alert[]>("alerts_list");
+    const start = seen() === null ? startReading(next, Date.now() / 1000) : null;
+    if (start) see(start);
     setAlerts((prev) => keepRows(prev, next));
     setMuted(await invoke<string[]>("alerts_muted"));
   } catch {
@@ -26,22 +57,14 @@ async function read(): Promise<void> {
   }
 }
 
-let demo = false;
-
 /** Read the alerts now and as long as the screen lives. Returns the way to stop. */
-export function watchAlerts(inTauri: boolean): () => void {
-  if (!inTauri) {
-    demo = true;
-    setAlerts(demoAlerts());
-    return () => {};
-  }
+export function watchAlerts(): () => void {
   void read();
   const timer = setInterval(() => void read(), EVERY_MS);
   return () => clearInterval(timer);
 }
 
-async function change(command: string, args: Record<string, unknown>, inDemo: () => void): Promise<void> {
-  if (demo) return inDemo();
+async function change(command: string, args: Record<string, unknown>): Promise<void> {
   try {
     await invoke(command, args);
   } catch {
@@ -50,16 +73,10 @@ async function change(command: string, args: Record<string, unknown>, inDemo: ()
   await read();
 }
 
-export const ignoreAlert = (id: number) =>
-  change("alert_ignore", { id }, () => setAlerts((all) => all.filter((a) => a.id !== id)));
+export const ignoreAlert = (id: number) => change("alert_ignore", { id });
 
-export const clearAlerts = () =>
-  change("alerts_clear", { shown: alerts()[0]?.id ?? 0 }, () => setAlerts([]));
+export const clearAlerts = () => change("alerts_clear", { shown: alerts()[0]?.id ?? 0 });
 
-export const muteApp = (app: string) =>
-  change("alert_mute", { app }, () =>
-    setAlerts((all) => all.filter((a) => a.kind !== "unusual_upload" || a.app !== app)),
-  );
+export const muteApp = (app: string) => change("alert_mute", { app });
 
-export const unmuteProgram = (program: string) =>
-  change("alert_unmute", { program }, () => setMuted((all) => all.filter((m) => m !== program)));
+export const unmuteProgram = (program: string) => change("alert_unmute", { program });

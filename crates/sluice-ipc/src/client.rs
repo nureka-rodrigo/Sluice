@@ -150,19 +150,20 @@ where
 }
 
 /// Connect to the daemon's default endpoint and ask for the last few minutes
-/// in five-second buckets: one request, one answer, then the connection closes.
-pub async fn query_recent() -> Result<RecentReply, ClientError> {
+/// in five-second buckets, with each app's rates if `rates`: one request, one
+/// answer, then the connection closes.
+pub async fn query_recent(rates: bool) -> Result<RecentReply, ClientError> {
     let stream = transport::connect().await.map_err(connect_error)?;
-    query_recent_over(verified(stream)?).await
+    query_recent_over(verified(stream)?, rates).await
 }
 
 /// Say hello over `stream`, ask for the recent buckets, read the answer. Skips
 /// the owner check: tests and in-memory streams only.
-pub async fn query_recent_over<S>(stream: S) -> Result<RecentReply, ClientError>
+pub async fn query_recent_over<S>(stream: S, rates: bool) -> Result<RecentReply, ClientError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let mut stream = greet_and_send(stream, &Request::Recent).await?;
+    let mut stream = greet_and_send(stream, &Request::Recent { rates }).await?;
     match read_response(&mut stream).await? {
         Response::Recent { reply } => Ok(reply),
         other => Err(unexpected(other)),
@@ -599,18 +600,19 @@ mod tests {
             };
             write_frame(&mut server, &hello).await.unwrap();
             let got: Request = read_frame(&mut server).await.unwrap();
-            assert_eq!(got, Request::Recent);
+            assert_eq!(got, Request::Recent { rates: true });
             let reply = Response::Recent {
                 reply: RecentReply {
                     bucket_secs: 5,
                     from: 100,
                     buckets: vec![],
+                    rates: None,
                 },
             };
             write_frame(&mut server, &reply).await.unwrap();
         });
 
-        let reply = query_recent_over(client).await.unwrap();
+        let reply = query_recent_over(client, true).await.unwrap();
 
         assert_eq!((reply.bucket_secs, reply.from), (5, 100));
         daemon.await.unwrap();

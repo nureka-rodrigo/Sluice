@@ -1,5 +1,5 @@
 //! The small window a left click on the tray icon opens. It closes, web view
-//! and all, when it loses focus.
+//! and all, when it loses focus to anything but a prompt that it asked for.
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -8,9 +8,12 @@ use tauri::{
     AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
+use crate::elevate::PROMPTS;
+use crate::prefs::PrefsState;
+
 pub const LABEL: &str = "popup";
-/// Logical pixels.
-const SIZE: (f64, f64) = (320.0, 380.0);
+/// Logical pixels, at the normal text size.
+const SIZE: (f64, f64) = (440.0, 500.0);
 /// A click on the icon takes the focus from the popup first, which closes it.
 /// The click that follows must not open it again.
 const JUST_CLOSED: Duration = Duration::from_millis(300);
@@ -46,6 +49,13 @@ pub fn place(click: (f64, f64), size: (f64, f64), area: (f64, f64, f64, f64)) ->
         wanted.0.min(left + area_width - width).max(left),
         wanted.1.min(top + area_height - height).max(top),
     )
+}
+
+/// How large the popup is for a text size in percent, and no larger than the
+/// work area. Logical pixels.
+pub fn size(percent: u16, area: (f64, f64)) -> (f64, f64) {
+    let scale = f64::from(percent) / 100.0;
+    ((SIZE.0 * scale).min(area.0), (SIZE.1 * scale).min(area.1))
 }
 
 /// What a click on the icon does.
@@ -113,9 +123,19 @@ pub fn on_tray_click(app: &AppHandle, click: PhysicalPosition<f64>) {
 }
 
 fn build(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result<()> {
+    let monitor = match app.monitor_from_point(click.x, click.y)? {
+        Some(monitor) => Some(monitor),
+        None => app.primary_monitor()?,
+    };
+    let text = app.state::<PrefsState>().get().tray_look.size;
+    let room = monitor.as_ref().map_or((f64::MAX, f64::MAX), |m| {
+        let area = m.work_area().size.to_logical(m.scale_factor());
+        (area.width, area.height)
+    });
+    let size = size(text, room);
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title("Sluice")
-        .inner_size(SIZE.0, SIZE.1)
+        .inner_size(size.0, size.1)
         .decorations(false)
         .resizable(false)
         .skip_taskbar(true)
@@ -123,16 +143,12 @@ fn build(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result<()> {
         // Shown by the page after its first paint, like the main window.
         .visible(false)
         .build()?;
-    let monitor = match app.monitor_from_point(click.x, click.y)? {
-        Some(monitor) => Some(monitor),
-        None => app.primary_monitor()?,
-    };
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
         let scale = monitor.scale_factor();
         let (x, y) = place(
             (click.x, click.y),
-            (SIZE.0 * scale, SIZE.1 * scale),
+            (size.0 * scale, size.1 * scale),
             (
                 f64::from(area.position.x),
                 f64::from(area.position.y),
@@ -150,6 +166,22 @@ pub fn close(window: &WebviewWindow) {
     lock(&window.state::<PopupState>()).closed = Some(Instant::now());
     if let Err(e) = window.close() {
         eprintln!("could not close the popup: {e}");
+    }
+}
+
+/// It lost the focus. A prompt of Windows takes it too, and what was asked for
+/// there has yet to be told.
+pub fn on_blur(app: &AppHandle) {
+    if !PROMPTS.up() {
+        close_popup(app.clone());
+    }
+}
+
+/// Back to the popup after a prompt, if it is still there. Without the focus
+/// it could not lose it, and would stay on top of everything.
+pub fn take_focus(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.set_focus();
     }
 }
 
@@ -175,6 +207,13 @@ mod tests {
         // The second click of a double click, built or not.
         assert_eq!(on_click(false, ms(90), None), Click::Nothing);
         assert_eq!(on_click(true, ms(90), None), Click::Nothing);
+    }
+
+    #[test]
+    fn the_popup_grows_with_the_text_as_far_as_the_screen_goes() {
+        assert_eq!(size(100, (1920.0, 1040.0)), SIZE);
+        assert_eq!(size(150, (1920.0, 1040.0)), (SIZE.0 * 1.5, SIZE.1 * 1.5));
+        assert_eq!(size(150, (1093.0, 560.0)), (SIZE.0 * 1.5, 560.0));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BLOCK_HINT, blockDidNothing, CAP_PRESETS, blockNewHelper, capDidNothing, capFromField, capFromSlider, capLabel, capRefusal, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
+import { BLOCK_HINT, blockDidNothing, blockNewHelper, capDidNothing, capFromField, capFromSlider, capRefusal, capText, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, onOff, programOf, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, whyNever, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
 import type { AppStat, LimitsReply, LimitStatus } from "./types";
 
 function rule(app: string, extra: Partial<LimitStatus> = {}): LimitStatus {
@@ -72,25 +72,25 @@ const capped = { blocked: false, active: false, up_bps: 250_000, cap_active: tru
 test("the header counts limits and never counts one that is off", () => {
   assert.equal(limitsNote(null), null);
   assert.equal(limitsNote(reply()), null);
-  assert.equal(limitsNote(reply(rule("a"), rule("b"), rule("c", capped))), "2 blocked · 1 capped");
+  assert.equal(limitsNote(reply(rule("a"), rule("b"), rule("c", capped))), "2 blocked, 1 capped");
   assert.equal(limitsNote(reply(rule("a", { active: false }))), "1 not in effect");
   assert.equal(limitsNote(reply(rule("a", { ...capped, cap_active: false }))), "1 not in effect");
-  assert.equal(limitsNote(reply(rule("a", { up_bps: 8_000, cap_active: true }))), "1 blocked · 1 capped");
+  // A block leaves nothing for its cap to hold back, so the numbers add up to the limits there are.
+  assert.equal(limitsNote(reply(rule("a", { up_bps: 8_000, cap_active: true }))), "1 blocked");
   // Both kinds off is one app that is not in effect.
   assert.equal(limitsNote(reply(rule("a", { active: false, up_bps: 8_000 }))), "1 not in effect");
 });
 
-test("what a cap chip says", () => {
-  assert.equal(capLabel(null, "bits"), "No cap");
-  assert.equal(capLabel(250_000, "bits"), "↑ 2 Mbps");
-  assert.equal(capLabel(8_000, "bits"), "↑ 64 Kbps");
-  assert.equal(capLabel(312_500, "bits"), "↑ 2.5 Mbps");
-  assert.equal(capLabel(250_000, "bytes"), "↑ 250 KB/s");
+test("a cap in words", () => {
+  assert.equal(capText(250_000, "bits"), "2 Mbps");
+  assert.equal(capText(8_000, "bits"), "64 Kbps");
+  assert.equal(capText(312_500, "bits"), "2.5 Mbps");
+  assert.equal(capText(250_000, "bytes"), "250 KB/s");
   // A cap is shown as it was set, not rounded to one decimal.
-  assert.equal(capLabel(156_250, "bits"), "↑ 1.25 Mbps");
-  assert.equal(capLabel(1_250_000_000, "bits"), "↑ 10 Gbps");
-  assert.equal(capLabel(1_250_000, "bytes"), "↑ 1.25 MB/s");
-  assert.equal(capLabel(140_625, "bits"), "↑ 1.125 Mbps");
+  assert.equal(capText(156_250, "bits"), "1.25 Mbps");
+  assert.equal(capText(1_250_000_000, "bits"), "10 Gbps");
+  assert.equal(capText(1_250_000, "bytes"), "1.25 MB/s");
+  assert.equal(capText(140_625, "bits"), "1.125 Mbps");
 });
 
 test("a cap that is refused says why", () => {
@@ -113,7 +113,7 @@ test("the number field takes Mbps or MB/s", () => {
   }
   assert.equal(capToField(250_000, "bits"), "2");
   assert.equal(capToField(8_000, "bits"), "0.064");
-  for (const preset of CAP_PRESETS) {
+  for (const preset of [32_000, 125_000, 250_000, 625_000, 1_250_000]) {
     for (const unit of ["bits", "bytes"] as const) {
       assert.equal(capFromField(capToField(preset, unit), unit), preset);
     }
@@ -210,3 +210,48 @@ test("a profile's name and line", () => {
   assert.equal(profileHelper({ name: "H", apps: 3, network: "Cafe" }, null), "Limits 3 programs. Switches on when you join Cafe.");
 });
 
+
+test("an app that is never limited says why, and only such an app", () => {
+  assert.equal(whyNever("C:\\Program Files\\Google\\Chrome\\chrome.exe"), null);
+  assert.match(whyNever("c:\\windows\\system32\\svchost.exe")!, /services/);
+  assert.match(whyNever("system")!, /Windows itself/);
+  assert.match(whyNever("c:\\program files\\sluice\\sluiced.exe")!, /Sluice itself/);
+  assert.match(whyNever("unknown")!, /which program/);
+  assert.match(whyNever("\\\\server\\share\\tool.exe")!, /drive of this PC/);
+});
+
+test("a setting that is not read yet is neither on nor off", () => {
+  assert.equal(onOff(true), "On");
+  assert.equal(onOff(false), "Off");
+  assert.equal(onOff(undefined), null);
+});
+
+test("a program is the same in its next version's folder, as the service sees it", () => {
+  for (const [a, b] of [
+    ["c:\\u\\chat\\app-1.0.9\\chat.exe", "c:\\u\\chat\\app-1.0.10\\chat.exe"],
+    ["c:\\p\\chrome\\131.0.6778.86\\a.exe", "c:\\p\\chrome\\132.0.1\\a.exe"],
+    ["c:\\p\\tool\\v1.2.3\\a.exe", "c:\\p\\tool\\v1.3\\a.exe"],
+    ["c:\\program files\\windowsapps\\v.app_1.2.3.0_x64__abc\\a.exe", "c:\\program files\\windowsapps\\v.app_1.3.0.0_x64__abc\\a.exe"],
+  ]) {
+    assert.equal(programOf(a), programOf(b), a);
+  }
+  for (const [a, b] of [
+    ["c:\\x\\app-1.2\\a.exe", "c:\\y\\app-1.2\\a.exe"],
+    ["c:\\x\\tool-1.2.exe", "c:\\x\\tool-1.3.exe"],
+    ["c:\\apps\\studio 2\\s.exe", "c:\\apps\\studio 3\\s.exe"],
+  ]) {
+    assert.notEqual(programOf(a), programOf(b), a);
+  }
+  assert.equal(programOf("c:\\p\\platform\\4.18.24090.11-0\\a.exe"), "c:\\p\\platform\\*\\a.exe");
+  assert.equal(programOf("\\\\10.0.0.5\\share\\1.2\\a.exe"), "\\\\10.0.0.5\\share\\*\\a.exe");
+  assert.equal(programOf("system"), "system");
+});
+
+test("the limit of a program is found from the path of an older version too", () => {
+  const [old, now] = ["c:\\p\\app-1.0.9\\a.exe", "c:\\p\\app-1.0.10\\a.exe"];
+  const r = rule(now);
+  assert.equal(limitOf(reply(r), old), r);
+  // Its own comes first.
+  const own = rule(old);
+  assert.equal(limitOf(reply(r, own), old), own);
+});

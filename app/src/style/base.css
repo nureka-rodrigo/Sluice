@@ -1,0 +1,419 @@
+/* What every screen is made of. Colours, fonts and the text size come from look/dress.ts as custom
+   properties, so no stylesheet names a colour. Lengths that go with text are in rem. */
+
+/* Registered, so that a change of the number glides while a resize of the window does not. */
+@property --i {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --strip {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --depth {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  --wall: 6px;
+  --side: 1.9rem;
+  --glide: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* The ground that things stand on, with the quiet ink and the rules that go with it. */
+  --ground: var(--water);
+  --soft: var(--water-soft);
+  --line: var(--water-line);
+  --thumb: var(--water-soft);
+}
+:root[data-mode="light"] {
+  color-scheme: light;
+}
+:root[data-mode="dark"] {
+  color-scheme: dark;
+}
+
+/* Everything on the bank. */
+.onland {
+  --ground: var(--land);
+  --soft: var(--land-soft);
+  --line: var(--land-line);
+  --thumb: var(--land-soft);
+}
+
+/* A slim thumb and nothing else. The bar itself is wider, so it is as easy to catch as any other,
+   and the thumb grows under the pointer. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: none;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-thumb {
+  min-width: 48px;
+  min-height: 48px;
+  border: 4px solid transparent;
+  border-radius: 6px;
+  background: var(--thumb) padding-box;
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background-color: var(--ink);
+}
+@media (forced-colors: active) {
+  ::-webkit-scrollbar-thumb {
+    background-color: ButtonText;
+  }
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--water);
+  color: var(--ink);
+  font: 400 1rem/1.4 var(--text-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+
+button,
+input,
+select,
+output {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Said by a screen reader, not shown. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* As on a map, what flows is slanted: speeds, amounts and times. */
+.flow {
+  font-family: var(--display-font);
+  font-size: calc(1.15em * var(--display-scale));
+  font-style: italic;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.rate {
+  white-space: nowrap;
+}
+.rate__unit {
+  color: var(--soft);
+  font-size: 0.7em;
+}
+
+/* The colour of a direction, beside its number. Text itself stays in ink. */
+.key {
+  display: inline-block;
+  width: 0.62em;
+  height: 0.2em;
+  margin-right: 0.36em;
+  border-radius: 0.1em;
+  vertical-align: 0.24em;
+}
+.key--down {
+  background: var(--down);
+}
+.key--up {
+  background: var(--up);
+}
+
+/* Buttons that do something. */
+.do {
+  min-height: 2.5rem;
+  padding: 0.35rem 1.1rem;
+  border: 1.5px solid var(--soft);
+  border-radius: 4px;
+  background: none;
+  font-weight: 500;
+}
+.do:hover:enabled {
+  border-color: var(--ink);
+}
+.do:disabled {
+  opacity: 0.55;
+}
+.do--main {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
+}
+/* Limits, and only limits, wear the gate colour. */
+.do--limit {
+  border-color: var(--gate);
+}
+.do--limit:hover:enabled,
+.do--gate {
+  border-color: var(--gate);
+  background: var(--gate);
+  color: var(--on-gate);
+}
+
+/* Buttons in running text, and those that lead somewhere. */
+.link {
+  padding: 0.2rem 0;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--soft);
+  text-underline-offset: 0.22em;
+  text-align: start;
+}
+.link:hover:enabled {
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 2px;
+}
+.link:disabled {
+  color: var(--soft);
+  text-decoration: none;
+}
+
+/* A button that is only an icon. */
+.plain {
+  display: grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+}
+.plain:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+/* One of a few, side by side, and in more rows where one is too short. The lines between are what
+   lies under them. */
+.choice {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  max-width: 100%;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+  background: var(--line);
+}
+.choice__one {
+  position: relative;
+  display: grid;
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+.choice__face {
+  display: grid;
+  place-items: center;
+  padding: 0.34rem 0.85rem;
+  background: var(--ground);
+  color: var(--soft);
+  font-weight: 450;
+  text-align: center;
+}
+.choice__one:first-child .choice__face {
+  border-radius: 3px 0 0 3px;
+}
+.choice__one:last-child .choice__face {
+  border-radius: 0 3px 3px 0;
+}
+.choice__one:hover .choice__face {
+  color: var(--ink);
+}
+.choice__one input:checked + .choice__face {
+  background: var(--ink);
+  color: var(--ground);
+}
+.choice__one input:focus-visible + .choice__face {
+  z-index: 1;
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.appicon {
+  display: grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--soft);
+  font-weight: 600;
+}
+.appicon:has(img) {
+  border: 0;
+}
+.appicon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* A question before something that is hard to take back. */
+.question {
+  max-width: min(34rem, calc(100vw - 2rem));
+  padding: 0;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--land);
+  color: var(--ink);
+  --ground: var(--land);
+  --soft: var(--land-soft);
+  --line: var(--land-line);
+}
+.question::backdrop {
+  background: color-mix(in srgb, var(--water) 75%, transparent);
+}
+.question__body {
+  padding: 1.6rem 1.9rem 1.7rem;
+}
+.question__title {
+  margin: 0 0 0.6rem;
+  font: 480 calc(1.9rem * var(--display-scale)) / 1.1 var(--display-font);
+}
+.question p {
+  margin: 0;
+}
+.question__acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.7rem;
+  margin-top: 1.5rem;
+}
+
+/* What just happened. */
+.message {
+  position: fixed;
+  z-index: 20;
+  left: calc(var(--sea) / 2);
+  /* Above the times under the picture. */
+  bottom: 7.4rem;
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  width: max-content;
+  max-width: calc(var(--sea) - 2 * var(--side));
+  padding: 0.55rem 0.6rem 0.55rem 1.2rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--water);
+  translate: -50% 0;
+  animation: surface 0.22s var(--glide);
+}
+.message > span {
+  /* A name may be one long word. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.message > button {
+  flex: none;
+}
+.message--error::before {
+  content: "";
+  align-self: stretch;
+  width: 4px;
+  margin-right: -0.4rem;
+  border-radius: 2px;
+  background: var(--up);
+}
+.message :focus-visible {
+  outline-color: var(--water);
+}
+.message__action {
+  padding: 0.3rem 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.message__close {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+}
+.message__close:hover {
+  background: color-mix(in srgb, var(--water) 18%, transparent);
+}
+@keyframes surface {
+  from {
+    opacity: 0;
+    translate: -50% 0.8rem;
+  }
+}
+
+/* What comes to lie over the bank. */
+@keyframes comein {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A contrast theme of Windows puts its own colours in place of these. The theme is Ink then, and
+   what is told by colour alone keeps the one it has there. */
+@media (forced-colors: active) {
+  .key,
+  .win::before,
+  .stage__wall,
+  .gate__plate,
+  .gate__outline,
+  .message--error::before {
+    forced-color-adjust: none;
+  }
+  :is(.choice__one, .fonts__one, .day) input:checked + * {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .choice {
+    background: CanvasText;
+  }
+  .lane--pointed .lane__app,
+  .lane__app:hover {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}
+
+/* Nothing glides when motion is off, in Windows or in Look. */
+:root[data-motion="still"] *,
+:root[data-motion="still"] *::before,
+:root[data-motion="still"] *::after {
+  animation-duration: 0s !important;
+  transition-duration: 0s !important;
+}

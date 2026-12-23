@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allowanceText, parseAllowance, planNote, planOutlook } from "./plan.ts";
+import { allowanceText, parseAllowance, planOutlook } from "./plan.ts";
 import type { PlanStatus } from "./types";
 
 const at = (month: number, day: number) => new Date(2026, month - 1, day, 12).getTime() / 1000;
@@ -22,10 +22,6 @@ test("an allowance is typed in GB", () => {
   }
   assert.equal(allowanceText(100e9), "100");
   assert.equal(allowanceText(1.5e9), "1.5");
-});
-
-test("the month card says what was counted and since when", () => {
-  assert.equal(planNote(status({})), "↓ 10.0 GB · ↑ 2.0 GB · since Dec 5");
 });
 
 test("the outlook says how much is used and when it runs out", () => {

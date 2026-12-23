@@ -1,0 +1,78 @@
+/* The small window next to the clock: the same water, wall and bank, with less room for each. */
+.win--popup {
+  --bank-open: 62vw;
+  --side: 1.2rem;
+  grid-template-rows: 100%;
+}
+.pop__totals {
+  display: grid;
+  align-content: center;
+  margin: 0;
+  padding: 0.9rem 0.3rem 0.4rem var(--side);
+  font-size: calc(1.35rem * var(--display-scale));
+}
+.win--popup .view__land {
+  padding: 0.9rem 1rem 0.4rem calc(var(--wall) + var(--side));
+}
+.pop__open {
+  width: 100%;
+}
+.win--popup .lane__app,
+.win--popup .cutoff {
+  padding-right: 1rem;
+}
+.win--popup .lane__app {
+  gap: 0.55rem;
+}
+.win--popup .lane .rate {
+  font-size: calc(1.3rem * var(--display-scale));
+}
+/* In so little room the name comes first. */
+.win--popup .lane__words:has(.lane__note) .lane__name {
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.win--popup .lane__note {
+  -webkit-line-clamp: 1;
+}
+/* What a gate would do goes on the water, which is narrow here. */
+.win--popup .gate__says {
+  width: max-content;
+  max-width: calc(var(--sea) - 1.9rem);
+  padding: 0.3rem 0.6rem;
+  text-wrap: balance;
+  white-space: normal;
+}
+.win--popup .appicon {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.pop__used {
+  margin: 0;
+  padding: 0 0.4rem 0 var(--side);
+  color: var(--soft);
+}
+.pop__used .flow {
+  display: block;
+  color: var(--ink);
+}
+/* The water has no room for words. The bank has, as nobody is on it then. */
+.win--popup .bed {
+  right: 0;
+  left: calc(var(--sea) + var(--wall));
+  justify-items: start;
+  width: auto;
+  padding: 0 1rem 0 var(--side);
+  text-align: left;
+}
+.win--popup .bed p {
+  padding: 0;
+  background: none;
+  font-size: 1.07rem;
+  text-wrap: pretty;
+}
+.win--popup .message {
+  left: 50%;
+  max-width: calc(100vw - 2rem);
+}

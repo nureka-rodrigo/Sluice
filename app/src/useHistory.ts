@@ -1,11 +1,13 @@
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js";
-import { fetchHistory, fetchRecent, fetchTraffic } from "./historyApi";
-import type { HistoryQuery, RecentReply, TrafficQuery, TrafficReply } from "./types";
+import { fetchHistory, fetchTraffic } from "./historyApi";
+import type { HistoryQuery, TrafficQuery, TrafficReply } from "./types";
 
 /** How often an open range is read again, so its newest bucket fills in. */
 const REFRESH_MS = 30_000;
-/** The Traffic screen follows the minute in progress, so it reads far more often. */
+/** Traffic follows the minute in progress, so it is read far more often. */
 const TRAFFIC_REFRESH_MS = 2_000;
+/** A read that failed is tried again this soon, whatever the pace. */
+const RETRY_MS = 5_000;
 
 /** What to read. `key` names the range; a reply for another key is stale until the new one arrives. */
 export interface Spec<Q> {
@@ -33,35 +35,24 @@ interface Entry<R> {
  * or after a read for a new key failed. `failed` is true after a read that
  * did not work, until one does.
  */
-export function createHistory(spec: Accessor<HistorySpec | null>, inTauri: boolean) {
+export function createHistory(spec: Accessor<HistorySpec | null>) {
   return createReading(
     spec,
-    (query: HistoryQuery) => fetchHistory(query, inTauri),
+    fetchHistory,
     (query) => query.bucket_secs,
     () => REFRESH_MS,
   );
 }
 
 /** The traffic analytics for `spec`, read the same way. The bucket is the one the service used, which may be coarser than asked. */
-/** The last few minutes in fine buckets, read at the live rate. `spec` gives the key only: there is no query. */
-export function createRecent(spec: Accessor<Spec<null> | null>, inTauri: boolean) {
-  return createReading(
-    spec,
-    () => fetchRecent(inTauri),
-    (_query, reply: RecentReply) => reply.bucket_secs,
-    () => TRAFFIC_REFRESH_MS,
-  );
-}
-
 export function createTraffic(
   spec: Accessor<Spec<TrafficQuery> | null>,
-  inTauri: boolean,
   /** How often to read again. Defaults to the live rate; a slower rate suits a reading that only backs a strip. */
   refreshMs: Accessor<number> = () => TRAFFIC_REFRESH_MS,
 ) {
   return createReading(
     spec,
-    (query: TrafficQuery) => fetchTraffic(query, inTauri),
+    fetchTraffic,
     (_query, reply: TrafficReply) => reply.bucket_secs,
     refreshMs,
   );
@@ -88,39 +79,40 @@ function createReading<Q, R>(
     if (s.key !== lastKey) setFailed(false);
     lastKey = s.key;
 
+    const every = refreshMs();
     let stale = false;
-    // One read at a time: a slow answer must not pile up behind a fast timer.
-    let busy = false;
+    let timer: ReturnType<typeof setTimeout>;
+    // One read at a time: the next waits for the answer, however slow it is.
+    const next = (ms: number) => (timer = setTimeout(load, ms));
     const load = () => {
-      if (busy) return Promise.resolve();
-      busy = true;
       const query = s.build(new Date());
-      return read(query).then(
+      read(query).then(
         (reply) => {
-          busy = false;
           if (stale) return;
           setEntry({ key: s.key, bucket: bucketOf(query, reply), reply });
           setFailed(false);
+          next(every);
         },
         () => {
-          busy = false;
           if (stale) return;
           // Another range's numbers must not sit under this range's label.
           if (entry()?.key !== s.key) setEntry(null);
           setFailed(true);
+          next(Math.min(every, RETRY_MS));
         },
       );
     };
-    void load();
-    const timer = setInterval(load, refreshMs());
+    load();
     onCleanup(() => {
       stale = true;
-      clearInterval(timer);
+      clearTimeout(timer);
     });
   });
 
   return {
     data: () => entry()?.reply ?? null,
+    /** Names what `data` was read for. */
+    key: () => entry()?.key ?? "",
     bucket: () => entry()?.bucket ?? 0,
     fresh: () => {
       const e = entry();

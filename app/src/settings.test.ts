@@ -83,7 +83,7 @@ test("a missing sluiced.exe is said plainly for every action", () => {
 });
 
 test("the pinned texts", () => {
-  assert.equal(RETENTION_TEXT, "Per-minute detail is kept 31 days and per-day totals 2 years.");
+  assert.equal(RETENTION_TEXT, "Sluice keeps the last day by the minute, the last 31 days by the hour and the last 2 years by the day.");
   assert.equal(DATA_FOLDER_TEXT, "%ProgramData%\\Sluice");
   assert.equal(startupNote(true), "Sluice starts next to the clock, with no window.");
   assert.equal(startupNote(false), "The window opens when you sign in.");
@@ -116,6 +116,6 @@ test("after the run settles, a later change of state clears the result and no ch
 });
 
 test("uninstalling says what happens to blocks only when there are some", () => {
-  assert.equal(uninstallText(false), "Sluice will stop recording until you set it up again.");
-  assert.equal(uninstallText(true), "Sluice will stop recording until you set it up again. Blocks and caps are lifted.");
+  assert.equal(uninstallText(false), "Nothing is measured until you set it up again.");
+  assert.equal(uninstallText(true), "Nothing is measured until you set it up again, and all your limits are lifted.");
 });

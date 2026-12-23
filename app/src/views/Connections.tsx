@@ -1,480 +1,375 @@
+// What every program is connected to right now, and how good the way out is.
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import AppIcon from "../AppIcon";
+import { createAttention } from "../attention";
+import Bed, { BedNote } from "../Bed";
+import Choice from "../Choice";
 import {
-  emptyMessage,
+  calmRates,
+  connectionsTitle,
   filterConnections,
   formatAge,
   groupByApp,
   holdOrder,
   keyConnections,
+  nameServices,
+  nameTip,
+  nothingText,
+  placeText,
+  shownName,
   shownPort,
   sortConnections,
   stateLabel,
   toggleApp,
   visibleRows,
+  whereCounts,
   type AppGroup,
+  type Calm,
+  type Filter,
   type SortKey,
-  isServiceHost,
-  nameServices,
-  nameTip,
+  type Where,
 } from "../connections";
-import { connectionStream } from "../connectionsStream";
-import { hostPingText, type HostPing } from "../ping";
-import { demoConnections } from "../demo";
-import { formatRate } from "../format";
-import { rateUnit } from "../rateUnitStore";
-import Loading from "../Loading";
-import PingCard from "./PingCard";
-import { countryName, countryOf, isListed } from "../lists";
+import { folded, followConnections, followServices, grouped, proto, setFolded, setGrouped, setProto, setSorted, setWhere, sorted, where } from "../connectionsStore";
+import { alongRows } from "../focus";
+import { resting } from "../headline";
+import { showTime } from "../historyStore";
+import { ChevronIcon, FilterIcon, GlobeIcon, ListeningIcon, LogIcon, NearbyIcon } from "../icons";
+import { countryOf, isListed } from "../lists";
 import { blockList, countryList } from "../listsStore";
-import { CheckIcon, ChevronIcon } from "../icons";
-import { avatarLetter } from "../live";
-import type { Connection, ConnectionsFrame } from "../types";
+import { sumRates } from "../live";
+import { connected, snap, status } from "../liveStore";
+import Picks from "../Picks";
+import { hostPingText, type HostPing } from "../ping";
+import PingPane from "../PingPane";
+import { go, openApp, query, setQuery } from "../place";
+import Rate from "../Rate";
+import { createReach } from "../reach";
+import { service } from "../serviceStore";
+import Split, { Pane, Sign } from "../Split";
+import Toggle from "../Toggle";
+import type { Connection } from "../types";
 
-interface Props {
-  /** The top-bar search. */
-  query: string;
-  /** The service is running and speaking our protocol; the stream says nothing about that. */
-  connected: boolean;
-  /** False in a plain browser, where the rows are made up. */
-  inTauri: boolean;
-  /** App id -> PNG data URL, or null when the executable has no usable icon. */
-  icons: Map<string, string | null>;
-  /** Called with each new frame's rows, so the app can fetch icons it has not seen. */
-  onRows: (rows: Connection[]) => void;
-}
+type Entry = { id: string; row: Connection; group?: undefined } | { id: string; group: AppGroup; row?: undefined };
 
-type Entry =
-  | { id: string; kind: "row"; row: Connection }
-  | { id: string; kind: "group"; group: AppGroup };
-
-const COLUMNS: { key: SortKey; label: string; num?: boolean; cls?: string; first: "asc" | "desc" }[] = [
+const COLUMNS: { key: SortKey; label: string; first: "asc" | "desc" }[] = [
   { key: "app", label: "App", first: "asc" },
-  { key: "host", label: "Remote host", first: "asc" },
+  { key: "host", label: "Connected to", first: "asc" },
   { key: "port", label: "Port", first: "asc" },
-  { key: "proto", label: "Proto", cls: "conn__proto", first: "asc" },
-  { key: "state", label: "State", cls: "conn__state", first: "asc" },
-  { key: "down", label: "↓ Down", num: true, first: "desc" },
-  { key: "up", label: "↑ Up", num: true, first: "desc" },
-  { key: "open", label: "Open", num: true, first: "desc" },
+  { key: "proto", label: "Protocol", first: "asc" },
+  { key: "state", label: "State", first: "asc" },
+  { key: "down", label: "Down", first: "desc" },
+  { key: "up", label: "Up", first: "desc" },
+  { key: "open", label: "Open for", first: "desc" },
 ];
+const PLACES: { value: Where; label: string; icon: typeof GlobeIcon }[] = [
+  { value: "all", label: "Everywhere", icon: LogIcon },
+  { value: "internet", label: "The internet", icon: GlobeIcon },
+  { value: "local", label: "The local network", icon: NearbyIcon },
+  { value: "listening", label: "Nowhere yet, only listening", icon: ListeningIcon },
+];
+/** The order stays for this long after the pointer moved over the rows. */
+const HOLD_MS = 4_000;
+/** Rows are built this many at a time, as the list is scrolled. There can be two thousand. */
+const BATCH = 60;
 
-const proto = (c: Connection) => (c.transport === "tcp" ? "TCP" : "UDP");
+/** One that listens or has closed carries nothing. */
+const still = (c: Connection) => c.state === "closed" || c.state === "listening";
 
-/** Rates of a connection that carries none (listening or closed) show a dash. */
-const quiet = (c: Connection) => c.state === "closed" || c.state === "listening";
-
-function Chip(props: { label: string; on: boolean; onToggle: () => void }) {
-  return (
-    <button type="button" class="filter-chip" aria-pressed={props.on} onClick={props.onToggle}>
-      <Show when={props.on}>
-        <CheckIcon size={18} />
-      </Show>
-      {props.label}
-    </button>
-  );
-}
-
-export default function Connections(props: Props) {
-  const [frame, setFrame] = createSignal<ConnectionsFrame | null>(null);
-  const [sortKey, setSortKey] = createSignal<SortKey>("down");
-  const [sortDir, setSortDir] = createSignal<"asc" | "desc">("desc");
-  const [tcp, setTcp] = createSignal(true);
-  const [udp, setUdp] = createSignal(true);
-  const [internet, setInternet] = createSignal(true);
-  const [local, setLocal] = createSignal(true);
-  const [grouped, setGrouped] = createSignal(false);
-  // Apps whose connections are folded away under their header.
-  const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set());
-
-  const accept = (f: ConnectionsFrame) => {
-    if (!Array.isArray(f?.rows)) return;
-    setFrame(f);
-    props.onRows(f.rows);
-  };
-
-  // The stream runs only while this view is mounted and the window is shown.
+export default function Connections() {
+  const frame = followConnections();
   onMount(() => {
-    if (props.inTauri) {
-      void countryList.load();
-      void blockList.load();
-    }
-    if (!props.inTauri) {
-      accept(demoConnections());
-      const id = setInterval(() => accept(demoConnections()), 1000);
-      onCleanup(() => clearInterval(id));
-      return;
-    }
-
-    const stream = connectionStream(
-      {
-        listen: (onFrame) => listen<ConnectionsFrame>("connections", (e) => onFrame(e.payload)),
-        start: () => invoke("connections_start"),
-        stop: () => invoke("connections_stop"),
-        hidden: () => document.hidden,
-      },
-      accept,
-    );
-    const onVisibility = () => stream.visibilityChanged();
-    document.addEventListener("visibilitychange", onVisibility);
-    stream.mount();
-    onCleanup(() => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      stream.unmount();
-    });
+    void countryList.load();
+    void blockList.load();
   });
 
-  // By address, so a result stays with its rows from frame to frame.
-  const [pings, setPings] = createSignal<ReadonlyMap<string, HostPing>>(new Map());
-  const keepPing = (ip: string, result: HostPing) => setPings((m) => new Map(m).set(ip, result));
-  // The last result, read out once rather than by every row that shares the address.
-  const [said, setSaid] = createSignal("");
-  const pingHost = (ip: string, host: string) => {
-    if (pings().get(ip) === "wait") return;
-    keepPing(ip, "wait");
-    const done = (result: HostPing) => {
-      keepPing(ip, result);
-      setSaid(`${host}: ${hostPingText(result)}`);
-    };
-    invoke<number | null>("ping_host", { ip }).then(done, () => done("failed"));
-  };
-
-  // Rows from before the service went away would look like a live list.
-  createEffect(on(() => props.connected, (c) => !c && setFrame(null), { defer: true }));
-
-  const shown = () => (props.connected ? frame() : null);
-  // Which services each svchost process runs. Those of a process that has gone
-  // are kept, for its rows that are still fading out.
-  const [services, setServices] = createSignal<ReadonlyMap<number, string[]>>(new Map());
-  let asking = false;
-  let asked = 0;
-  const loadServices = () => {
-    if (!props.inTauri || !props.connected || document.hidden || asking) return;
-    asking = true;
-    asked = Date.now();
-    invoke<Record<string, string[]>>("service_names")
-      .then(
-        (names) => setServices((old) => new Map([...old, ...Object.entries(names).map(([pid, list]) => [Number(pid), list] as const)])),
-        () => {},
-      )
-      .finally(() => (asking = false));
-  };
-  onMount(() => {
-    const timer = setInterval(loadServices, 10_000);
-    onCleanup(() => clearInterval(timer));
-  });
-  // A process not listed yet is asked about at once, at most once a second.
-  createEffect(() => {
-    const unknown = shown()?.rows.some((c) => isServiceHost(c) && !services().has(c.pid));
-    if (unknown && Date.now() - asked > 1_000) loadServices();
-  });
-  const named = createMemo(() => nameServices(shown()?.rows ?? [], services()));
-  // What the downloaded lists say of each row, once there are any.
-  const located = createMemo(() => {
+  // One step for every second that comes, whatever else changes.
+  const calm = createMemo<Calm | null>((was) => (frame() === null ? null : calmRates(was, frame()!.rows)), null);
+  const all = () => calm()?.rows ?? [];
+  const services = followServices(all);
+  /** The rows, with what is known of them here: their services, their country, and whether they are on the list. */
+  const known = createMemo(() => {
+    const rows = nameServices(all(), services());
     const countries = countryList.state().data;
-    const hosts = blockList.state().data;
-    if (!countries && !hosts) return named();
-    return named().map((c) => {
+    const bad = blockList.state().data;
+    if (!countries && !bad) return rows;
+    return rows.map((c) => {
       const country = countries && c.scope === "internet" && c.remote_ip !== null ? countryOf(countries, c.remote_ip) : null;
-      const listed = !!hosts && c.host !== null && isListed(hosts, c.host);
+      const listed = !!bad && c.host !== null && isListed(bad, c.host);
       return country === null && !listed ? c : { ...c, country: country ?? undefined, listed };
     });
   });
-  const filtered = createMemo(() =>
-    filterConnections(located(), { text: props.query, tcp: tcp(), udp: udp(), internet: internet(), local: local() }),
-  );
-  const sorted = createMemo(() => sortConnections(filtered(), sortKey(), sortDir()));
-
+  const filter = (): Filter => ({ text: query(), where: where(), proto: proto() });
+  const rows = createMemo(() => sortConnections(filterConnections(known(), filter()), sorted().key, sorted().dir));
+  const groups = createMemo(() => (grouped() ? groupByApp(rows()) : []));
   const entries = createMemo<Entry[]>(() => {
-    const keyed = keyConnections(sorted());
-    if (!grouped()) return keyed.map((k) => ({ id: k.id, kind: "row", row: k.row }));
-    // Rows keep their id and order; each app's rows follow its header.
+    const keyed = keyConnections(rows());
+    if (!grouped()) return keyed;
     const ids = new Map(keyed.map((k) => [k.row, k.id]));
-    return groupByApp(sorted()).flatMap<Entry>((g) => [
-      { id: `g|${g.key}`, kind: "group", group: g },
-      ...visibleRows(g, collapsed()).map((row): Entry => ({ id: ids.get(row)!, kind: "row", row })),
+    return groups().flatMap<Entry>((g) => [
+      { id: `g|${g.key}`, group: g },
+      ...visibleRows(g, folded()).map((row) => ({ id: ids.get(row)!, row })),
     ]);
   });
-  // "Collapse all" until every app showing is already folded, then "Expand all".
-  const everyAppCollapsed = createMemo(() => {
-    const apps = groupByApp(sorted()).map((g) => g.key);
-    return apps.length > 0 && apps.every((a) => collapsed().has(a));
-  });
-  const toggleAll = () =>
-    setCollapsed(everyAppCollapsed() ? new Set<string>() : new Set<string>(groupByApp(sorted()).map((g) => g.key)));
-  const byId = createMemo(() => new Map(entries().map((e) => [e.id, e])));
-  // The order holds while a ping button is aimed at, so that it does not move away.
-  const [pointed, setPointed] = createSignal(false);
-  const [focused, setFocused] = createSignal(false);
-  const order = createMemo<{ shape: string; ids: string[] }>((prev) => {
+
+  const hands = createAttention<HTMLDivElement>(HOLD_MS);
+  // Nothing moves away from under the pointer. What the user asked for is shown at once.
+  const order = createMemo<{ shape: string; ids: string[] }>((was) => {
     const next = entries().map((e) => e.id);
-    // A change the user asked for is shown at once, held or not.
-    const shape = JSON.stringify([props.connected, props.query, tcp(), udp(), internet(), local(), sortKey(), sortDir(), grouped(), [...collapsed()]]);
-    const hold = (pointed() || focused()) && prev?.shape === shape;
-    // New rows wait while grouped: at the end they would sit under another app.
-    return { shape, ids: hold ? (grouped() ? prev.ids : holdOrder(prev.ids, next)) : next };
+    const shape = JSON.stringify([filter(), sorted(), grouped(), [...folded()]]);
+    const hold = hands.there() && was?.shape === shape;
+    // New ones wait while grouped: at the end they would stand under another app.
+    return { shape, ids: hold ? (grouped() ? was.ids : holdOrder(was.ids, next)) : next };
   });
-  const ids = () => order().ids;
+  const byId = createMemo(() => new Map(entries().map((e) => [e.id, e])));
+  const { built, onScroll } = createReach(BATCH, ".conns__row");
 
-  const now = () => frame()?.unix_ms ?? 0;
-  const omitted = () => shown()?.omitted ?? 0;
-
-  const emptyText = () => emptyMessage(props.connected, props.query, (shown()?.rows.length ?? 0) > 0);
-  // Connected, but the first frame has not arrived: "No open connections" would be a guess.
-  const loading = () => props.connected && shown() === null;
-  const emptyContent = () => (loading() ? <Loading label="Reading connections" /> : emptyText());
-
-  const sortBy = (key: SortKey, first: "asc" | "desc") => {
-    if (sortKey() === key) {
-      setSortDir(sortDir() === "asc" ? "desc" : "asc");
-    } else {
-      setSortKey(key);
-      setSortDir(first);
-    }
-  };
-  const ariaSort = (key: SortKey) =>
-    sortKey() === key ? (sortDir() === "asc" ? "ascending" : "descending") : "none";
-
-  const Avatar = (p: { app: string; name: string }) => (
-    <span class="avatar" aria-hidden="true">
-      <Show when={props.icons.get(p.app)} fallback={avatarLetter(p.name)}>
-        {(url) => <img src={url()} width={24} height={24} alt="" />}
-      </Show>
-    </span>
-  );
-
-  // Rows and headers keep their DOM from frame to frame: <For> matches them by id, and each
-  // reads its current data from `byId`. It holds the last value, because a line removed this
-  // frame can be read once more before it is disposed.
-  const entryOf = <K extends Entry["kind"]>(id: string) =>
-    createMemo<Extract<Entry, { kind: K }> | undefined>(
-      (prev) => (byId().get(id) as Extract<Entry, { kind: K }> | undefined) ?? prev,
-    );
-
-  const GroupLine = (p: { id: string }) => {
-    const entry = entryOf<"group">(p.id);
-    return (
-      <Show when={entry()}>
-        {(e) => <GroupCells group={e().group} />}
-      </Show>
-    );
-  };
-
-  const GroupCells = (p: { group: AppGroup }) => (
-    // The whole header toggles; the button in it is the keyboard and screen-reader handle,
-    // and its click bubbles up here, so one press flips the group once.
-    <tr class="conn__group" onClick={() => setCollapsed(toggleApp(collapsed(), p.group.key))}>
-      <td class="conn__app">
-        <button
-          type="button"
-          class="conn__toggle"
-          aria-expanded={!collapsed().has(p.group.key)}
-          aria-label={`${collapsed().has(p.group.key) ? "Expand" : "Collapse"} ${p.group.name}, ${p.group.count} ${
-            p.group.count === 1 ? "connection" : "connections"
-          }`}
-        >
-          <ChevronIcon size={18} class="conn__chev" />
-          <span class="conn__who">
-            <Avatar app={p.group.app} name={p.group.name} />
-            <span class="conn__name" title={nameTip(p.group)}>{p.group.name}</span>
-          </span>
-        </button>
-      </td>
-      <td colSpan={2} class="conn__count">
-        {p.group.count} {p.group.count === 1 ? "connection" : "connections"}
-      </td>
-      <td class="conn__proto" />
-      <td class="conn__state" />
-      <td class="num down">{formatRate(p.group.down, rateUnit())}</td>
-      <td class="num up">{formatRate(p.group.up, rateUnit())}</td>
-      <td class="num" />
-    </tr>
-  );
-
-  const RowLine = (p: { id: string }) => {
-    const entry = entryOf<"row">(p.id);
-    return (
-      <Show when={entry()}>
-        {(e) => <RowCells c={e().row} />}
-      </Show>
-    );
-  };
-
-  // Pings the address of its row. Only on the internet, and only on a click.
-  const PingButton = (p: { c: Connection }) => {
-    const host = () => p.c.host ?? p.c.remote_ip ?? "";
-    const result = () => pings().get(p.c.remote_ip ?? "");
-    return (
-      <Show when={props.inTauri && p.c.scope === "internet"}>
-        <button
-          type="button"
-          class="conn__ping"
-          classList={{ "conn__ping--done": result() !== undefined }}
-          title="Send 3 pings to this address. Many servers do not answer them."
-          aria-label={result() === undefined ? `Ping ${host()}` : `Ping ${host()}, ${hostPingText(result())}`}
-          onClick={() => pingHost(p.c.remote_ip!, host())}
-        >
-          {hostPingText(result())}
-        </button>
-      </Show>
-    );
-  };
-
-  const RowCells = (p: { c: Connection }) => {
-    const c = () => p.c;
-    const hostTip = () => {
-      const r = c();
-      if (r.remote_ip === null) return "Listening for incoming connections";
-      const lines = [r.host, r.remote_ip, r.country && countryName(r.country)];
-      return lines.filter(Boolean).join("\n");
+  // By address, so that a result stays with every row that leads there.
+  const [pings, setPings] = createSignal<ReadonlyMap<string, HostPing>>(new Map());
+  const [said, setSaid] = createSignal("");
+  const pingHost = (ip: string, host: string) => {
+    if (pings().get(ip) === "wait") return;
+    const keep = (result: HostPing) => setPings((m) => new Map(m).set(ip, result));
+    const done = (result: HostPing) => {
+      keep(result);
+      setSaid(`${host}: ${hostPingText(result)}`);
     };
-    return (
-      <tr classList={{ "conn--closed": c().state === "closed" }}>
-        <td class="conn__app">
-          <Show when={!grouped()} fallback={<PingButton c={c()} />}>
-            <div class="conn__who">
-              <Avatar app={c().app} name={c().name} />
-              {/* The button hangs under the name, so that it takes no width from it. */}
-              <span class="conn__label">
-                <span class="conn__name" title={nameTip(c())}>{c().name}</span>
-                <PingButton c={c()} />
-              </span>
-            </div>
-          </Show>
-        </td>
-        <td class="conn__cell" title={hostTip()}>
-          <Show
-            when={c().remote_ip !== null}
-            fallback={<div class="conn__host conn__host--listen">— (listening)</div>}
-          >
-            <div class="conn__host">
-              <Show when={c().listed}>
-                <span class="conn__listed" title="On the ad and malware list you downloaded">Listed</span>
-              </Show>
-              {c().host ?? c().remote_ip}
-            </div>
-            <Show when={c().host !== null || c().country}>
-              <div class="conn__ip">
-                {[c().host !== null ? c().remote_ip : null, c().country].filter(Boolean).join(" · ")}
-              </div>
-            </Show>
-          </Show>
-        </td>
-        <td class="conn__port" title={stateLabel(c().state)}>
-          {shownPort(c())}
-          {/* On a narrow table the Proto and State columns are hidden; they move in here. */}
-          {" "}
-          <span class="conn__proto-suffix">{proto(c())}</span>
-          <span class="conn__state-text">, {stateLabel(c().state)}</span>
-        </td>
-        <td class="conn__proto">{proto(c())}</td>
-        <td class="conn__state">{stateLabel(c().state)}</td>
-        <td class="num down">{quiet(c()) ? "—" : formatRate(c().rate.down_bps, rateUnit())}</td>
-        <td class="num up">{quiet(c()) ? "—" : formatRate(c().rate.up_bps, rateUnit())}</td>
-        <td class="num" title={c().before_start ? "open before Sluice started" : undefined}>
-          {formatAge(now() - c().first_seen_ms)}
-        </td>
-      </tr>
+    keep("wait");
+    invoke<number | null>("ping_host", { ip }).then(done, () => done("failed"));
+  };
+
+  const title = () => {
+    if (status() === null) return "";
+    if (!connected()) return resting(service());
+    return frame() === null ? "" : connectionsTitle(all());
+  };
+  const sums = () => sumRates(snap().apps);
+  const picked = () => query().trim() !== "" || where() !== "all" || proto() !== "all";
+  const counts = createMemo(() => whereCounts(known(), filter()));
+  const allFolded = () => groups().length > 0 && groups().every((g) => folded().has(g.key));
+
+  const sortBy = (key: SortKey, first: "asc" | "desc") =>
+    setSorted((was) => (was.key === key ? { key, dir: was.dir === "asc" ? "desc" : "asc" } : { key, dir: first }));
+
+  // Rows keep their elements from second to second. One that has just gone can be read once more before it is removed.
+  const Line = (at: { id: string }) => {
+    const entry = createMemo<Entry | undefined>((was) => byId().get(at.id) ?? was);
+    return at.id.startsWith("g|") ? (
+      <Show when={entry()?.group}>{(g) => <Group group={g()} />}</Show>
+    ) : (
+      <Show when={entry()?.row}>
+        {(c) => <Row c={c()} now={frame()?.unix_ms ?? 0} ping={pings().get(c().remote_ip ?? "")} onPing={pingHost} />}
+      </Show>
     );
   };
 
   return (
-    <>
-      <PingCard inTauri={props.inTauri} />
-      <div class="conn-controls">
-        <div class="chip-group" role="group" aria-label="Protocol">
-          <Chip label="TCP" on={tcp()} onToggle={() => setTcp(!tcp())} />
-          <Chip label="UDP" on={udp()} onToggle={() => setUdp(!udp())} />
-        </div>
-        <div class="chip-group" role="group" aria-label="Where to">
-          <Chip label="Internet" on={internet()} onToggle={() => setInternet(!internet())} />
-          <Chip label="Local network" on={local()} onToggle={() => setLocal(!local())} />
-        </div>
-        {/* The switch is last, and Collapse all always takes its room (hidden, not removed),
-            so turning grouping on moves nothing at any window width. */}
-        <div class="conn-controls__end">
-          <button
-            type="button"
-            class="filter-chip conn__all"
-            classList={{ "conn__all--off": !grouped() }}
-            onClick={toggleAll}
-          >
-            {everyAppCollapsed() ? "Expand all" : "Collapse all"}
-          </button>
-          <button
-            type="button"
-            class="switch"
-            role="switch"
-            aria-checked={grouped()}
-            onClick={() => setGrouped(!grouped())}
-          >
-            <span class="switch__track"><span class="switch__thumb" /></span>
-            Group by app
-          </button>
-        </div>
-      </div>
-
-      <section class="card">
-        <div class="conn-scroll" role="region" aria-label="Connections table" tabindex="0">
-          <table class="conn">
-            <colgroup>
-              <col class="conn-app" />
-              <col />
-              <col class="conn-port" />
-              <col class="conn-proto" />
-              <col class="conn-state" />
-              <col class="col-num" />
-              <col class="col-num" />
-              <col class="col-num" />
-            </colgroup>
-            <thead>
-              <tr>
-                <For each={COLUMNS}>
-                  {(col) => (
-                    <th classList={{ num: col.num, [col.cls ?? ""]: !!col.cls }} aria-sort={ariaSort(col.key)}>
-                      <button type="button" class="conn__sort" onClick={() => sortBy(col.key, col.first)}>
-                        {col.label}
-                        <span class="conn__dir" classList={{ "conn__dir--on": sortKey() === col.key }} aria-hidden="true">
-                          {sortKey() === col.key && sortDir() === "asc" ? "▲" : "▼"}
-                        </span>
-                      </button>
-                    </th>
-                  )}
-                </For>
-              </tr>
-            </thead>
-            <tbody
-              onPointerOver={(e) => setPointed(!!(e.target as Element).closest("tr:not(.conn__group) > td.conn__app"))}
-              onPointerLeave={() => setPointed(false)}
-              // Keyboard focus only: a click leaves focus behind, and the list would stay still.
-              onFocusIn={(e) => setFocused((e.target as Element).matches(".conn__ping:focus-visible"))}
-              onFocusOut={(e) => {
-                // Moving between buttons must not re-sort under the one about to be focused.
-                if (!(e.relatedTarget as Element | null)?.matches(".conn__ping")) setFocused(false);
-              }}
-            >
-              <For
-                each={ids()}
-                fallback={
-                  <tr class="empty">
-                    {/* Spans the six columns that always show; the hidden two keep the cell count at eight. */}
-                    <td colSpan={6}>{emptyContent()}</td>
-                    <td class="conn__proto" />
-                    <td class="conn__state" />
-                  </tr>
-                }
-              >
-                {(id) => (id.startsWith("g|") ? <GroupLine id={id} /> : <RowLine id={id} />)}
-              </For>
-            </tbody>
-          </table>
-        </div>
-        <p class="visually-hidden" role="status">{said()}</p>
-        <Show when={omitted() > 0}>
-          <p class="conn__foot" role="status">{omitted().toLocaleString("en-US")} more not shown</p>
+    <Split
+      long
+      title={title()}
+      onScroll={onScroll}
+      under={
+        <Show when={connected() && frame() !== null}>
+          <Rate bps={sums().down_bps} way="down" />
+          <Rate bps={sums().up_bps} way="up" />
         </Show>
-      </section>
+      }
+      bank={
+        <>
+          <Pane>
+            <Picks
+              name="where"
+              label="Leading to"
+              options={PLACES.map((p) => ({ ...p, count: counts()[p.value] }))}
+              value={where()}
+              onPick={setWhere}
+            />
+            <Sign icon={FilterIcon} name="Protocol and groups" says={proto() === "all" ? null : proto().toUpperCase()} />
+            <div class="setting">
+              <span class="setting__name" aria-hidden="true">Protocol</span>
+              <Choice
+                name="proto"
+                label="Protocol"
+                options={[
+                  { value: "all", label: "Both" },
+                  { value: "tcp", label: "TCP" },
+                  { value: "udp", label: "UDP" },
+                ]}
+                value={proto()}
+                onPick={setProto}
+              />
+            </div>
+            <Toggle label="Group by app" checked={grouped()} onChange={setGrouped} />
+            <Show when={grouped()}>
+              <button type="button" class="link" onClick={() => setFolded(new Set(allFolded() ? [] : groups().map((g) => g.key)))}>
+                {allFolded() ? "Expand all" : "Collapse all"}
+              </button>
+            </Show>
+          </Pane>
+          <PingPane />
+        </>
+      }
+    >
+        <Show when={connected()} fallback={<Bed />}>
+          <Show when={frame() !== null}>
+            <div
+              class="conns"
+              classList={{ "conns--grouped": grouped() }}
+              role="table"
+              aria-label="Connections"
+              aria-rowcount={order().ids.length + 1}
+            >
+              <Heads onSort={sortBy} />
+              <div role="rowgroup" onKeyDown={alongRows} {...hands.handlers}>
+                <For each={order().ids.slice(0, built())}>{(id) => <Line id={id} />}</For>
+              </div>
+              <div class="conns__below" style={{ "--rows": Math.max(0, order().ids.length - built()) }} role="none" />
+            </div>
+            <Show when={rows().length === 0}>
+              <BedNote text={nothingText(query(), all().length > 0)}>
+                <Show when={picked()}>
+                  <button type="button" class="do" onClick={() => (setQuery(""), setWhere("all"), setProto("all"))}>
+                    Show all connections
+                  </button>
+                </Show>
+              </BedNote>
+            </Show>
+            <Show when={frame()!.omitted > 0}>
+              <p class="note conns__more">{frame()!.omitted.toLocaleString("en-US")} more are not shown</p>
+            </Show>
+          </Show>
+        </Show>
+        <p class="unseen" role="status">{said()}</p>
+    </Split>
+  );
+}
+
+function Heads(props: { onSort: (key: SortKey, first: "asc" | "desc") => void }) {
+  const Head = (at: { col: (typeof COLUMNS)[number] }) => {
+    const on = () => sorted().key === at.col.key;
+    return (
+      <span class={`conns__${at.col.key}`} role="columnheader" aria-sort={on() ? (sorted().dir === "asc" ? "ascending" : "descending") : "none"}>
+        <button type="button" class="sorter" classList={{ "sorter--on": on(), "sorter--asc": on() && sorted().dir === "asc" }} onClick={() => props.onSort(at.col.key, at.col.first)}>
+          {at.col.label}
+          <ChevronIcon size={15} />
+        </button>
+      </span>
+    );
+  };
+  return (
+    <div class="conns__heads" role="row">
+      <div class="conns__who" role="none">
+        <For each={COLUMNS.slice(0, 2)}>{(col) => <Head col={col} />}</For>
+      </div>
+      <For each={COLUMNS.slice(2)}>{(col) => <Head col={col} />}</For>
+    </div>
+  );
+}
+
+/** The name of a program leads to its page. */
+function Program(props: { of: Pick<Connection, "app" | "name" | "services"> }) {
+  const name = () => shownName(props.of);
+  return (
+    <>
+      <AppIcon app={props.of.app} name={name()} />
+      <button type="button" class="conns__name" title={nameTip(props.of)} onClick={() => openApp(props.of.app, props.of.name)}>
+        {name()}
+      </button>
     </>
+  );
+}
+
+function Group(props: { group: AppGroup }) {
+  const g = () => props.group;
+  const open = () => !folded().has(g().key);
+  const word = () => (g().count === 1 ? "connection" : "connections");
+  return (
+    <div class="conns__group" role="row">
+      <div class="conns__whose" role="rowheader">
+        {/* It lies under all of the line, so a click anywhere folds the group, except on the name. */}
+        <button
+          type="button"
+          class="conns__fold"
+          aria-expanded={open()}
+          aria-label={`${shownName(g())}, ${g().count} ${word()}`}
+          onClick={() => setFolded(toggleApp(folded(), g().key))}
+        >
+          <ChevronIcon size={18} />
+        </button>
+        <Program of={g()} />
+        <span class="conns__count" aria-hidden="true">
+          {g().count} <span class="conns__word">{word()}</span>
+        </span>
+      </div>
+      <span class="conns__down" role="cell"><Rate bps={g().down} /></span>
+      <span class="conns__up" role="cell"><Rate bps={g().up} /></span>
+    </div>
+  );
+}
+
+function Row(props: { c: Connection; now: number; ping: HostPing | undefined; onPing: (ip: string, host: string) => void }) {
+  const c = () => props.c;
+  const host = () => c().host ?? c().remote_ip;
+  /** Said under the port where the columns for it have no room. */
+  const how = () => [c().transport.toUpperCase(), c().state === "established" || c().state === "open" ? "" : stateLabel(c().state).toLowerCase()].filter(Boolean).join(", ");
+  const showHistory = () => {
+    showTime("24h", null, [{ dim: "host", key: host()!, label: host()! }]);
+    go("history");
+  };
+  return (
+    <div class="conns__row" classList={{ "conns__row--closed": c().state === "closed" }} role="row">
+      <div class="conns__who" role="none">
+        <Show when={!grouped()}>
+          <span class="conns__app" role="cell">
+            <Program of={c()} />
+          </span>
+        </Show>
+        <span class="conns__host" role="cell">
+          <Show when={host()} fallback={<span class="conns__quiet">Listening for others to connect</span>}>
+            {(h) => (
+              <button type="button" class="conns__to" title={[h(), placeText(c()), "Click to see its history"].filter(Boolean).join("\n")} onClick={showHistory}>
+                <bdi>{h()}</bdi>
+              </button>
+            )}
+          </Show>
+          <Show when={c().listed || placeText(c())}>
+            <span class="conns__place">
+              <Show when={c().listed}>
+                <strong title="On the ad and malware list you downloaded">On your list</strong>
+                {placeText(c()) ? ", " : ""}
+              </Show>
+              {placeText(c())}
+            </span>
+          </Show>
+          <Show when={c().scope === "internet" && c().remote_ip !== null}>
+            <button
+              type="button"
+              class="conns__ping"
+              classList={{ "conns__ping--done": props.ping !== undefined }}
+              title="Send 3 pings to this address. Many servers do not answer them."
+              aria-label={props.ping === undefined ? `Ping ${host()}` : `Ping ${host()}, ${hostPingText(props.ping)}`}
+              onClick={() => props.onPing(c().remote_ip!, host()!)}
+            >
+              {hostPingText(props.ping)}
+            </button>
+          </Show>
+        </span>
+      </div>
+      <span class="conns__port" role="cell">
+        {shownPort(c())}
+        <span class="conns__how">{how()}</span>
+      </span>
+      <span class="conns__proto" role="cell">{c().transport.toUpperCase()}</span>
+      <span class="conns__state" role="cell">{stateLabel(c().state)}</span>
+      <span class="conns__down" role="cell" classList={{ "conns__none": c().rate.down_bps === 0 }}>
+        <Show when={!still(c())}><Rate bps={c().rate.down_bps} /></Show>
+      </span>
+      <span class="conns__up" role="cell" classList={{ "conns__none": c().rate.up_bps === 0 }}>
+        <Show when={!still(c())}><Rate bps={c().rate.up_bps} /></Show>
+      </span>
+      <span class="conns__open flow" role="cell" title={c().before_start ? "It was open before Sluice started" : undefined}>
+        {formatAge(props.now - c().first_seen_ms)}
+      </span>
+    </div>
   );
 }

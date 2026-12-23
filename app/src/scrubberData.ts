@@ -1,5 +1,7 @@
-// Pure helpers for the time scrubber under the Traffic graph. No Solid, Tauri
-// or uPlot imports, so Node's type stripping can run the tests without a bundler.
+// The strip under History's picture: which part of the range it picks. Times are unix seconds.
+// No Solid or Tauri imports, so Node can run the tests.
+
+import { midnightNear } from "./picture/times.ts";
 
 /**
  * The part of the range the user picked. `to` is null while the window runs
@@ -53,6 +55,26 @@ export function moveHandle(cur: Pair, which: "from" | "to", t: number, lo: numbe
   return { from: cur.from, to: Math.min(hi, Math.max(at, cur.from + gap)) };
 }
 
+/** The half hour around a moment, from and to a round time. */
+export function halfHourAt(t: number, now: number): Selection {
+  const round = 300;
+  const to = Math.ceil((t + 900) / round) * round;
+  return { from: Math.floor((t - 900) / round) * round, to: to >= now ? null : to };
+}
+
+/** What a stroke from `a` to `b` goes over, snapped to bucket edges and at least two buckets long. */
+export function brush(a: number, b: number, lo: number, hi: number, bucket: number): Pair {
+  const gap = minSpan(bucket);
+  const start = snapTime(a, lo, bucket);
+  const end = snapTime(b, lo, bucket);
+  if (b >= a) {
+    const from = Math.min(start, hi - gap);
+    return { from, to: Math.min(hi, Math.max(end, from + gap)) };
+  }
+  const to = Math.max(start, lo + gap);
+  return { from: Math.max(lo, Math.min(end, to - gap)), to };
+}
+
 /**
  * Slide a whole window by `delta` seconds, snapped to bucket edges, keeping
  * its length. It stops at either edge of the overview instead of shrinking.
@@ -73,28 +95,13 @@ export function pairOf(sel: Selection | null, lo: number, hi: number): Pair {
 /**
  * The selection for a pair of handles. A window that covers everything is no
  * selection at all, and one that reaches the right edge keeps following now.
+ * Days begin at midnight, also those that a clock change makes longer or shorter.
  */
 export function selectionOf(pair: Pair, lo: number, hi: number, bucket: number): Selection | null {
   const open = pair.to >= hi - bucket / 2;
   if (open && pair.from <= lo) return null;
-  return { from: pair.from, to: open ? null : pair.to };
-}
-
-/**
- * The part around a click at `t` on the graph: the nearest point's bucket and
- * one on each side, or that day alone. A bucket is plotted at its start. The
- * part is closed, so it stays on the moment picked. `null` when it is the whole
- * overview, or `t` is outside it. Nothing finer than a minute is kept.
- */
-export function spikeSelection(t: number, bucket: number, lo: number, hi: number): Selection | null {
-  if (t < lo || t >= hi) return null;
-  const b = Math.max(bucket, 60);
-  const nearest = Math.min(Math.round((t - lo) / b), Math.ceil((hi - lo) / b) - 1);
-  const at = lo + nearest * b;
-  const around = b >= 86_400 ? 0 : b;
-  const from = Math.max(lo, at - around);
-  const to = Math.min(hi, at + b + around);
-  return from <= lo && to >= hi ? null : { from, to };
+  const edge = bucket >= 86_400 ? midnightNear : (t: number) => t;
+  return { from: edge(pair.from), to: open ? null : edge(pair.to) };
 }
 
 /**

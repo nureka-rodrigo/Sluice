@@ -1,0 +1,263 @@
+/* The window: water on the left, the wall, and the bank on the right, all the way down. */
+.win {
+  /* The bank beside the wall, and the water on the other side of it. `--strip` goes from 0 to 1 while
+     the bank becomes a strip of icons. */
+  --bank-open: min(46vw, clamp(23rem, 28vw, 28.6rem));
+  --bank-strip: 4.4rem;
+  --bank: round(calc(var(--bank-open) * (1 - var(--strip)) + var(--bank-strip) * var(--strip)), 1px);
+  --sea: calc(100vw - var(--bank) - var(--wall));
+  transition: --strip 0.32s var(--glide);
+  container: win / inline-size;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100vh;
+  background: linear-gradient(to right, var(--water) calc(var(--sea) + var(--wall)), var(--land) 0);
+}
+/* The wall, wherever no picture draws it with its gates. */
+.win::before {
+  content: "";
+  position: fixed;
+  inset: 0 auto 0 var(--sea);
+  width: var(--wall);
+  background: var(--ink);
+}
+
+.win--icons {
+  --strip: 1;
+}
+
+.bar {
+  display: grid;
+  grid-template: 100% / var(--sea) minmax(0, 1fr);
+  height: 3.7rem;
+  user-select: none;
+}
+.bar__water {
+  container: bar / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 1.7rem;
+  padding: 0 1.4rem 0 var(--side);
+}
+.bar__brand {
+  font: 600 calc(1.6rem * var(--display-scale)) / 1 var(--display-font);
+}
+.bar__screens {
+  display: flex;
+  gap: 1.5rem;
+}
+.bar__bank {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0 1.1rem 0 calc(var(--wall) + var(--side));
+}
+/* One below the other, into the room that the news leaves. Like all that is on the strip they keep their
+   distance from the wall while it moves. */
+.win--icons .bar__bank {
+  width: calc(var(--wall) + var(--bank-strip));
+  z-index: 2;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  height: max-content;
+  padding: 0.7rem 0 0 var(--wall);
+}
+.bar__fold {
+  flex: none;
+  color: var(--soft);
+}
+.bar__fold:hover {
+  color: var(--ink);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.4rem;
+  margin: 0 -0.4rem;
+  padding: 0 0.4rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--soft);
+  font-weight: 450;
+}
+.bar__look {
+  margin-left: auto;
+}
+.tab:hover {
+  color: var(--ink);
+}
+.tab__icon {
+  display: none;
+  width: 1.45rem;
+  height: 1.45rem;
+}
+.tab__count {
+  color: var(--ink);
+  font-weight: 600;
+}
+.tab[aria-current="page"] {
+  color: var(--ink);
+}
+.tab[aria-current="page"] .tab__label {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.5em;
+}
+/* Too narrow for all the names: icons then, and only the open screen keeps its name. */
+@container bar (max-width: 46rem) {
+  .bar__screens {
+    gap: 1.25rem;
+  }
+  .tab__icon {
+    display: block;
+  }
+  .tab__label {
+    display: none;
+  }
+  .tab[aria-current="page"] .tab__label {
+    display: inline;
+  }
+}
+@container bar (max-width: 31rem) {
+  .bar__brand {
+    display: none;
+  }
+}
+@container bar (max-width: 24rem) {
+  .bar__screens {
+    gap: 0.75rem;
+  }
+  .tab[aria-current="page"] .tab__label {
+    display: none;
+  }
+  .tab[aria-current="page"] {
+    border-bottom: 2px solid var(--ink);
+    border-radius: 0;
+  }
+}
+
+.find {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  height: 2.35rem;
+  padding: 0 0.4rem 0 0.75rem;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+  color: var(--soft);
+}
+.find:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+}
+.find input::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+.find__clear {
+  display: grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+}
+.find__clear:hover {
+  color: var(--ink);
+}
+
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  width: var(--sea);
+  padding: 0.55rem 1.4rem 0.55rem var(--side);
+  border-block: 1px solid var(--line);
+}
+.strip p {
+  flex: 1;
+  margin: 0;
+}
+
+.screen {
+  grid-row: 3;
+  min-height: 0;
+  /* Only a very small window with large text is too low for a screen. */
+  overflow: hidden auto;
+  --thumb: var(--land-soft);
+}
+
+
+/* What Find can lead to, under the field. */
+.finder {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.jumps {
+  position: absolute;
+  z-index: 9;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 0.3rem 0;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--land);
+  list-style: none;
+}
+.jumps__one {
+  display: grid;
+  grid-template-columns: 1.7rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+}
+.jumps__one:hover {
+  background: color-mix(in srgb, var(--line) 45%, transparent);
+}
+.jumps__one--next {
+  background: color-mix(in srgb, var(--line) 75%, transparent);
+  box-shadow: inset 4px 0 var(--ink);
+}
+.jumps__name {
+  overflow-wrap: anywhere;
+  font-weight: 520;
+  line-height: 1.25;
+}
+.jumps__under {
+  color: var(--soft);
+}
+.jumps__sign {
+  display: grid;
+  place-items: center;
+}
+.jumps .appicon {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+@media (forced-colors: active) {
+  .jumps__one--next {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

@@ -1,0 +1,178 @@
+/* Now: the newest alert, the facts of the day, and what cuts everything off. */
+.news__title {
+  margin: 0;
+  font-weight: 550;
+}
+.news__when {
+  margin-left: 0.3rem;
+  color: var(--soft);
+  font-weight: 400;
+}
+.news__what {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.news__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.2rem;
+}
+
+.facts {
+  container: facts / inline-size;
+  display: flex;
+  gap: 2rem;
+  padding: 0 1.4rem 0 var(--side);
+}
+.fact {
+  padding: 0.3rem 0;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  text-align: left;
+  white-space: nowrap;
+}
+.fact__value {
+  margin-left: 0.25rem;
+  color: var(--ink);
+  font-size: calc(1.28rem * var(--display-scale));
+}
+.fact:hover .fact__value {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.2em;
+}
+/* The last ones make room first. */
+@container facts (max-width: 66rem) {
+  .fact:nth-child(5) {
+    display: none;
+  }
+}
+@container facts (max-width: 50rem) {
+  .fact:nth-child(4) {
+    display: none;
+  }
+}
+@container facts (max-width: 38rem) {
+  .fact:nth-child(3) {
+    display: none;
+  }
+}
+@container facts (max-width: 27rem) {
+  .fact:nth-child(2) {
+    display: none;
+  }
+}
+
+.cutoff {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.6rem 1.4rem 0.9rem calc(var(--wall) + var(--side));
+}
+.cutoff__all {
+  flex: 1;
+}
+.cutoff__said {
+  flex-basis: 100%;
+  margin: 0;
+}
+.win--icons .cutoff {
+  width: calc(var(--wall) + var(--bank-strip));
+  padding-inline: calc(var(--wall) + 0.9rem) 0.9rem;
+}
+.win--icons .cutoff__all {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.win--icons .cutoff__said {
+  display: none;
+}
+
+/* What the gates are for, before any app has one. It stands on the bank, with its gates in the wall. */
+.primer {
+  --open: 2.6rem;
+  --plate: 0.85rem;
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 0 var(--sea);
+  display: grid;
+  align-content: center;
+}
+.primer__title,
+.primer .note {
+  margin: 0;
+  padding: 0 1.4rem 0 calc(var(--wall) + var(--side));
+}
+.primer__title {
+  font: 480 calc(1.5rem * var(--display-scale)) / 1.15 var(--display-font);
+  text-wrap: balance;
+}
+.primer__list {
+  display: grid;
+  grid-auto-rows: minmax(clamp(3.6rem, 15vh, 5.2rem), auto);
+  margin: 0.8rem 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.primer__one {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--wall) minmax(0, 1fr);
+  align-items: center;
+}
+.primer__one > .gate {
+  position: relative;
+  align-self: stretch;
+}
+.primer .gate__opening {
+  background: var(--water);
+}
+.primer .gate__plate {
+  top: calc(50% - var(--open) / 2 - var(--plate));
+}
+.primer__words {
+  display: grid;
+  margin: 0;
+  padding: 0 1.4rem 0 var(--side);
+  color: var(--soft);
+}
+.primer__words strong {
+  color: var(--ink);
+  font-size: 1.07rem;
+  font-weight: 560;
+}
+.primer__flow {
+  position: absolute;
+  top: calc(50% - var(--open) / 2);
+  right: 100%;
+  width: 11rem;
+  height: var(--open);
+  overflow: visible;
+  mask: linear-gradient(to right, transparent, black 75%);
+}
+/* With large text in a small window there is more to say than fits, so the page grows. */
+.view--unset {
+  grid-template-rows: auto minmax(19rem, 1fr) auto;
+}
+/* The words over the dry bed need the room. */
+@container win (max-width: 68rem) {
+  .primer__flow {
+    width: 3.4rem;
+  }
+  .view--unset .bed {
+    padding: 0 4rem;
+  }
+}
+@container win (max-width: 40rem) {
+  .primer__flow {
+    display: none;
+  }
+  .view--unset .bed {
+    padding: 0 0.6rem;
+  }
+  .view--unset {
+    grid-template-rows: auto minmax(22rem, 1fr) auto;
+  }
+}

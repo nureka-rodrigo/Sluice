@@ -20,8 +20,9 @@ pub use alerts::{
 pub use profiles::StoredProfile;
 
 pub use traffic::{
-    HostUsage, KindUsage, OpenMinute, Scope, ScopeTotals, Totals, TrafficFilter, TrafficQuery,
-    TrafficRow, TrafficUsage, MAX_FILTER_BYTES, MAX_FILTER_ENTRIES, OTHER_HOSTS, UNATTRIBUTED,
+    HostUsage, KindUsage, OpenMinute, Scope, ScopeTotals, Stream, Totals, TrafficFilter,
+    TrafficQuery, TrafficRow, TrafficUsage, MAX_FILTER_BYTES, MAX_FILTER_ENTRIES, MAX_STREAMS,
+    OTHER_HOSTS, UNATTRIBUTED,
 };
 
 use std::path::Path;
@@ -92,7 +93,7 @@ CREATE TABLE IF NOT EXISTS traffic_minute (
     PRIMARY KEY (minute, app_id, host_id, kind_id, scope)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS traffic_hour (
-    hour    INTEGER NOT NULL, -- unix time / 3600
+    hour    INTEGER NOT NULL, -- (unix time + minutes of the UTC offset past the hour) / 3600
     app_id  INTEGER NOT NULL REFERENCES apps(id),
     host_id INTEGER NOT NULL REFERENCES hosts(id),
     kind_id INTEGER NOT NULL REFERENCES kinds(id),

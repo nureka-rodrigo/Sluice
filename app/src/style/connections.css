@@ -1,0 +1,532 @@
+/* Connections: what every program is connected to, and how good the way out is. */
+.conns {
+  --app: minmax(10rem, 15rem);
+  --port: 4rem;
+  --num: 6.3rem;
+  --age: 5.5rem;
+  --rest: 5rem 7.5rem var(--num) var(--num) var(--age);
+  --line-h: 3.4rem;
+  --heads-h: 2.4rem;
+}
+:root[data-spacing="compact"] .conns {
+  --line-h: 2.15rem;
+}
+.conns__heads,
+.conns__row,
+.conns__group {
+  display: grid;
+  grid-template-columns: var(--app) minmax(0, 1fr) var(--port) var(--rest);
+  align-items: center;
+  gap: 0 1rem;
+  padding: 0 1.1rem 0 var(--side);
+  border-bottom: 1px solid var(--line);
+}
+.conns__who {
+  display: contents;
+}
+.conns__heads {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  height: var(--heads-h);
+  background: var(--water);
+  white-space: nowrap;
+}
+.conns__row {
+  height: var(--line-h);
+  /* Rows out of sight are not laid out. */
+  content-visibility: auto;
+  contain-intrinsic-height: var(--line-h);
+}
+/* Room for the rows that are not built yet. */
+.conns__below {
+  height: calc(var(--rows) * var(--line-h));
+}
+.conns__row:hover {
+  background: color-mix(in srgb, var(--line) 38%, transparent);
+}
+/* It goes away in a moment. */
+.conns__row--closed,
+.conns__row--closed :is(.conns__name, .conns__to) {
+  color: var(--soft);
+}
+.conns__row--closed .appicon {
+  opacity: 0.5;
+}
+
+.conns__app,
+.conns__whose {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+.conns .appicon {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: 0.93rem;
+}
+:root[data-spacing="compact"] .conns .appicon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.conns__name,
+.conns__to {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  max-width: 100%;
+  /* Easier to hit than its letters are high. */
+  margin: -3px 0;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conns__name {
+  font-weight: 520;
+}
+:is(.conns__name, .conns__to):hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+:is(.conns__name, .conns__to):focus-visible {
+  outline-offset: 0;
+}
+
+/* The host, what is known of it, and a ping that shows itself when it is needed. */
+.conns__host {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.8rem;
+  min-width: 0;
+  line-height: 1.3;
+}
+/* The end of a host's name says whose it is, so it is cut off at its start. */
+.conns__to {
+  justify-self: start;
+  direction: rtl;
+}
+.conns__quiet,
+.conns__place {
+  color: var(--soft);
+}
+.conns__place {
+  grid-area: 2 / 1;
+  overflow: hidden;
+  font-size: 0.92rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conns__place strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+:root[data-spacing="compact"] .conns :is(.conns__place, .conns__how) {
+  display: none;
+}
+.conns__ping {
+  grid-area: 1 / 2 / span 2;
+  min-height: 1.75rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+  background: none;
+  opacity: 0;
+}
+:root[data-spacing="compact"] .conns__ping {
+  grid-row: 1;
+}
+.conns__row:hover .conns__ping,
+.conns__ping:focus-visible,
+.conns__ping--done {
+  opacity: 1;
+}
+.conns__ping:hover {
+  border-color: var(--ink);
+}
+.conns__ping--done {
+  border-color: transparent;
+}
+/* Nothing can be pointed at without a click there. */
+@media (hover: none) {
+  .conns__ping {
+    opacity: 1;
+  }
+}
+
+.conns__how {
+  display: none;
+  color: var(--soft);
+  font-size: 0.92rem;
+}
+.conns :is(.conns__down, .conns__up, .conns__open) {
+  text-align: right;
+  white-space: nowrap;
+}
+.conns .rate,
+.conns__row .conns__open {
+  font-size: calc(1.2rem * var(--display-scale));
+}
+.conns__none .rate {
+  color: var(--soft);
+}
+.conns__more {
+  padding: 0.7rem var(--side) 1.2rem;
+}
+
+/* A column's name, which also puts the rows in its order. */
+.sorter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  min-height: 1.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--soft);
+}
+.sorter:hover,
+.sorter--on {
+  color: var(--ink);
+}
+.sorter svg {
+  opacity: 0;
+}
+.sorter:hover svg {
+  opacity: 0.5;
+}
+.sorter--on svg,
+.sorter--on:hover svg {
+  opacity: 1;
+}
+.sorter--asc svg {
+  rotate: 180deg;
+}
+/* The arrow stands before the name where names end at the right, so that they keep in line with the numbers. */
+.conns :is(.conns__down, .conns__up, .conns__open) .sorter {
+  flex-direction: row-reverse;
+}
+
+/* Under their app. */
+.conns--grouped :is(.conns__heads, .conns__row, .conns__group) {
+  grid-template-columns: minmax(0, 1fr) var(--port) var(--rest);
+}
+.conns--grouped .conns__heads .conns__who {
+  display: flex;
+  gap: 1.4rem;
+}
+.conns--grouped .conns__row .conns__host {
+  padding-left: 3.95rem;
+}
+.conns__group {
+  position: sticky;
+  z-index: 2;
+  top: var(--heads-h);
+  height: 2.9rem;
+  background: var(--water);
+}
+.split__body:has(> .conns--grouped) {
+  scroll-padding-top: 6.4rem;
+}
+.conns__fold {
+  display: flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.conns__fold::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.conns__fold:focus-visible {
+  outline: none;
+}
+.conns__fold:focus-visible::after {
+  outline: 2px solid var(--ink);
+  outline-offset: -3px;
+}
+.conns__fold svg {
+  transition: rotate 0.15s;
+}
+.conns__fold[aria-expanded="false"] svg {
+  rotate: -90deg;
+}
+.conns__group:hover {
+  background: color-mix(in srgb, var(--line) 38%, var(--water));
+}
+.conns__whose .conns__name {
+  font-weight: 600;
+}
+.conns__count {
+  flex: none;
+  color: var(--soft);
+}
+.conns__group .conns__down {
+  grid-column: -4;
+}
+.conns__group .conns__up {
+  grid-column: -3;
+}
+
+/* Less room: how a connection is made moves under its port. */
+@container sheet (max-width: 84rem) {
+  .conns {
+    --app: minmax(9rem, 13rem);
+    --port: 6.6rem;
+    --rest: var(--num) var(--num) var(--age);
+    --num: 6rem;
+  }
+  .conns :is(.conns__proto, .conns__state) {
+    display: none;
+  }
+  .conns__port {
+    display: grid;
+    line-height: 1.3;
+  }
+  .conns__row .conns__how {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+/* Less still: the host with its app under it. */
+@container sheet (max-width: 58rem) {
+  :root[data-spacing="compact"] .conns:not(.conns--grouped) {
+    --line-h: 2.8rem;
+  }
+  .conns__heads,
+  .conns__row {
+    grid-template-columns: minmax(0, 1fr) var(--port) var(--rest);
+  }
+  .conns__heads .conns__who {
+    display: flex;
+    gap: 1.4rem;
+  }
+  .conns:not(.conns--grouped) .conns__row .conns__who {
+    position: relative;
+    display: grid;
+    grid-template: "icon host" auto "icon name" auto / auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.8rem;
+    line-height: 1.3;
+  }
+  .conns:not(.conns--grouped) .conns__row :is(.conns__app, .conns__host) {
+    display: contents;
+  }
+  .conns:not(.conns--grouped) .conns__row .appicon {
+    grid-area: icon;
+  }
+  .conns:not(.conns--grouped) .conns__row :is(.conns__to, .conns__quiet) {
+    grid-area: host;
+    justify-self: start;
+  }
+  .conns:not(.conns--grouped) .conns__row .conns__name {
+    grid-area: name;
+    justify-self: start;
+    color: var(--soft);
+    font-size: 0.92rem;
+    font-weight: 400;
+  }
+  .conns:not(.conns--grouped) .conns__row .conns__place {
+    display: none;
+  }
+  .conns--grouped .conns__row .conns__host {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 1.6rem;
+  }
+  /* The names need the room, so it lies over their end. */
+  .conns__row .conns__ping {
+    position: absolute;
+    top: calc(50% - 0.875rem);
+    right: 0;
+    background: var(--water);
+  }
+}
+/* And only the speeds beside it. */
+@container sheet (max-width: 43rem) {
+  .conns {
+    --num: 5.4rem;
+  }
+  .conns__heads,
+  .conns__row,
+  .conns--grouped :is(.conns__heads, .conns__row, .conns__group) {
+    grid-template-columns: minmax(0, 1fr) var(--num) var(--num);
+    gap: 0 0.7rem;
+  }
+  .conns :is(.conns__port, .conns__open, .conns__word) {
+    display: none;
+  }
+  .conns__group .conns__down {
+    grid-column: -3;
+  }
+  .conns__group .conns__up {
+    grid-column: -2;
+  }
+}
+/* A small window with large text: one speed over the other, each with its colour. */
+@container sheet (max-width: 30rem) {
+  :root[data-spacing="compact"] .conns.conns {
+    --line-h: 3.2rem;
+  }
+  .conns__group {
+    height: var(--line-h);
+  }
+  .conns__row,
+  .conns--grouped :is(.conns__row, .conns__group) {
+    grid-template-columns: minmax(0, 1fr) var(--num);
+    align-content: center;
+  }
+  .conns__heads,
+  .conns--grouped .conns__heads {
+    display: flex;
+    gap: 0.9rem;
+  }
+  .conns__heads .conns__who {
+    display: contents;
+  }
+  .conns__heads .conns__down {
+    margin-left: auto;
+  }
+  .conns__heads .sorter:not(.sorter--on) svg {
+    display: none;
+  }
+  .conns :is(.conns__row, .conns__group) :is(.conns__who, .conns__whose) {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .conns :is(.conns__row, .conns__group) :is(.conns__down, .conns__up) {
+    grid-area: 1 / 2;
+    line-height: 1.25;
+  }
+  .conns :is(.conns__row, .conns__group) .conns__up {
+    grid-row: 2;
+  }
+  .conns :is(.conns__row, .conns__group) :is(.conns__down, .conns__up)::before {
+    content: "";
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.3rem;
+    margin-right: 0.45rem;
+    background: var(--down);
+    vertical-align: 0.25em;
+  }
+  .conns :is(.conns__row, .conns__group) .conns__up::before {
+    background: var(--up);
+  }
+}
+
+/* The way out: this PC, the router and the internet on a line, which is broken where the answers end. */
+.wayout {
+  display: grid;
+  grid-template-columns: auto 1fr 1.6fr;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wayout__stop {
+  position: relative;
+  display: grid;
+  justify-items: end;
+  padding-top: 1.25rem;
+  line-height: 1.3;
+}
+.wayout__stop:first-child {
+  justify-items: start;
+}
+/* The stop itself. */
+.wayout__stop::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--ground);
+}
+.wayout__stop:first-child::before {
+  right: auto;
+  left: 0;
+}
+/* And the way to it. */
+.wayout__stop + .wayout__stop::after {
+  content: "";
+  position: absolute;
+  top: calc(0.425rem - 1.5px);
+  right: 0.85rem;
+  left: 0;
+  height: 3px;
+  background: var(--ink);
+}
+.wayout__stop:nth-child(2)::after {
+  left: calc(-1 * (3.6rem - 0.85rem)) !important;
+}
+.wayout__stop--broken::before {
+  border-style: dotted;
+}
+.wayout__stop--broken + .wayout__stop::before {
+  border-color: var(--soft);
+}
+.wayout__stop.wayout__stop--broken::after {
+  background: linear-gradient(to right, var(--ink) 38%, transparent 38% 62%, var(--ink) 62%);
+}
+.wayout__stop.wayout__stop--unknown::before {
+  border-color: var(--soft);
+}
+.wayout__stop.wayout__stop--unknown::after {
+  background: repeating-linear-gradient(to right, var(--soft) 0 4px, transparent 4px 9px);
+}
+.wayout__ms {
+  font-size: calc(1.35rem * var(--display-scale));
+}
+
+.hour__graph {
+  display: block;
+  width: 100%;
+  height: 2.8rem;
+  border-bottom: 1px solid var(--soft);
+}
+.hour__graph path {
+  fill: var(--soft);
+  opacity: 0.55;
+}
+.hour__lost {
+  fill: var(--ink);
+}
+.hour__at {
+  fill: var(--ink);
+  opacity: 0.18;
+}
+.hour__says {
+  margin: 0.3rem 0 0;
+  color: var(--soft);
+}
+.drops {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (forced-colors: active) {
+  .wayout__stop::after {
+    forced-color-adjust: none;
+  }
+  .hour__graph path {
+    fill: GrayText;
+  }
+  .hour__lost {
+    fill: CanvasText;
+  }
+}

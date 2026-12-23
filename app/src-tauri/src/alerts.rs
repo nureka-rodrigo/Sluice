@@ -175,14 +175,6 @@ pub struct AlertsState {
 }
 
 impl AlertsState {
-    /// Whether a new-app alert names `app`.
-    pub fn has_new_app(&self, app: &str) -> bool {
-        self.lock()
-            .cache
-            .iter()
-            .any(|a| a.kind == AlertKind::NewApp && a.app == app)
-    }
-
     pub fn new(path: PathBuf) -> Self {
         let inner = Mutex::new(Inner {
             seen: load_json(&path),
@@ -511,12 +503,6 @@ pub fn alert_ignore(state: tauri::State<'_, AlertsState>, id: i64) {
 #[tauri::command]
 pub fn alerts_clear(state: tauri::State<'_, AlertsState>, shown: i64) {
     state.clear(shown);
-}
-
-/// The key of each path, to tell which limit is on the program of an alert.
-#[tauri::command]
-pub fn program_keys(apps: Vec<String>) -> Vec<String> {
-    apps.iter().map(|app| program(app)).collect()
 }
 
 /// Do not tell about unusual uploads by `app` again, in any version of it.

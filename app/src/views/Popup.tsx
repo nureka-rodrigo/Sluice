@@ -1,86 +1,110 @@
-// The quick popup from the tray icon: rates now and the three busiest apps.
+// The small window next to the clock: Now in small, with the apps that move the most.
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { formatRate } from "../format";
-import { lockdownText } from "../limits";
-import { lockdown, refreshLimits } from "../limitsStore";
-import { avatarLetter, topApps } from "../live";
-import { planOutlook } from "../plan";
+import { onCleanup, onMount, Show } from "solid-js";
+import Bed from "../Bed";
+import { CALL_KEY, writeCall, type Called } from "../call";
+import CutOff, { CutOffQuestion } from "../CutOff";
+import { formatBytes } from "../format";
+import { todayQuery, totals } from "../historyData";
+import { followLimits } from "../limitsStore";
+import { connected, followService, refills } from "../liveStore";
+import Message from "../Message";
+import { appsText, createNow } from "../nowApps";
+import NowRow from "../NowRow";
 import { planStatus, readPlanStatus } from "../planStore";
-import { popupTotals, popupWords } from "../popup";
-import { rateUnit } from "../rateUnitStore";
-import type { AppStat, DaemonStatus, Snapshot } from "../types";
+import Rate from "../Rate";
+import { followServiceState } from "../serviceStore";
+import Stage from "../Stage";
+import { createHistory } from "../useHistory";
+
+/** Seconds of the past, as many as there is room for. */
+const PAST_S = 40;
+
+/** Goes on in the main window, at the page of an app if there is one to show. */
+function open(at?: Called): void {
+  try {
+    if (at) localStorage.setItem(CALL_KEY, writeCall(at, Date.now()));
+  } catch {
+    // Then the window opens where it was.
+  }
+  void invoke("open_main_window").then(() => invoke("close_popup"));
+}
 
 export default function Popup() {
-  const [status, setStatus] = createSignal<DaemonStatus | null>(null);
-  // `null` until the service has sent a second of traffic: none yet is not no traffic.
-  const [apps, setApps] = createSignal<AppStat[] | null>(null);
-  const totals = () => popupTotals(apps() ?? []);
-  const rate = (bytes: number) => formatRate(bytes, rateUnit());
-  const open = () => void invoke("open_main_window").then(() => invoke("close_popup"));
+  followService();
+  followServiceState(() => false);
+  followLimits();
+  const { streams, rates, sums, scene, claims } = createNow(PAST_S);
+  const today = createHistory(() => (connected() && planStatus() === null ? { key: "today", build: todayQuery } : null));
+  const used = () => {
+    const reply = today.data();
+    if (reply === null) return null;
+    const { up, down } = totals(reply);
+    return formatBytes(up + down);
+  };
 
   onMount(() => {
-    // The popup is built anew each time it opens, so one read is enough.
-    void readPlanStatus(true);
-    void refreshLimits();
-    const listening: Promise<UnlistenFn>[] = [
-      listen<DaemonStatus>("daemon-status", (e) => {
-        setStatus(e.payload);
-        if (e.payload.state !== "connected") setApps(null);
-        else void refreshLimits();
-      }),
-      listen<Snapshot>("snapshot", (e) => setApps(e.payload.apps)),
-    ];
-    // Only if no event has said yet.
-    invoke<DaemonStatus>("daemon_status").then((s) => status() === null && setStatus(s), () => {});
-    const escape = (e: KeyboardEvent) => e.key === "Escape" && void invoke("close_popup");
+    void readPlanStatus();
+    // A question and a gate that is dragged take it for themselves.
+    const escape = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("dialog[open]") && void invoke("close_popup");
     window.addEventListener("keydown", escape);
-    onCleanup(() => {
-      window.removeEventListener("keydown", escape);
-      for (const l of listening) l.then((unlisten) => unlisten(), () => {});
-    });
+    onCleanup(() => window.removeEventListener("keydown", escape));
   });
 
   return (
-    <main class="popup" aria-label="Sluice">
-      <Switch>
-        <Match when={status() === null || (status()?.state === "connected" && apps() === null)}>
-          <p class="popup__note">Connecting to the Sluice service.</p>
-        </Match>
-        <Match when={status()?.state !== "connected"}>
-          <p class="popup__note" role="status">{popupWords(status()!)}</p>
-        </Match>
-        <Match when={true}>
-          <dl class="popup__rates">
-            <div class="popup__rate popup__rate--down">
-              <dt>Download</dt>
-              <dd>{rate(totals().down)}</dd>
-            </div>
-            <div class="popup__rate popup__rate--up">
-              <dt>Upload</dt>
-              <dd>{rate(totals().up)}</dd>
-            </div>
-          </dl>
-          <ul class="popup__apps">
-            <For each={topApps(apps() ?? [], 3)} fallback={<li class="popup__note">No app is using the network.</li>}>
-              {(a) => (
-                <li class="popup__app">
-                  <span class="avatar" aria-hidden="true">{avatarLetter(a.name)}</span>
-                  <span class="popup__name">{a.name}</span>
-                  <span class="popup__speeds">
-                    <span class="popup__down">↓ {rate(a.rate.down_bps)}</span>
-                    <span class="popup__up">↑ {rate(a.rate.up_bps)}</span>
-                  </span>
-                </li>
+    <div class="win win--popup">
+      <main class="view">
+        <h1 class="unseen">Sluice</h1>
+        <div class="view__head">
+          <p class="pop__totals">
+            <Show when={connected()}>
+              <Rate bps={sums().down_bps} way="down" />
+              <Rate bps={sums().up_bps} way="up" />
+            </Show>
+          </p>
+          <div class="view__land onland">
+            <button type="button" class="do pop__open" onClick={() => open()}>
+              Open Sluice
+            </button>
+          </div>
+        </div>
+        <Stage
+          scene={scene()}
+          label="Apps"
+          gates
+          claims={claims()}
+          set={`${refills()}`}
+          all={[]}
+          heads={[]}
+          count={connected() ? appsText(claims().length) : ""}
+          over={<Bed />}
+          onPick={(app) => app && open({ app, name: streams().get(app)?.name ?? "" })}
+          onMore={() => open()}
+        >
+          {(spot) => <NowRow spot={spot} rate={rates().get(spot.key)} stream={streams().get(spot.key)} onOpen={(app, name) => open({ app, name })} />}
+        </Stage>
+        <div class="view__foot">
+          <p class="pop__used">
+            <Show
+              when={planStatus()}
+              fallback={
+                <Show when={used()}>
+                  Used today <span class="flow">{used()}</span>
+                </Show>
+              }
+            >
+              {(plan) => (
+                <>
+                  Plan <span class="flow">{formatBytes(plan().up + plan().down)} of {formatBytes(plan().allowance)}</span>
+                </>
               )}
-            </For>
-          </ul>
-        </Match>
-      </Switch>
-      <Show when={lockdownText(lockdown())}>{(text) => <p class="popup__note" role="status">{text()}</p>}</Show>
-      <Show when={planStatus()}>{(p) => <p class="popup__note">{planOutlook(p())}</p>}</Show>
-      <button type="button" class="btn btn--tonal popup__open" onClick={open}>Open Sluice</button>
-    </main>
+            </Show>
+          </p>
+          <CutOff />
+        </div>
+      </main>
+      <Message />
+      <CutOffQuestion />
+    </div>
   );
 }
