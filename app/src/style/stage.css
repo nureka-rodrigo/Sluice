@@ -6,6 +6,25 @@
   background: linear-gradient(to right, var(--water) calc(var(--sea) + var(--wall)), var(--land) 0);
   user-select: none;
 }
+/* The wall goes on where the stage begins and ends. Scaled like that the two would not quite meet, and
+   leave a crack in it. */
+.view:has(> .stage)::before,
+.view:has(> .stage)::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  grid-row: 2 / 3;
+  top: -2px;
+  left: var(--sea);
+  width: var(--wall);
+  height: 4px;
+  background: var(--ink);
+  pointer-events: none;
+}
+.view:has(> .stage)::after {
+  top: auto;
+  bottom: -2px;
+}
 .stage--table {
   overflow-y: auto;
   overflow-x: hidden;
