@@ -52,7 +52,9 @@ test("the last hour in words", () => {
 
 test("one minute of the hour in words", () => {
   const list = [minute(3540, 12, 2, 200), minute(3480, 12, 0, 120), minute(3420, 12, 12, 0)];
-  const clock = (at: number) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  // 24 hours whatever the PC is set to, as everywhere in Sluice.
+  const two = (n: number) => String(n).padStart(2, "0");
+  const clock = (at: number) => `${two(new Date(at * 1000).getHours())}:${two(new Date(at * 1000).getMinutes())}`;
   assert.equal(minuteText(list, 59, 3599), `${clock(3540)}: 20 ms, 2 of 12 lost`);
   assert.equal(minuteText(list, 58, 3599), `${clock(3480)}: 10 ms`);
   assert.equal(minuteText(list, 57, 3599), `${clock(3420)}: no answer`);
