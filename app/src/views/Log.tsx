@@ -7,13 +7,14 @@ import { alerts, clearAlerts, ignoreAlert, muteApp, muted, news, seeAll, unmuteP
 import AppIcon from "../AppIcon";
 import { BedNote } from "../Bed";
 import { createClock } from "../clock";
+import { giveFocus } from "../focus";
 import { formatClock } from "../format";
 import { canChange, limitNow, moveTo } from "../gateStore";
 import { CloseIcon, GlobeIcon, WarningIcon, WifiIcon } from "../icons";
 import { limitable } from "../limits";
 import { byDay, kindCounts, LOG_KINDS, logTitle, pickAlerts, wordsOf, type LogKind } from "../logDays";
 import Picks from "../Picks";
-import { go, openApp, query, setQuery } from "../place";
+import { openApp, query, setQuery, showSetting } from "../place";
 import Question from "../Question";
 import { createReach } from "../reach";
 import Split, { Pane } from "../Split";
@@ -53,7 +54,7 @@ export default function Log() {
     const at = rows().indexOf((e.currentTarget as HTMLElement).closest<HTMLElement>(".log__one")!);
     await action();
     const left = rows();
-    (left[Math.min(at, left.length - 1)]?.querySelector<HTMLElement>(".log__remove") ?? list).focus();
+    giveFocus(left[Math.min(at, left.length - 1)]?.querySelector<HTMLElement>(".log__remove") ?? list);
   };
   const showAll = () => {
     setKind("all");
@@ -88,7 +89,7 @@ export default function Log() {
           </Show>
           <Pane>
             <p class="note">Alerts stay here for 31 days, whether or not Windows shows them.</p>
-            <button type="button" class="link" onClick={() => go("settings")}>
+            <button type="button" class="link" onClick={() => showSetting("notifications")}>
               Choose what Windows shows
             </button>
             <Show when={alerts().length > 0}>

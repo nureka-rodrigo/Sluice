@@ -102,6 +102,12 @@ function fontOf(choice: string): Font {
 
 const oneOf = <T extends string>(all: readonly T[], v: unknown, other: T): T => (all.includes(v as T) ? (v as T) : other);
 
+/** The colours of a look, in words. */
+export function themeWords(look: Look): string {
+  const theme = look.theme === "own" ? "Your own colours" : themeOf(look.theme).name;
+  return `${theme}, ${look.mode === "windows" ? "light or dark as in Windows" : look.mode}`;
+}
+
 function sizeOf(v: unknown): number {
   if (typeof v !== "number" || !Number.isFinite(v)) return DEFAULT_LOOK.size;
   return Math.min(SIZE.most, Math.max(SIZE.least, Math.round(v / SIZE.step) * SIZE.step));

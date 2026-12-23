@@ -1,6 +1,7 @@
 // A screen that is a list on the water, with what goes with it on the bank. Both scroll on their own.
 import { Show, type JSX } from "solid-js";
 import { covered } from "./place";
+import type { SettingId } from "./settingList";
 
 interface Props {
   title: string;
@@ -42,9 +43,9 @@ export default function Split(props: Props) {
 }
 
 /** One matter on the bank. */
-export function Pane(props: { title?: string; children: JSX.Element }) {
+export function Pane(props: { title?: string; setting?: SettingId; children: JSX.Element }) {
   return (
-    <section class="pane" aria-label={props.title}>
+    <section class="pane" aria-label={props.title} data-setting={props.setting}>
       <Show when={props.title}>
         <h2 class="pane__title">{props.title}</h2>
       </Show>

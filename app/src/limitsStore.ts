@@ -1,6 +1,7 @@
 // The limits as Solid signals, and the Tauri calls around them.
 import { invoke } from "@tauri-apps/api/core";
 import { createSignal } from "solid-js";
+import { keepFocus } from "./focus.ts";
 import { blockDidNothing, capDidNothing, changeFailed, limitOf, lockdownFailed, profileFailed, promptFailed, type LockdownView } from "./limits.ts";
 import { waitingText } from "./schedule.ts";
 import { showToast } from "./toastStore.ts";
@@ -45,6 +46,7 @@ export async function changeLimit(
   done?: { text: string; undo: () => void },
 ): Promise<boolean> {
   if (pending() !== null) return false;
+  const backToIt = keepFocus();
   setPending("app" in change ? change.app : change.kind);
   try {
     const result = await invoke<Elevated>("limits_change", { change }).catch(
@@ -93,5 +95,6 @@ export async function changeLimit(
     return true;
   } finally {
     setPending(null);
+    backToIt();
   }
 }

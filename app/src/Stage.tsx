@@ -14,7 +14,7 @@ import Picture from "./picture/Picture";
 import { layRows, MOST_LANES, rowMiddle } from "./picture/rows";
 import type { Scene } from "./picture/scene";
 import { keepPlaces } from "./picture/table";
-import { covered, iconsOnly, opened } from "./place";
+import { covered, iconsOnly, opened, setListed } from "./place";
 
 /** Gates fall one after another when everything is cut off. */
 const FALL_MS = 55;
@@ -113,6 +113,9 @@ export default function Stage(props: Props) {
     const next = props.all.map((r) => r.app);
     return bank.there() ? keepPlaces(was, next) : next;
   }, []);
+  // What Find need not offer, as it is right here. Those that found no room can be gone to by it.
+  createEffect(() => setListed(new Set(props.gates ? keys() : [])));
+  onCleanup(() => setListed(new Set<string>()));
   const nameOf = createMemo(() => new Map([...lanes().list, ...props.all].map((a) => [a.app, a.name])));
   const more = () => (table() ? 0 : props.claims.length - lanes().list.length);
 

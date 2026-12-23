@@ -4,30 +4,19 @@ import { news } from "./alertsStore";
 import AppPage from "./AppPage";
 import { CutOffQuestion } from "./CutOff";
 import Find from "./Find";
-import { AppearanceIcon, BankIcon, ConnectionsIcon, HistoryIcon, LimitsIcon, LiveIcon, LogIcon, SettingsIcon } from "./icons";
+import { AppearanceIcon, BankIcon, SCREEN_ICONS } from "./icons";
 import { limits } from "./limitsStore";
 import LookPanel from "./LookPanel";
 import Message from "./Message";
-import { covered, fold, folds, go, iconsOnly, lookOpen, opened, screen, setLookOpen, type Screen } from "./place";
+import { covered, fold, folds, go, iconsOnly, lookOpen, opened, screen, setLookOpen } from "./place";
+import { SCREENS, type Screen } from "./screens";
 import Strip from "./Strip";
 
-interface Entry {
-  screen: Screen;
-  label: string;
-  Icon: typeof LiveIcon;
-  /** A number beside it, and what it counts. */
-  count?: () => number;
-  counts?: string;
-}
-
-const SCREENS: Entry[] = [
-  { screen: "now", label: "Now", Icon: LiveIcon },
-  { screen: "history", label: "History", Icon: HistoryIcon },
-  { screen: "connections", label: "Connections", Icon: ConnectionsIcon },
-  { screen: "limits", label: "Limits", Icon: LimitsIcon, count: () => limits()?.rules.length ?? 0, counts: "set" },
-  { screen: "log", label: "Log", Icon: LogIcon, count: () => news().length, counts: "new" },
-  { screen: "settings", label: "Settings", Icon: SettingsIcon },
-];
+/** The number beside a screen, and what it counts. */
+const COUNTS: Partial<Record<Screen, { of: () => number; what: string }>> = {
+  limits: { of: () => limits()?.rules.length ?? 0, what: "set" },
+  log: { of: () => news().length, what: "new" },
+};
 
 export default function Shell(props: { children: JSX.Element }) {
   return (
@@ -38,17 +27,18 @@ export default function Shell(props: { children: JSX.Element }) {
           <nav class="bar__screens" aria-label="Screens">
             <For each={SCREENS}>
               {(s) => {
-                const count = () => s.count?.() ?? 0;
+                const Icon = SCREEN_ICONS[s.screen];
+                const count = () => COUNTS[s.screen]?.of() ?? 0;
                 return (
                   <button
                     type="button"
                     class="tab"
                     aria-current={screen() === s.screen ? "page" : undefined}
-                    aria-label={count() > 0 ? `${s.label}, ${count()} ${s.counts}` : s.label}
+                    aria-label={count() > 0 ? `${s.label}, ${count()} ${COUNTS[s.screen]?.what}` : s.label}
                     title={s.label}
                     onClick={() => go(s.screen)}
                   >
-                    <s.Icon class="tab__icon" size={20} />
+                    <Icon class="tab__icon" size={20} />
                     <span class="tab__label">{s.label}</span>
                     <Show when={count() > 0}>
                       <span class="tab__count">{count() > 99 ? "99+" : count()}</span>

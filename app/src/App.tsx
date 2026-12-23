@@ -1,13 +1,10 @@
-import { createEffect, Match, onCleanup, onMount, Switch, type JSX } from "solid-js";
+import { createEffect, Match, onCleanup, onMount, Switch } from "solid-js";
 import { watchAlerts } from "./alertsStore";
 import { refreshLimits, setLimits } from "./limitsStore";
 import { connected, followService } from "./liveStore";
-import { shown } from "./look/lookStore";
 import { screen } from "./place";
-import { act, busy, followServiceState, last, service } from "./serviceStore";
+import { followServiceState } from "./serviceStore";
 import Shell from "./Shell";
-import { applyTheme } from "./theme";
-import { setTheme } from "./themeStore";
 import Connections from "./views/Connections";
 import History from "./views/History";
 import Limits from "./views/Limits";
@@ -32,12 +29,6 @@ export default function App() {
     onCleanup(() => clearInterval(timer));
   });
 
-  // The screens that are still the old ones take their colours from the old theme.
-  createEffect(() => {
-    applyTheme(shown().mode);
-    setTheme(shown().mode);
-  });
-
   return (
     <Shell>
       <Switch>
@@ -57,14 +48,10 @@ export default function App() {
           <Log />
         </Match>
         <Match when={screen() === "settings"}>
-          <Old>
-            <Settings service={service()} busy={busy()} last={last()} inTauri onAction={(action, shown) => void act(action, shown)} />
-          </Old>
+          <Settings />
         </Match>
       </Switch>
     </Shell>
   );
 }
-
-const Old = (props: { children: JSX.Element }) => <div class="content old">{props.children}</div>;
 

@@ -200,9 +200,60 @@
   --thumb: var(--land-soft);
 }
 
-/* The old screens, until each is redone. */
-.old {
-  width: var(--sea);
-  height: 100%;
-  overflow: auto;
+
+/* What Find can lead to, under the field. */
+.finder {
+  position: relative;
+  width: 100%;
+}
+.jumps {
+  position: absolute;
+  z-index: 9;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 0.3rem 0;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--land);
+  list-style: none;
+}
+.jumps__one {
+  display: grid;
+  grid-template-columns: 1.7rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+}
+.jumps__one:hover {
+  background: color-mix(in srgb, var(--line) 45%, transparent);
+}
+.jumps__one--next {
+  background: color-mix(in srgb, var(--line) 75%, transparent);
+  box-shadow: inset 4px 0 var(--ink);
+}
+.jumps__name {
+  overflow-wrap: anywhere;
+  font-weight: 520;
+  line-height: 1.25;
+}
+.jumps__under {
+  color: var(--soft);
+}
+.jumps__sign {
+  display: grid;
+  place-items: center;
+}
+.jumps .appicon {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+@media (forced-colors: active) {
+  .jumps__one--next {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }

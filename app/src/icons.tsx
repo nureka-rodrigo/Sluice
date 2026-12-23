@@ -2,6 +2,7 @@
 // (docs/design/2026-12-17-dashboard-mockup.png): a 24 px grid, 2 px round
 // strokes, drawn in `currentColor`. Add new glyphs here in the same style.
 import type { JSX } from "solid-js";
+import type { Screen } from "./screens";
 
 type IconProps = { class?: string; size?: number };
 
@@ -224,3 +225,13 @@ export const UpdateIcon = icon(() => (
 
 /** Three lines: collapse or expand the sidebar. */
 export const MenuIcon = icon(() => <path d="M4 6h16M4 12h16M4 18h16" />);
+
+/** What stands for each screen where its name has no room. */
+export const SCREEN_ICONS: Record<Screen, typeof LiveIcon> = {
+  now: LiveIcon,
+  history: HistoryIcon,
+  connections: ConnectionsIcon,
+  limits: LimitsIcon,
+  log: LogIcon,
+  settings: SettingsIcon,
+};

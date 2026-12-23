@@ -5,6 +5,7 @@ import { lockdownText } from "./limits";
 import { changeLimit, confirmLockdown, limits, lockdown, pending, setConfirmLockdown } from "./limitsStore";
 import { covered, iconsOnly } from "./place";
 import Question from "./Question";
+import { service } from "./serviceStore";
 
 const cut = (on: boolean) => void changeLimit({ kind: "lockdown", on }, "");
 
@@ -17,16 +18,18 @@ export default function CutOff() {
       <Show
         when={said()}
         fallback={
-          <button
-            type="button"
-            class="do do--limit cutoff__all"
-            title={iconsOnly() ? "Cut everything off" : undefined}
-            aria-haspopup="dialog"
-            disabled={limits() === null || pending() !== null}
-            onClick={() => setConfirmLockdown(true)}
-          >
-            <Words>Cut everything off</Words>
-          </button>
+          <Show when={service() !== "not_installed"}>
+            <button
+              type="button"
+              class="do do--limit cutoff__all"
+              title={iconsOnly() ? "Cut everything off" : undefined}
+              aria-haspopup="dialog"
+              disabled={limits() === null || pending() !== null}
+              onClick={() => setConfirmLockdown(true)}
+            >
+              <Words>Cut everything off</Words>
+            </button>
+          </Show>
         }
       >
         <p class="cutoff__said" role="status">{said()}</p>
@@ -68,6 +71,7 @@ export function CutOffQuestion() {
       open={confirmLockdown()}
       title="Cut everything off?"
       yes="Cut everything off"
+      gate
       onYes={() => cut(true)}
       onClose={() => setConfirmLockdown(false)}
     >

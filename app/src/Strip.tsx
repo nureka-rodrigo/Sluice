@@ -14,8 +14,8 @@ export default function Strip() {
     // Once per launch, and only if the user switched it on.
     if (autoCheck()) checkOnOpen().then((version) => alive && setOffer(version), () => {});
   });
-  // The screens that show nothing without the service say it where the rest would be.
-  const note = () => (screen() === "log" || screen() === "settings" ? serviceNote() : null);
+  // The other screens say it where the rest would be. The log is there without the service too.
+  const note = () => (screen() === "log" ? serviceNote() : null);
   return (
     <div class="strips">
       <Show when={note()}>

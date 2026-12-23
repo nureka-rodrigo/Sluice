@@ -1,6 +1,7 @@
 // The Sluice service in Windows' eyes, and the buttons that set it up, start or stop it.
 import { invoke } from "@tauri-apps/api/core";
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { keepFocus } from "./focus.ts";
 import { connected, status } from "./liveStore.ts";
 import { bannerFor, type Banner } from "./serviceBanner.ts";
 import { clearsResult, type ServiceAction } from "./settings.ts";
@@ -24,7 +25,7 @@ async function look(): Promise<void> {
 }
 
 /** Runs one of the service's own commands as administrator. A second click while one runs does nothing. */
-export async function act(action: ElevatedAction, shown: ServiceAction): Promise<void> {
+export async function act(action: ElevatedAction, shown: ServiceAction, backToIt = keepFocus()): Promise<void> {
   if (busy() !== null) return;
   setBusy(action);
   setLast(null);
@@ -37,6 +38,7 @@ export async function act(action: ElevatedAction, shown: ServiceAction): Promise
   // Looked at before anything can clear the message of this run.
   await look();
   settling = false;
+  backToIt();
 }
 
 /** Why there is no traffic to see and what can be done, or `null` while there is. */

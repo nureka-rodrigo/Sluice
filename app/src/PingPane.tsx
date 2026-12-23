@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createSignal, For, Show } from "solid-js";
 import { dropoutText, hourPath, hourText, links, lostMinutes, minuteText, msText, type Link } from "./ping";
 import { followPing, ping, readPing } from "./pingStore";
+import { SETTINGS } from "./settingList";
 import { Pane } from "./Split";
 import Toggle from "./Toggle";
 
@@ -32,7 +33,7 @@ export default function PingPane() {
   };
 
   return (
-    <Pane title="Connection quality">
+    <Pane title={SETTINGS.ping.label} setting="ping">
       <Toggle
         label="Watch the connection"
         note="Pings your router and 1.1.1.1, a Cloudflare server, every 5 seconds while Sluice is open or in the tray. While it is off, nothing is sent."

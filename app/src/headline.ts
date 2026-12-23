@@ -27,7 +27,7 @@ export function headline(parts: Part[], quiet = 0): string {
 export function resting(service: ServiceState | null): string {
   switch (service) {
     case "not_installed":
-      return "Sluice is not set up yet";
+      return "Set up Sluice to see your traffic";
     case "stopped":
       return "Sluice is stopped";
     case "starting":

@@ -39,7 +39,7 @@ export default function Profiles() {
   ];
 
   return (
-    <Pane title="Profiles">
+    <Pane title="Profiles" setting="profiles">
       <p class="note">Keep your limits as a set, and switch by hand or when you join a network. Blocks made for new programs stay as they are.</p>
       <Show when={profiles().length > 0}>
         <ul class="profiles">

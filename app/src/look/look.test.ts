@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_LOOK, LOOK_KEY, OLD_THEME_KEY, parseLook, readLook, resolve, saveLook, type Look } from "./look.ts";
+import { DEFAULT_LOOK, LOOK_KEY, OLD_THEME_KEY, parseLook, readLook, resolve, saveLook, themeWords, type Look } from "./look.ts";
 import { ownPalette } from "./own.ts";
 import { THEMES, themeOf } from "./themes.ts";
 
@@ -127,4 +127,10 @@ test("the bank shows names unless only icons were asked for", () => {
   assert.equal(parseLook(null, null).bank, "names");
   assert.equal(parseLook('{"bank":"icons"}', null).bank, "icons");
   assert.equal(parseLook('{"bank":"nothing"}', null).bank, "names");
+});
+
+test("a look is told by its theme and whether it is light or dark", () => {
+  assert.equal(themeWords(DEFAULT_LOOK), "Estuary, light or dark as in Windows");
+  assert.equal(themeWords({ ...DEFAULT_LOOK, theme: "dusk", mode: "dark" }), "Dusk, dark");
+  assert.equal(themeWords({ ...DEFAULT_LOOK, theme: "own", mode: "light" }), "Your own colours, light");
 });

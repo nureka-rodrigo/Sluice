@@ -15,6 +15,7 @@ import "./style/split.css";
 import "./style/connections.css";
 import "./style/limits.css";
 import "./style/log.css";
+import "./style/settings.css";
 import "./style/about.css";
 import "./style/look.css";
 import { keepsNativeMenu } from "./contextMenu";

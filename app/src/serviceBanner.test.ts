@@ -25,43 +25,52 @@ test("a status that is not known yet shows no banner", () => {
   assert.equal(bannerFor({ status: null, service: null, busy: null, last: null }), null);
 });
 
-test("a version mismatch keeps its text and offers nothing", () => {
+test("a service that is older than the window can be updated", () => {
   const b = bannerFor({ status: MISMATCH, service: "running", busy: null, last: null });
-  assert.equal(
-    b?.text,
-    "Sluice service 0.1.0 (protocol 4) does not match this app 0.1.0 (protocol 7). Run the same build of both.",
-  );
-  assert.equal(b?.action, null);
+  assert.equal(b?.text, "The service is older than this version of Sluice. Update it to see your traffic.");
+  assert.deepEqual(b?.action, { kind: "setup", label: "Update the service", busy: false });
+  assert.deepEqual(bannerFor({ status: MISMATCH, service: "running", busy: "setup", last: null })?.action, { kind: "setup", label: "Updating", busy: true });
+  const refused = bannerFor({ status: MISMATCH, service: "running", busy: null, last: { action: "setup", result: { result: "cancelled" } } });
+  assert.equal(refused?.text, "The update was cancelled. Sluice cannot show live traffic without it.");
+  assert.equal(refused?.action?.label, "Update the service");
+});
+
+test("a service that is newer than the window is left alone", () => {
+  const newer: DaemonStatus = { ...MISMATCH, daemon_protocol: 9 };
+  assert.deepEqual(bannerFor({ status: newer, service: "running", busy: null, last: null }), {
+    text: "This window is older than the service. Quit Sluice and open it again, or install the newest version.",
+    action: null,
+  });
 });
 
 test("a missing service offers Set up and says why it asks for administrator rights", () => {
   const b = banner("not_installed");
   assert.equal(
     b?.text,
-    "Sluice needs its background service to see per-app traffic. Windows will ask for administrator rights once to install it.",
+    "Sluice counts what each app sends and receives with a small service in the background. Windows asks for administrator rights once, to install it.",
   );
   assert.deepEqual(b?.action, { kind: "setup", label: "Set up", busy: false });
 });
 
 test("a stopped service offers Start", () => {
   const b = banner("stopped");
-  assert.equal(b?.text, "The Sluice service is installed but stopped.");
+  assert.equal(b?.text, "Nothing is measured while the service is stopped.");
   assert.deepEqual(b?.action, { kind: "start", label: "Start", busy: false });
 });
 
 test("a service on its way up or down offers nothing", () => {
-  assert.deepEqual(banner("starting"), { text: "The Sluice service is starting.", action: null });
-  assert.deepEqual(banner("stopping"), { text: "The Sluice service is stopping.", action: null });
+  assert.deepEqual(banner("starting"), { text: "The service is starting.", action: null });
+  assert.deepEqual(banner("stopping"), { text: "The service is stopping.", action: null });
 });
 
 test("a running service that is not connected yet says it is connecting", () => {
-  assert.deepEqual(banner("running"), { text: "Connecting to the Sluice service.", action: null });
+  assert.deepEqual(banner("running"), { text: "Connecting to the service.", action: null });
 });
 
-test("an unreadable service state keeps the generic text and offers nothing", () => {
+test("an unreadable service state offers nothing", () => {
   for (const service of ["unknown", null] as const) {
     assert.deepEqual(banner(service), {
-      text: "Sluice service is not running (start sluiced as administrator)",
+      text: "Sluice cannot reach its service.",
       action: null,
     });
   }
@@ -115,7 +124,7 @@ test("a start whose installed exe is gone offers Set up, which puts it back", ()
 test("an old result is not shown once the service has moved on", () => {
   // Setup was cancelled earlier, but the service is now starting.
   const b = banner("starting", { last: { action: "setup", result: { result: "cancelled" } } });
-  assert.equal(b?.text, "The Sluice service is starting.");
+  assert.equal(b?.text, "The service is starting.");
 });
 
 test("no banner text contains a semicolon", () => {

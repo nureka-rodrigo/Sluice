@@ -6,7 +6,7 @@ import type { Elevated, ElevatedAction, ServiceState } from "./types";
 export type ServiceAction = "setup" | "start" | "stop" | "repair" | "uninstall";
 
 /** How long history is kept. Mirrors MINUTE_RETENTION_DAYS (31) and DAY_RETENTION_DAYS (730) in sluice-store. */
-export const RETENTION_TEXT = "Per-minute detail is kept 31 days and per-day totals 2 years.";
+export const RETENTION_TEXT = "Sluice keeps every minute for 31 days and every day for 2 years.";
 
 /** Where history lives. It is locked to administrators, so this is shown as text, not a link. */
 export const DATA_FOLDER_TEXT = "%ProgramData%\\Sluice";
@@ -19,9 +19,9 @@ export function startupNote(keepInTray: boolean): string {
 /** Under the tray switch. */
 export const TRAY_HELPER = "Sluice stays next to the clock when you close the window. Turn this off and closing quits.";
 
-/** The question under "Remove the Sluice service?". */
-export function uninstallText(blocks: boolean): string {
-  return `Sluice will stop recording until you set it up again.${blocks ? " Blocks and caps are lifted." : ""}`;
+/** What uninstalling the service means. */
+export function uninstallText(limited: boolean): string {
+  return `Nothing is measured until you set it up again${limited ? ", and all your limits are lifted" : ""}.`;
 }
 
 /** The service state in words, and the buttons that fit it. Pending and unknown states offer none. */

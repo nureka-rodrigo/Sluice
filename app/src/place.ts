@@ -1,10 +1,13 @@
 // Where the user is: the screen, what is open on the bank, and what they are looking for.
 import { batch, createSignal } from "solid-js";
+import { giveFocus } from "./focus";
 import { list } from "./historyStore";
 import { lockdown } from "./limitsStore";
 import { changeLook, look } from "./look/lookStore";
+import type { Screen } from "./screens";
+import { SETTINGS, type SettingId } from "./settingList";
 
-export type Screen = "now" | "history" | "connections" | "limits" | "log" | "settings";
+export type { Screen };
 
 export const [screen, setScreen] = createSignal<Screen>("now");
 /** What was typed into Find. It narrows the screen. */
@@ -19,6 +22,9 @@ const [opened, setOpened] = createSignal<{ app: string; name: string } | null>(n
 export { opened };
 /** What the focus goes back to. */
 let opener: HTMLElement | null = null;
+
+/** The apps that the bank lists by itself. Find has no need to offer them once more. */
+export const [listed, setListed] = createSignal<ReadonlySet<string>>(new Set());
 
 /** Turns the bank into the page of an app. The row of all the small ones has none. */
 export function openApp(app: string, name: string): void {
@@ -35,7 +41,7 @@ export function openApp(app: string, name: string): void {
 export function closeApp(): void {
   if (opened() === null) return;
   setOpened(null);
-  opener?.focus({ preventScroll: true });
+  giveFocus(opener);
 }
 
 /** Puts the keyboard into Find. With only icons on the bank this is what brings the field. */
@@ -75,8 +81,37 @@ export function go(to: Screen): void {
     if (to !== screen()) setQuery("");
     setScreen(to);
   });
-  // What was clicked may be gone with its screen. The keyboard goes on from the tabs.
+  // What was clicked may be gone with its screen.
+  queueMicrotask(() => giveFocus(null));
+}
+
+const POINTED_MS = 1800;
+const CONTROLS = "input:not(:disabled), select:not(:disabled)";
+
+/** Goes to where a setting is, and points it out. */
+export function showSetting(id: SettingId): void {
+  const { where } = SETTINGS[id];
+  setQuery("");
+  setFinding(false);
+  if (where === "look") {
+    // The way back from there is to the button that opens it.
+    document.querySelector<HTMLElement>(".bar__look")?.focus();
+    setLookOpen(true);
+  } else {
+    setLookOpen(false);
+    go(where);
+  }
   queueMicrotask(() => {
-    if (document.activeElement === document.body) document.querySelector<HTMLElement>('.tab[aria-current="page"]')?.focus();
+    const place = document.querySelector<HTMLElement>(`[data-setting="${id}"]`);
+    if (!place) return;
+    place.scrollIntoView({ block: "center" });
+    // One in a dialog that is closed cannot take the keyboard.
+    const controls = [...place.querySelectorAll<HTMLElement>(CONTROLS)].filter((c) => c.checkVisibility());
+    const control = controls.find((c) => c.matches("[type=radio]:checked")) ?? controls[0];
+    // Never to a button: what led here may be a key that is still down.
+    if (!control) place.tabIndex = -1;
+    (control ?? place).focus({ preventScroll: true });
+    place.classList.add("pointed");
+    setTimeout(() => place.classList.remove("pointed"), POINTED_MS);
   });
 }

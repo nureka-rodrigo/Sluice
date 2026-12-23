@@ -9,6 +9,8 @@ import { ownPalette } from "./look/own";
 import { THEMES, type Palette } from "./look/themes";
 import { setLookOpen } from "./place";
 import { chooseRateUnit, rateUnit } from "./rateUnitStore";
+import type { SettingId } from "./settingList";
+import ThemePicture from "./ThemePicture";
 
 const MODES: { value: ModeChoice; label: string }[] = [
   { value: "windows", label: "Match Windows" },
@@ -56,7 +58,7 @@ export default function LookPanel() {
   });
   const own = () => look().theme === "own";
   return (
-    <aside class="look onland" ref={panel} role="dialog" aria-label="Look" tabindex={-1}>
+    <aside class="look onland" ref={panel} role="dialog" aria-label="Look" tabindex={-1} data-setting="look">
       <div class="look__head">
         <h2 class="look__title">Look</h2>
         <button type="button" class="plain" aria-label="Close" onClick={close}>
@@ -64,7 +66,7 @@ export default function LookPanel() {
         </button>
       </div>
       <div class="look__body">
-        <Part title="Theme">
+        <Part title="Theme" setting="theme">
           <div class="themes" role="radiogroup" aria-label="Theme">
             <For each={THEMES}>{(t) => <Theme key={t.key} name={t.name} palette={t[shown().mode]} />}</For>
             <Theme key="own" name="Your own" palette={ownPalette(look().own.water, look().own.land, shown().mode)} />
@@ -78,10 +80,10 @@ export default function LookPanel() {
           </Show>
           <Choice name="look-mode" label="Light or dark" options={MODES} value={look().mode} onPick={(mode) => changeLook({ mode })} />
         </Part>
-        <Part title="Picture">
+        <Part title="Picture" setting="picture">
           <Choice name="look-picture" label="Picture" options={PICTURE_NAMES} value={look().picture} onPick={(picture) => changeLook({ picture })} />
         </Part>
-        <Part title="Font">
+        <Part title="Font" setting="font">
           <div class="fonts" role="radiogroup" aria-label="Font">
             <For each={Object.entries(FONTS)}>
               {([key, font]) => (
@@ -97,7 +99,7 @@ export default function LookPanel() {
               )}
             </For>
           </div>
-          <label class="slider">
+          <label class="slider" data-setting="size">
             <span class="slider__what">Text size</span>
             <input
               type="range"
@@ -112,14 +114,14 @@ export default function LookPanel() {
             <output class="flow">{look().size}%</output>
           </label>
         </Part>
-        <Part title="Spacing">
+        <Part title="Spacing" setting="spacing">
           <Choice name="look-spacing" label="Spacing" options={SPACINGS} value={look().spacing} onPick={(spacing) => changeLook({ spacing })} />
         </Part>
-        <Part title="Motion">
+        <Part title="Motion" setting="motion">
           <Choice name="look-motion" label="Motion" options={MOTIONS} value={look().motion} onPick={(motion) => changeLook({ motion })} />
           <p class="look__note">{MOTION_NOTES[look().motion]}</p>
         </Part>
-        <Part title="Speeds">
+        <Part title="Speeds" setting="speeds">
           <Choice name="look-unit" label="Speeds" options={UNITS} value={rateUnit()} onPick={chooseRateUnit} />
         </Part>
         <button type="button" class="link" onClick={() => changeLook(DEFAULT_LOOK)}>
@@ -130,9 +132,9 @@ export default function LookPanel() {
   );
 }
 
-function Part(props: { title: string; children: JSX.Element }) {
+function Part(props: { title: string; setting: SettingId; children: JSX.Element }) {
   return (
-    <section class="look__part">
+    <section class="look__part" data-setting={props.setting}>
       <h3 class="look__what">{props.title}</h3>
       {props.children}
     </section>
@@ -148,24 +150,13 @@ function Colour(props: { label: string; value: string; onPick: (hex: string) => 
   );
 }
 
-/** A theme as a small river with its wall, bank and a gate that holds something back. */
+/** A theme, by what it looks like. */
 function Theme(props: { key: string; name: string; palette: Palette }) {
-  const p = () => props.palette;
   return (
     <label class="themes__one">
       <input type="radio" class="unseen" name="look-theme" checked={look().theme === props.key} onChange={() => changeLook({ theme: props.key })} />
       <span class="themes__picture">
-        <svg viewBox="0 0 96 60" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <rect width="66" height="60" fill={p().water} />
-          <rect x="66" width="30" height="60" fill={p().land} />
-          <path d="M0 14C18 10 30 20 44 17S60 11 66 11V21C58 21 52 31 40 32S16 27 0 31Z" fill={p().down} />
-          <path d="M0 35C16 31 30 37 42 36S60 38 66 38V41C58 41 50 40 40 40S14 36 0 39Z" fill={p().up} />
-          <path d="M0 42C14 39 28 43 42 43S60 45 66 45V48C58 48 52 49 40 49S14 45 0 49Z" fill={p().down} />
-          <path d="M66 0H68V9H66ZM66 23H68V36H66ZM66 50H68V60H66Z" fill={p().ink} />
-          <rect x="63.500" y="4" width="7" height="5" rx="1" fill={p().ink} />
-          <rect x="63.500" y="31" width="7" height="8" rx="1" fill={p().gate} />
-          <path d="M75 15H89M75 43H86" stroke={p().ink} stroke-width="2.500" stroke-linecap="round" />
-        </svg>
+        <ThemePicture palette={props.palette} />
       </span>
       <span class="themes__name">{props.name}</span>
     </label>

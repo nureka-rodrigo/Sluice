@@ -6,6 +6,8 @@ interface Props {
   title: string;
   /** The button that does it. */
   yes: string;
+  /** It is about a limit, so it wears the colour of the gates. */
+  gate?: boolean;
   onYes: () => void;
   onClose: () => void;
   children: JSX.Element;
@@ -31,7 +33,8 @@ export default function Question(props: Props) {
           </button>
           <button
             type="button"
-            class="do do--gate"
+            class="do"
+            classList={{ "do--gate": props.gate, "do--main": !props.gate }}
             onClick={() => {
               // Closed first, so that it is out of the way of the admin prompt.
               props.onClose();

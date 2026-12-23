@@ -1,0 +1,235 @@
+/* Settings: the names of the parts stand in the margin, and what belongs to them beside it. */
+.matters {
+  padding: 0 1.4rem 2rem var(--side);
+}
+.matter {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 43rem);
+  gap: 1rem 2.6rem;
+  padding: 1.6rem 0;
+}
+.matter[hidden] {
+  display: none;
+}
+.matter:not([hidden]) ~ .matter {
+  border-top: 1px solid var(--line);
+}
+.matter__title {
+  position: sticky;
+  top: 1.2rem;
+  align-self: start;
+  margin: 0;
+  font: 480 calc(1.5rem * var(--display-scale)) / 1.15 var(--display-font);
+  text-wrap: balance;
+}
+.matter__body {
+  display: grid;
+  gap: 1.4rem;
+}
+@container sheet (max-width: 48rem) {
+  .matter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .matter__title {
+    position: static;
+  }
+}
+
+/* Something to read, with buttons beside it. */
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem 1.6rem;
+}
+.item__words {
+  flex: 1 1 17rem;
+}
+.item__name,
+.item__trouble {
+  margin: 0;
+  font-weight: 520;
+}
+.item__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.looks {
+  display: flex;
+  align-items: center;
+  gap: 1.3rem;
+}
+.looks .item {
+  flex: 1;
+}
+.themepicture {
+  display: block;
+  aspect-ratio: 96 / 60;
+}
+.looks .themepicture {
+  flex: none;
+  width: 7.5rem;
+  border: 1px solid var(--soft);
+  border-radius: 4px;
+}
+
+.plan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem 2rem;
+}
+.plan__amount {
+  width: 6.5rem;
+}
+.plan__note,
+.plan__now {
+  flex-basis: 100%;
+  margin: 0;
+}
+.plan__note--wrong {
+  color: var(--ink);
+  font-weight: 520;
+}
+
+/* The days and hours to choose from lie open all at once. */
+select.field__in {
+  width: auto;
+  min-width: 5.6rem;
+}
+@supports (appearance: base-select) {
+  select.field__in,
+  select.field__in::picker(select) {
+    appearance: base-select;
+  }
+  select.field__in {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    padding: 0 0.7rem 0 0.8rem;
+  }
+  select.field__in::picker-icon {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border: solid var(--soft);
+    border-width: 0 2px 2px 0;
+    translate: 0 -2px;
+    rotate: 45deg;
+  }
+  select.field__in::picker(select) {
+    margin: 4px 0;
+    padding: 0.4rem;
+    border: 1px solid var(--ink);
+    border-radius: 4px;
+    background: var(--land);
+    color: var(--ink);
+  }
+  select.field__in::picker(select):popover-open {
+    display: grid;
+    gap: 2px;
+  }
+  select.field__in--days::picker(select):popover-open {
+    grid-template-columns: repeat(7, 2.5rem);
+  }
+  select.field__in--hours::picker(select):popover-open {
+    grid-template-columns: repeat(4, 4rem);
+  }
+  select.field__in option {
+    display: grid;
+    place-items: center;
+    min-height: 2.2rem;
+    padding: 0;
+    border-radius: 3px;
+  }
+  select.field__in option::checkmark {
+    display: none;
+  }
+  select.field__in option:hover {
+    background: color-mix(in srgb, var(--ink) 12%, transparent);
+  }
+  select.field__in option:focus-visible {
+    outline-offset: -2px;
+  }
+  select.field__in option:checked {
+    background: var(--ink);
+    color: var(--land);
+  }
+}
+
+.service {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0;
+  font-size: 1.07rem;
+  font-weight: 560;
+}
+.service:focus-visible {
+  outline-offset: 4px;
+}
+/* Filled while it runs. */
+.service__mark {
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+.service__mark--on {
+  background: var(--ink);
+}
+.service__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.service__ended {
+  margin: 0;
+  font-weight: 520;
+}
+.service__ended:empty,
+.item__trouble:empty {
+  display: none;
+}
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-top: 1rem;
+}
+.tick input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+/* Where Find has led to, for a moment. */
+[data-setting] {
+  transition:
+    background-color 0.5s,
+    box-shadow 0.5s;
+}
+[data-setting]:focus-visible {
+  outline: none;
+}
+[data-setting].pointed {
+  background: color-mix(in srgb, var(--line) 60%, transparent);
+  box-shadow: 0 0 0 0.7rem color-mix(in srgb, var(--line) 60%, transparent);
+  transition-duration: 0s;
+}
+
+@media (forced-colors: active) {
+  .service__mark--on {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  select.field__in option:checked {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

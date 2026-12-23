@@ -21,6 +21,7 @@ import { finding, opened, openApp, query, setFinding, setQuery, startFind } from
 import Profiles from "../Profiles";
 import { rateUnit } from "../rateUnitStore";
 import { service } from "../serviceStore";
+import { SETTINGS } from "../settingList";
 import Split, { Pane } from "../Split";
 import Toggle from "../Toggle";
 import type { LimitStatus } from "../types";
@@ -84,9 +85,9 @@ export default function Limits() {
       foot={<CutOff />}
       bank={
         <>
-          <Pane>
+          <Pane setting="block_new">
             <Toggle
-              label="Block new programs"
+              label={SETTINGS.block_new.label}
               note={blockNewHelper(limits()?.block_new_from)}
               checked={limits()?.block_new === true}
               disabled={limits() === null || pending() !== null}
@@ -94,9 +95,9 @@ export default function Limits() {
             />
           </Pane>
           <Profiles />
-          <Pane>
+          <Pane setting="prompt">
             <Toggle
-              label="Ask before limits change"
+              label={SETTINGS.prompt.label}
               note={promptHelper(limits()?.prompt ?? true)}
               checked={limits()?.prompt ?? true}
               disabled={limits() === null || pending() !== null}

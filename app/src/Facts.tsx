@@ -6,10 +6,11 @@ import { showTime } from "./historyStore";
 import { connected, snap } from "./liveStore";
 import { msText } from "./ping";
 import { followPing, ping } from "./pingStore";
-import { go, type Screen } from "./place";
+import { go, showSetting, type Screen } from "./place";
 import { planStatus, readPlanStatus } from "./planStore";
 import { rateUnit } from "./rateUnitStore";
 import { halfHourAt } from "./scrubberData";
+import type { SettingId } from "./settingList";
 import type { HistoryReply } from "./types";
 import { createHistory } from "./useHistory";
 
@@ -21,6 +22,8 @@ interface Fact {
   opens: Screen;
   /** Sets that screen to what the number is about. */
   first?: () => void;
+  /** The setting it is about, where that is what it opens. */
+  setting?: SettingId;
 }
 
 export default function Facts(props: { today: HistoryReply | null }) {
@@ -46,7 +49,7 @@ export default function Facts(props: { today: HistoryReply | null }) {
     const { down, up } = snap().peak_today;
     const peak = down.bps >= up.bps ? down : up;
     add("Used today", sum(props.today), "history", () => showTime("24h", { from: midnight(new Date()), to: null }));
-    if (plan) add("Plan", `${formatBytes(plan.up + plan.down)} of ${formatBytes(plan.allowance)}`, "settings");
+    if (plan) list.push({ what: "Plan", value: `${formatBytes(plan.up + plan.down)} of ${formatBytes(plan.allowance)}`, opens: "settings", setting: "plan" });
     else add("This month", sum(month.data()), "history", () => showTime("30d", { from: firstOfMonth(new Date()), to: null }));
     add("Ping", answer && msText(answer.internet_ms), "connections");
     add("Connections", connected() && snap().unix_ms > 0 ? String(snap().connections.total) : null, "connections");
@@ -67,8 +70,10 @@ export default function Facts(props: { today: HistoryReply | null }) {
             type="button"
             class="fact"
             onClick={() => {
-              fact(what)?.first?.();
-              go(fact(what)?.opens ?? "history");
+              const f = fact(what);
+              f?.first?.();
+              if (f?.setting) showSetting(f.setting);
+              else go(f?.opens ?? "history");
             }}
           >
             <span class="fact__what">{what}</span> <span class="fact__value flow">{fact(what)?.value}</span>

@@ -45,7 +45,7 @@ test("a sentence stays long enough to be read", () => {
 });
 
 test("without the service there is a sentence too", () => {
-  assert.equal(resting("not_installed"), "Sluice is not set up yet");
+  assert.equal(resting("not_installed"), "Set up Sluice to see your traffic");
   assert.equal(resting("stopped"), "Sluice is stopped");
   assert.equal(resting("starting"), "Sluice is starting");
   for (const state of ["running", "stopping", "unknown", null] as const) assert.equal(resting(state), "No traffic to show");
