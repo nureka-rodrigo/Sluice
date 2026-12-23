@@ -32,7 +32,7 @@ function icon(app: string): string | null {
   c.font = "600 36px 'Segoe UI', sans-serif";
   c.textAlign = "center";
   c.textBaseline = "middle";
-  c.fillText(program.name.replace(/^(Microsoft|Google|Adobe) /, "")[0].toUpperCase(), 32, 34);
+  c.fillText(program.name.replace(/^(Microsoft|Google|Adobe|Host Process for) /, "")[0].toUpperCase(), 32, 34);
   return canvas.toDataURL("image/png");
 }
 
