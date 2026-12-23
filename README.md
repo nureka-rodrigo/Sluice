@@ -7,7 +7,7 @@
 **See which app is using your connection.** A light, local, open-source per-app network monitor for Windows, built in Rust.
 
 <p align="center">
-  <img src="docs/images/sluice-live.png" alt="Sluice's Live screen: download and upload rates, a network activity graph and the top apps">
+  <img src="docs/images/sluice-live.png" alt="Sluice's dashboard: download and upload rates, data used this cycle, a network activity graph, the top apps and recent alerts">
 </p>
 
 ## Features
