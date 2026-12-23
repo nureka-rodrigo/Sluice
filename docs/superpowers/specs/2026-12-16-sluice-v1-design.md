@@ -1,6 +1,6 @@
 # Sluice v1 design
 
-Date: 2026-12-16, revised 2026-12-17.
+Date: 2026-12-16, revised 2026-12-17 and 2026-12-23.
 
 This is the single reference for what Sluice is and how v1 is built. It merges the original project plan (written 2026-12-15, no longer in the repo) with the decisions from the product interview and from the work done since. Where the two disagreed, the interview decision wins and the original idea is kept as a later item or dropped, as noted.
 
@@ -30,7 +30,7 @@ Standard PC users who use their PC regularly and want to see their real-time net
 - Live per-app upload and download rates.
 - A connections view: remote IP, port, protocol and owning app.
 - History with rollups (per app, per day, per week), stored locally.
-- A rich, polished Material Design 3 GUI (light and dark, following Windows) that feels native-fast, as in the dashboard mockup (§8.0).
+- A polished GUI of its own character that feels native-fast, with themes and settings for how it looks (§8.0).
 - Windows 10/11 x64.
 
 ### Non-goals (v1)
@@ -55,14 +55,14 @@ Standard PC users who use their PC regularly and want to see their real-time net
 | Topic | Decision |
 |---|---|
 | Business model | Fully open source. Revenue from signed builds, support and donations. No licence keys in code |
-| Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in the drawer footer) |
+| Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in Settings) |
 | Licence | GPL-3.0-only (WinDivert's LGPLv3 is compatible) |
 | Platforms | Windows 10/11 x64 first. Linux backends stay compiling stubs; real Linux work starts after Windows v1 |
 | v1 public release (MVP) | Live per-app monitoring, connections view, history. No limiting and no kernel driver |
 | v1.x, in order | Limiting (QoS upload caps, per-app block toggle), then Awareness, Deeper control, Deeper insight and Security watch (phases A to D, section 11) *(user decision for the groups and for Awareness first, 2026-12-22)* |
 | Footprint | `sluiced` idle with ~50 active apps: under 30 MB RAM, under 1% CPU. Closing the window destroys the webview; the tray stays light |
-| UI stack | Tauri 2 + SolidJS + TypeScript + uPlot |
-| Visual design | Google **Material Design 3** (section 8.3) |
+| UI stack | Tauri 2 + SolidJS + TypeScript, with its own canvas drawing |
+| Visual design | Sluice's own, one wall with a gate per app (`2026-12-23-new-interface-design.md`) *(user decision, 2026-12-23)* |
 | Repo | Public on GitHub from day one: `nureka-rodrigo/Sluice` |
 
 ## 5. Rules that follow from the audience
@@ -176,7 +176,7 @@ The GUI and CLI must not depend on capture or limit crates; they talk to the dae
 | eBPF (later) | `aya` |
 | IPC | `interprocess`, `serde`, `serde_json` |
 | Storage | `rusqlite` (bundled, WAL mode) |
-| GUI | Tauri 2, SolidJS, TypeScript, Vite, `uPlot` for charts, inline SVG for sparklines |
+| GUI | Tauri 2, SolidJS, TypeScript, Vite, own canvas drawing for pictures of traffic |
 | Logging | `tracing` |
 | Packaging | Tauri bundler: NSIS/MSI and portable ZIP (Windows); `.deb`, `.rpm`, AppImage (Linux, later) |
 
@@ -184,106 +184,44 @@ The GUI and CLI must not depend on capture or limit crates; they talk to the dae
 
 ## 8. GUI
 
-### 8.0 Target UI (user mockup, 2026-12-17)
+### 8.0 The interface
 
-The finished v1 app should look and feel like this: a rich Material Design 3 dashboard, not a bare table. Reference image: [`docs/design/2026-12-17-dashboard-mockup.png`](../../design/2026-12-17-dashboard-mockup.png), a screenshot of the app (dark theme. The light theme uses the same layout). It replaced the original mockup on 2026-12-23.
+*(User decision, 2026-12-23.)* The interface is designed in `2026-12-23-new-interface-design.md`, which is the authority for its look, its layout and what people can change about it. It replaced a Material Design 3 dashboard, which every release up to 0.15 has.
 
-![Sluice dashboard](../../design/2026-12-17-dashboard-mockup.png)
-
-**App shell**
-- **Navigation drawer** (M3 standard drawer, always visible on desktop widths; collapses to a navigation rail on narrow windows):
-  - Sluice logo and name.
-  - Destinations: **Live** (the dashboard), **Apps** and **Connections**. **History** and **Settings** are added as their phases land.
-  - **Support Sluice** at the bottom.
-  - The drawer can be collapsed by hand to a rail (the menu button and the icons; the logo hides so it never jumps) and opened again. The state is remembered *(user decision, 2026-12-17)*.
-  - There is no trust card. The drawer does not show the daemon's footprint. The daemon still reports its own memory and CPU in the snapshot (`daemon` field), but the GUI does not show them for now.
-- **Top app bar:**
-  - The page title.
-  - A search field: "Search apps, hosts or IPs". It filters the current screen.
-  - Range segmented buttons: **Live · 1 h · 24 h · 7 d**. Live reads the snapshots; 1 h, 24 h and 7 d read history.
-  - A notifications bell that opens the alerts.
-  - The "Support Sluice" link (§8.1) sits in the drawer footer.
-  - A **theme toggle** (sun/moon) at the far right. The theme follows Windows until the toggle is pressed. Then the choice is remembered. Settings will later offer "Follow Windows" to go back *(user decision, 2026-12-17)*.
-
-**Live dashboard**
-1. **Four stat cards**, each with a tonal icon:
-   - **Download** rate, with "Peak today".
-   - **Upload** rate, with "Peak today".
-   - **Active connections** (live), with "across N apps": open TCP connections plus UDP flows with traffic in the last 30 s, listeners not counted. Clicking it, or Enter or Space on it, opens Connections. "N countries" still needs the opt-in, offline GeoIP database (rule 3); without it the card shows apps only.
-   - **Used this month**, or "Since sluiced started" without history. Limited apps have no card: the Top apps header counts them *(user decision, 2026-12-22)*.
-2. **Network activity chart:**
-   - Download as a filled area and upload as a line, on a shared axis. Both lines are solid and the same weight; colour tells them apart.
-   - A legend, and the last 10 minutes in Live mode. Other ranges come from history.
-   - Drawn with `uPlot`.
-   - The y-axis adapts to the traffic: the top is a nice value just above the busiest point, with 4–6 gridlines and one unit for the whole axis.
-   - An **Expand** button on the card opens the same live chart in a large dialog (about 90% of the window). Esc, the close button or a click outside closes it.
-3. **Top apps card:**
-   - Each row shows the app icon (letter avatar fallback), name, and ↓/↑ rates.
-   - An **upload cap chip** ("No cap" / "↑ 2 Mbps") that opens the limit control.
-   - A **Block** switch.
-4. **Recent alerts card** with inline actions and "Clear all":
-   - Upload hog: "OneDrive is uploading at 18 Mbps — could add lag to your game", with **Ignore** and **Cap upload**.
-   - New app online: "New app went online: sync-helper.exe — connecting to 185.199.108.4", with **Allow** and **Block**.
-   - Data spike: "2.1 GB downloaded in 10 minutes — mostly Steam", with **Details**.
-5. **Used this month card:**
-   - The total (for example "412 GB since Dec 1").
-   - A download/upload split bar with a legend.
-   - The line "History is stored on this PC only."
-   - The month start follows the data-quota reset day once the data plan exists (phase A).
+In short: one wall runs through every screen. Left of it is the traffic, drawn as a river by default and as a chart, bars or a table if the user prefers. Right of it is the list of apps. Each app has a gate in the wall, which blocks it or caps its uploads.
 
 **Units** *(user decision, 2026-12-17)*:
-- Rates default to **bits per second** (Mbps, Kbps), matching ISP plans and the mockup.
+- Rates default to **bits per second** (Mbps, Kbps), matching ISP plans.
 - Volumes are shown in **bytes** (MB, GB).
-- Settings has a "Speed units" choice: bits per second (the default) or bytes per second. It changes every speed in the tables, rate cards, peak notes and charts. Amounts of data stay in bytes, and the `sluice top` CLI keeps its own format.
-- The GUI and `sluice top` show bits per second (since the dashboard shell).
-
-**What each part needs.** The mockup is the target for the finished v1, not one release:
-
-| Part | Needs |
-|---|---|
-| Shell, drawer, top bar, Live dashboard stat cards (rates), activity chart (Live), top apps (rates) | Phase 2 (GUI v1) on today's data, plus peak-today and daemon self-stats in the snapshot |
-| Active connections card, Connections screen | Connections view (phase 2, done) |
-| Ranges 1 h / 24 h / 7 d, Used this month, History screen | History (phase 3) |
-| Upload cap chip, Block switch, blocked count | Limiting and block (phase 4, after v1; hidden until then) |
-| Recent alerts, bell | Alerts (phase A) |
-| Countries | Opt-in GeoIP |
+- "Speed units" changes every speed in the app to bytes per second. Amounts of data stay in bytes, and the `sluice top` CLI keeps its own format.
 
 Until a part's data exists, it is hidden, not shown empty or faked.
 
 ### 8.1 Screens
 
-1. **Overview (Live dashboard):** as in §8.0: stat cards, activity chart, top apps, alerts, monthly usage.
-2. **Apps:** table of apps with icon, download and upload rate, total, 60-second sparkline, connection count; expandable process list; inline limit control (slider plus preset chips) and a block toggle.
-3. **Connections:** live list with remote host/IP, port, protocol, owning app and state; host names come from Windows DNS events, with no reverse DNS lookups *(user decision, 2026-12-17)*; optional, opt-in GeoIP.
-4. **History:** per-app and per-day charts, range picker, export to CSV/JSON.
-5. **Alerts (later):** new-app and unusual-upload alerts (phase A, `2026-12-22-awareness-design.md`), first-time connection prompts (phase B).
-6. **Settings:** autostart, data retention, theme, language, service status with Repair and Uninstall. Built for v1 (`2026-12-19-settings-screen-design.md`): the service card with Repair, Start, Stop and Uninstall, the theme as Follow Windows, Light or Dark, Open Sluice when I sign in, and retention shown read-only. Editing retention and the language setting come after v1.
+1. **Now:** the traffic of the last minute and the apps behind it, with a gate for each.
+2. **History:** the same picture from 5 minutes to a year, with filters, hosts, traffic types and export to CSV and JSON (§8.4).
+3. **Connections:** live list with remote host or IP, port, protocol, owning app and state. Host names come from Windows DNS events, with no reverse DNS lookups *(user decision, 2026-12-17)*. Countries come from an optional list. Ping lives here.
+4. **Limits:** every block, cap, time and amount, limit profiles, and blocking of new programs.
+5. **Log:** alerts, newest first.
+6. **Settings:** the look, the service with Repair and Uninstall, autostart, data plan, notifications, optional lists, retention. Changing retention and a language setting come after v1.
 
-The drawer footer always carries a small, muted "Support Sluice" link that opens the donation page in the default browser.
+Settings always carries a small "Support Sluice" link that opens the donation page in the default browser.
 
 ### 8.2 Behaviour
 
-- The GUI shows a clear banner when the service is not running or is a different version, and recovers by itself (retry every 2 s).
-- Tables update at most once a second. Charts use canvas (`uPlot`); sparklines use inline SVG.
-- Closing the window destroys the webview; the tray (later) stays light.
-- Tray icon with a mini live graph and a global hotkey for a quick view (later).
+- The GUI says clearly when the service is not running or is a different version, and recovers by itself (retry every 2 s).
+- Tables update at most once a second. Pictures of traffic are drawn on canvas, and every one has a table with the same values.
+- Closing the window destroys the webview. The tray stays light, with a mini live graph and a quick popup.
 
-### 8.3 Visual design: Material Design 3
+### 8.3 Visual design
 
-The GUI follows Google's Material Design 3 (Material You) guidelines: <https://m3.material.io>.
-
-- **Theme:** light and dark schemes with the same layout. The default follows the Windows theme *(user decision, 2026-12-17)*; the top-bar toggle (§8.0) and, later, Settings can force either. The scheme is chosen by `data-theme` on the root element, set from the saved choice or, without one, from Windows. Colours come from an M3 tonal palette generated from one seed colour, `#0B57D0` (the design's blue), used through M3 colour roles (`primary`, `on-primary`, `surface`, `surface-container-*`, `on-surface-variant`, `outline-variant`, `error`, …) exposed as CSS custom properties (`--md-sys-color-*`). No hard-coded colours in components.
-- **Traffic colours:** download and upload keep fixed, colour-blind-safe hues (blue and orange) in every theme, tuned for contrast on M3 surfaces; they are extra roles (`--sluice-down`, `--sluice-up`), not the brand colour.
-- **Type:** the M3 type scale (`display`, `headline`, `title`, `body`, `label`) as `--md-sys-typescale-*` tokens. Roboto Flex for text and Roboto Mono (tabular figures) for rates and byte counts, **self-hosted** in the app bundle; no Google Fonts CDN.
-- **Shape, elevation, state:** M3 corner shape scale, tonal elevation (surface tint) rather than heavy shadows, and M3 state layers for hover, focus and pressed. Visible focus rings for keyboard use.
-- **Components:** built in SolidJS following M3 specs: top app bar, navigation rail (one destination per screen), data table, filled/tonal/text buttons, chips (limit presets), slider (limit), switch (block toggle), banner (service status), snackbar, dialogs, menus, tooltips. No component library: Material Web is web-components based and would add weight and a dependency to fetch; the M3 token set and component specs are enough for a small app.
-- **Icons** *(user decision, 2026-12-17)*:
-  - UI icons are the mockup's own outline set, drawn inline as SVG: a 24 px grid, 2 px round strokes, `currentColor`, no fill. They replace Material Symbols.
-  - The Sluice logo is the mockup's mark: two signal arcs over a dot on a mast. It is used in the drawer and as the app and tray icon.
-  - Apps show the executables' own icons.
-- **Motion:** M3 easing and duration tokens, applied to transitions and charts only; respects `prefers-reduced-motion`.
-- **Density:** dense but calm. Tables use M3 compact density; numbers are monospace and right-aligned.
-- **Accessibility:** WCAG 2.1 AA contrast, full keyboard navigation, readable at 125–150% scaling.
+- Eight themes, each in light and dark, and one the user can make. Light or dark follows Windows unless the user chooses *(user decisions, 2026-12-17 and 2026-12-23)*. The rules every theme must pass are in the interface design, §5.1.
+- Download and upload keep one meaning in every theme and are told apart by people with colour blindness.
+- Fonts are **self-hosted** in the app bundle, with no font CDN. The user can change the font and the text size.
+- UI icons are Sluice's own outline set, drawn inline as SVG: a 24 px grid, 2 px round strokes, `currentColor`, no fill *(user decision, 2026-12-17)*. Apps show the executables' own icons.
+- The logo is a gate in flowing water *(user decision, 2026-12-23)*.
+- **Accessibility:** WCAG 2.1 AA contrast, full keyboard navigation, readable at 125–150% scaling, reduced motion and Windows contrast themes respected.
 
 ### 8.4 Traffic analytics (target for the finished app)
 
@@ -374,6 +312,7 @@ Estimates assume part-time work.
 | Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; design `2026-12-18-traffic-analytics-design.md`: PR 1 (rollups, lists, WAN/LAN) and PR 2 (scrubber and filters) are merged, pending checks by hand |
 | 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | In progress, after v1; design `2026-12-22-limiting-design.md`. PR 1 (block with Windows Firewall, IPC protocol 7) is merged (PR #45) and survives a restart, with other checks by hand pending. PR 2 (upload caps with a Windows QoS policy, IPC protocol 8) is built, pending checks by hand. Rules match the program path only, never the remote address (connections design, open item (a)). |
 | A. Awareness | Tray icon with mini graph and quick popup; data plan (reset day and time, warnings, forecast); new-app and unusual-upload alerts; weekly summary. Design `2026-12-22-awareness-design.md` | Alerts fire reliably; the tray-only process holds its budget | In progress. PRs A1 (tray), A2 (data plan) and A3 (alerts and weekly summary) are built, pending checks by hand |
+| New interface | The wall, four pictures of traffic, gates, themes and look settings, new logo. Design `2026-12-23-new-interface-design.md` | Nothing the old GUI could do is lost; every theme passes the colour checks; footprint budget holds | In progress, the last item before v1.0.0 |
 | 6. Installer and release | Setup wizard with one admin prompt, portable first-run setup, release pipeline, signing, checksums, docs | A tagged release has every installer; clean install, repair and uninstall work; the GUI never needs elevation after setup | In progress. PR 1 (service plumbing: the `sluiced` service commands, service mode, locked data folder, log file) is built and live-checked (PR #24); design `2026-12-18-service-plumbing-design.md`. PR 2 (first-run flow: `sluiced setup`, the service state in the GUI, the Set up and Start banner) is built and live-checked with a real UAC prompt (PR #26, 2026-12-19); design `2026-12-19-first-run-setup-design.md`. PR 3 (Settings screen: service Repair, Start, Stop and Uninstall, theme preference, speed units, open at sign-in) is merged (PR #28) and pending a live check; design `2026-12-19-settings-screen-design.md`. PR 4 (the NSIS installer `Sluice_<version>_x64-setup.exe`: per-machine, sets up the service, upgrades in place, refuses downgrades and uninstalls keeping history, with a CI job that tests all of it for real) is merged (PR #31) and its CI job passed, pending a by-hand check of the interactive pages; design `2026-12-19-nsis-installer-design.md`. PR 5 (the release pipeline: a draft release holding the setup file, the portable ZIP and `SHA256SUMS.txt` with attestations, built by `scripts/package-release.ps1`, which CI also runs) is built, pending the first real release, `v0.1.0`, unsigned; design `2026-12-19-release-pipeline-design.md`. Still to come: code signing through SignPath Foundation, then `v1.0.0` |
 | B. Deeper control | Lockdown button; profiles that switch by network; schedules and limit presets; per-app quota with auto cap; download caps (WinDivert); priority mode for calls (was Game mode); ask to connect | Per item; WinDivert gated on the anti-cheat test (rule 2) | In progress. Schedules (`2026-12-22-schedules-design.md`), per-app quotas (`2026-12-22-quota-design.md`), lockdown (`2026-12-23-lockdown-design.md`) and blocking of new programs (`2026-12-23-block-new-design.md`) are built, and so are limit profiles (`2026-12-23-profiles-design.md`), pending checks by hand |
 | C. Deeper insight | `svchost` split by service; click a spike to see the cause; countries and map (offline GeoIP, opt-in); ping and dropout log; per-app ping; JSON export; history in the CLI | Per item | JSON export, CLI history, click a spike, the ping and dropout log, per-app ping, the `svchost` split (`2026-12-23-service-names-design.md`) and countries (`2026-12-23-countries-design.md`) are built, pending checks by hand. The map is not built |
@@ -468,9 +407,10 @@ Estimates assume part-time work.
 
 | Option | Trade-off | Verdict |
 |---|---|---|
-| Material Design 3 with own SolidJS components and M3 tokens | Recognisable, documented system; accessible defaults; no extra runtime dependency | **Chosen** |
+| Own design: one wall with a gate per app, four pictures of the traffic | Own identity, limits sit where the traffic is; more design and drawing work | **Chosen** *(user decision, 2026-12-23)* |
+| Material Design 3 with own SolidJS components and M3 tokens | Recognisable, documented system; accessible defaults; looks like any other dashboard | Used up to 0.15, then replaced |
 | Material Web (`@material/web`) components | Ready-made M3 components; web components inside a SolidJS app, larger bundle, an extra dependency | Not chosen |
-| Tailwind plus Radix/shadcn-style primitives (original plan) | Flexible; no shared design language, more design work | Replaced by M3 |
+| Tailwind plus Radix/shadcn-style primitives (original plan) | Flexible; no shared design language, more design work | Not chosen |
 
 ## 18. Left to the builder
 
@@ -478,4 +418,4 @@ Estimates assume part-time work.
 - `svchost.exe` service-name splitting.
 - History retention defaults (per-minute vs per-day rows).
 - Tray: Tauri tray in the GUI process with no window, or a separate tiny tray process; whichever meets the footprint budget.
-- The M3 seed colour and the exact tones of the traffic colours, within the contrast rules in section 8.3.
+- What the interface design leaves open in its section 8.

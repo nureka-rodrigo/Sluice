@@ -1,0 +1,174 @@
+# New interface
+
+Date: 2026-12-23. Approved by the user on 2026-12-23.
+
+This replaces the Material Design 3 dashboard of the v1 design (§8). It decides how Sluice looks, how it is laid out and what people can change about it. What the app measures and limits stays as it is.
+
+## 1. Why
+
+v0.15.0 has almost every planned feature. What holds back v1.0.0 is the look: a stock dashboard of equal cards that could belong to any product. The user asked for a redesign from scratch, with care for type, motion and themes, real control over the interface, and freedom to leave the usual dashboard layout. Two wishes came later: font family and text size as settings, and a choice of how usage is shown, because not everyone will like a river.
+
+**It works when** the app can be recognised from one screenshot, nothing it could do before is lost, and people can make it look the way they want.
+
+**Not part of this:** cutting v1.0.0, download caps, new monitoring features, Linux.
+
+**It has failed if** the picture is pretty but slow to read, if the service or the window gets heavier, or if a control on screen shows something that is not true.
+
+## 2. Decisions by the user (2026-12-23)
+
+| Question | Answer |
+|---|---|
+| Main picture | River, with Chart, Bars and Table one click away. The choice is remembered |
+| First open | Lands on the river, with the switch in view |
+| Default theme | Estuary: pale blue water, buff land, magenta gates |
+| Logo and app icon | A new gate mark. The user picks it from candidates |
+
+## 3. Approaches
+
+| Approach | Trade-off | Verdict |
+|---|---|---|
+| **The wall:** a picture of the traffic on the left, apps on the right, one gate per app between them | Own identity, taken from the name. Limits sit where the traffic is. The picture needs its own drawing code | **Chosen** |
+| A better dashboard: same cards, new colours and type | Least work, lowest risk. Still looks like every other monitor | Not chosen |
+| A map of hosts around the PC | Striking. Hard to read values from, and needs the country list, which is a download | Not chosen |
+
+For the technology: Tauri 2 and SolidJS stay, as nothing here is held back by them. uPlot goes, because four pictures need one engine, one scale and one set of colours. No new runtime dependency.
+
+## 4. The wall
+
+Every screen has the same three parts.
+
+- **Water**, on the left: the picture, or the screen's main content.
+- **Wall**, a dark band 6 px wide. On Now and History it has one gate per app.
+- **Bank**, on the right: the list of apps, or the screen's controls. 400 px wide, down to 320 px in a narrow window.
+
+Screens: **Now**, **History**, **Connections**, **Limits**, **Log**, **Settings**. The bar at the top holds the name, the screens and the Look button on the water, and Find on the bank.
+
+### 4.1 Now
+
+- **Headline:** one plain sentence about the traffic right now, then the download and upload rates. The sentence speaks of a share of the current traffic. Sluice does not know the speed of the line and never claims to. It holds for at least 5 s, so it does not flicker.
+- **Picture**, with its switch at the top right, next to the wall.
+- **Bank:** the newest unread alert with its actions, "7 apps on the network", the apps, and "Cut everything off" at the bottom.
+- **Facts** along the bottom: used today, plan, ping, connections. Each opens the screen it belongs to. A fact without data is not shown.
+
+### 4.2 The four pictures
+
+They share the data, the gates and the position of the rows.
+
+- **River.** Each app is a stream as thick as its traffic, over the last 75 s. Upload lies on top of download. The streams run side by side and fan out to their gates. Names are written on the thicker streams. A scale bar gives the measure. Pointing at a moment, or moving to it with the arrow keys, shows the exact values.
+- **Chart.** Download and upload as two lines on one axis, with a crosshair. Pointing at an app shows that app's lines and dims the total.
+- **Bars.** One bar per app growing out of its gate, with a mark where its cap is.
+- **Table.** The last minute, down, up and used today for every app, lined up with the bank. This is the full list, and the picture a screen reader should use.
+
+One setting holds the choice, for Now and History alike.
+
+### 4.3 Rules for the river
+
+- Thickness is linear. Only in the last stretch before the wall does a stream narrow to fit its gate. An app that is alive but thinner than 1.2 px is drawn 1.2 px thick.
+- The scale eases and never drops below about 1 Mbps, so background chatter stays a trickle.
+- The order follows the traffic over the visible time, not the instant. Neighbours swap only when the lower one leads by a quarter, at most one swap every 10 s, and never while the bank is pointed at or has the focus. New apps join at the bottom.
+- As many apps as fit, 8 at most, then "and 5 more", which opens the Table.
+- An app gets its shade of blue when it joins and keeps it. If a swap puts two equal shades side by side, the one that moved takes a free one.
+- A blocked app keeps its place, with a dotted dry bed.
+- 30 frames a second at rest, full rate during a drag or a change, none while the window is hidden or another screen is open.
+
+### 4.4 The gate
+
+It replaces the Block switch, the cap chip and the cap dialog.
+
+| What is true | What the gate shows |
+|---|---|
+| No limit | Plate up, in ink |
+| Upload cap in effect | Plate lowered in the gate colour. The lower, the slower |
+| Blocked, in effect | Plate all the way down |
+| Asked for, not confirmed yet | Plate stays where it is. An outline shows where it is going |
+| Limit waiting for its hours or its amount | Outline only, at its place |
+| Limit set but not in effect | Outline with a break in it, and the reason on the row |
+| Cannot be limited (Sluice itself, shared Windows services) | An opening without a plate |
+
+- Click, Space or Enter: block or unblock. It is a switch for assistive technology, named "Block Chrome".
+- Drag down: cap uploads. The label beside it says what letting go will do, "Cap uploads at 4 Mbps", then "Block" at the bottom. Esc cancels.
+- Every change is followed by a message with Undo.
+- Caps hold back uploads only, so upload lies on top of each stream, where the plate meets it first.
+- Dragging is a shortcut. Exact values, times and amounts are on the app's page.
+
+### 4.5 App page
+
+Clicking an app turns the bank into the page of that app and dims the other streams. It shows the rates now, what was used today and this month, the publisher's signature, a large gate, the cap as a slider and a number, the times, the amount, the hosts it talks to, its open connections and its alerts. Back, or Esc, returns to the list. It opens from every screen that names an app.
+
+### 4.6 The other screens
+
+- **History:** the same picture for 5 minutes to 1 year, the scrubber under it, filters above it. The bank switches between Apps, Hosts and Types and shows internet against local traffic. "Save as" exports CSV and JSON. Clicking a moment shows what caused it.
+- **Connections:** the table on the water. Ping, the filters and grouping on the bank.
+- **Limits:** every limit in one list on the water. Blocking of new programs, limit profiles and the admin approval switch on the bank.
+- **Log:** alerts as a timeline by day. Silenced apps and "Clear all" on the bank.
+- **Settings:** sections on the water. The service and its state on the bank.
+- **Find** (Ctrl+K): narrows the current screen as you type, and jumps to an app, a screen or a setting.
+
+### 4.7 States
+
+- **No service yet, or stopped:** the river bed is dry. One sentence says why, one button sets it up or starts it. Nothing else competes with it.
+- **Another version of the service, an update:** a strip on the water under the bar.
+- **Everything cut off:** all gates are shut, the headline says so, and the button turns into "Let traffic through". Cutting off keeps its confirmation, because remote desktop is cut as well.
+- **Nothing on the network:** "The network is quiet".
+
+## 5. Look
+
+- **Two surfaces**, water and land. No cards, no shadows. Controls have 4 px corners.
+- **Colour has one meaning each.** Blue is download, orange is upload (or the theme's pair), and the gate colour is only for limits. Text is always ink, with a small colour key beside it.
+- **Italic for what flows**, as on maps: rates, amounts, times and the names on the water. Names in lists and controls are upright.
+- **Type:** Ysabeau Office for the headline and figures, Geologica for everything else, both with figures of equal width. Atkinson Hyperlegible Next for the "High legibility" choice. All bundled, all under the SIL Open Font License.
+- **Motion:** time flowing is the only movement nobody asked for. Everything else answers an action.
+- **Icons:** the existing outline set, 24 px grid, 2 px round strokes. Apps show their own icon.
+- **Words:** sentence case, plain verbs, everyday programs in examples. User-facing text has no semicolons.
+
+### 5.1 Themes
+
+Eight, each in light and dark: Estuary, Polder, Dusk, Blueprint, Glacier, Peat, Lagoon and Ink. Ink has the highest contrast and is used when a Windows contrast theme is on.
+
+A theme gives eleven colours per mode: water, land, ink, a softer ink and a line for each surface, down, up and gate. Everything else is worked out from them. `app/src/look/themes.ts` is the only file in the front end that names a colour. CSS and canvas both read from it.
+
+Rules every theme must pass, checked by a test:
+
+- Ink on water and land at least 7:1, softer ink at least 4.5:1.
+- Down (all three shades), up and gate at least 3:1 on water, gate at least 3:1 on land.
+- Down, up and gate told apart by people with red-green colour blindness (OKLab distance at least 8) and by everyone else (at least 15).
+- Text on a stream and on a gate-coloured button at least 4.5:1.
+
+### 5.2 What people can change
+
+| Control | Choices |
+|---|---|
+| Theme | The eight, or your own. Light, dark, or match Windows |
+| Make your own | Pick a water and a land colour. Sluice works out the rest and keeps text readable |
+| Picture | River, Chart, Bars, Table |
+| Font | Sluice, Windows, High legibility, Monospace, or any font on this PC |
+| Text size | 90 to 150% |
+| Spacing | Roomy or compact |
+| Motion | Match Windows, full, calm (no flow lines), still (one step a second) |
+| Speed units | Bits or bytes per second |
+
+The Look button opens these over the current screen, so changes show on your own traffic at once. Settings has the same panel.
+
+Kept in the browser store under `sluice.look`, as the window needs it before the first paint. An older `sluice.theme` is taken over. Speed units stay in the app's preferences, where they are today. A damaged or unknown value falls back to its default, one by one.
+
+## 6. Service and app shell
+
+- **Protocol 17.** `RecentReply.rates` holds the time of each of the last 360 ticks and, for each app, its up and down rate at each. The service keeps it in memory for at most 64 apps and folds the rest into one row. It is not saved. Without it the river would be empty when the window opens.
+- `TrafficReply.streams` holds up and down per bucket for the 8 busiest apps of the query and one row for the rest, lined up with `buckets`. Under every filter the streams add up to the buckets.
+- **Title bar:** the Windows title bar stays and takes the colour of the water on Windows 11. On Windows 10 it is light or dark. An own title bar would lose the snap layouts menu.
+- **Tray:** the graph next to the clock uses the theme's down and up colours, kept in the app's preferences.
+- **Fonts on this PC** are listed by the app shell, not by the page.
+
+## 7. Limits to hold
+
+- WCAG 2.1 AA. Everything works by keyboard. Readable at 150% scaling. Reduced motion and Windows contrast themes are respected.
+- Window from 800 x 520 up.
+- No remote fonts, scripts or images.
+- At rest the window uses no more processor time than 0.15.0's live chart. The service stays under 30 MB and 1%.
+- Tables change at most once a second.
+
+## 8. Left to the builder
+
+- The colours of Glacier, Peat, Lagoon and Ink, within §5.1.
+- Exact spacing, sizes and timings.
+- How the headline is worded in each case, within §4.1.
