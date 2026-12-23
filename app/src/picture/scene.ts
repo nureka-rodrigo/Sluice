@@ -68,8 +68,9 @@ export function liveScene(water: Water, span: number): Scene {
   };
 }
 
-/** A stretch of the last minutes, second by second. */
-export function secondsScene(water: Water, from: number, to: number): Scene {
+/** A stretch of the last minutes, second by second. It runs up to now when it has no end. */
+export function secondsScene(water: Water, from: number, until: number | null): Scene {
+  const to = until ?? water.at[water.at.length - 1] ?? from;
   // A second more on both sides, for the line to come from and to go to.
   const first = Math.max(0, water.at.findIndex((t) => t > from) - 1);
   const past = water.at.findIndex((t) => t >= to);
@@ -80,7 +81,8 @@ export function secondsScene(water: Water, from: number, to: number): Scene {
   };
   return {
     ...liveScene(part, to - from),
-    key: `seconds ${from} ${to}`,
+    // The same picture for as long as it runs, or it would come up anew every second.
+    key: `seconds ${from} ${until ?? "now"}`,
     fixed: { from, to },
     veil: 0,
     marks: timeMarks,

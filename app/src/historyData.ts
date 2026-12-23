@@ -1,11 +1,14 @@
 // Pure helpers for the history ranges, the month total and CSV export. No Solid
 // or Tauri imports, so Node's type stripping can run the tests without a bundler.
+import { midnightNear } from "./picture/times.ts";
 import { windowBucket } from "./scrubberData.ts";
 import type { HistoryBucket, HistoryQuery, HistoryReply, TrafficFilter, TrafficQuery, TrafficReply } from "./types";
 
 const MINUTE = 60;
 const HOUR = 3600;
 const DAY = 86400;
+/** How long the service keeps hours. What is older is there by the day. */
+const HOURS_KEPT = 31 * DAY;
 
 export type RangeId = "5m" | "1h" | "24h" | "7d" | "30d" | "1y";
 
@@ -60,20 +63,28 @@ export function trafficQuery(id: RangeId, now: Date, filter: TrafficFilter = NO_
   return { start, end, bucket_secs: bucket, utc_offset_secs: utcOffsetSecs(now), filter };
 }
 
+/** `reply` with its days beginning at midnight here, also those before the clocks changed. */
+export function onLocalDays<R extends { buckets: HistoryBucket[] }>(reply: R, bucket: number): R {
+  return bucket < DAY ? reply : { ...reply, buckets: reply.buckets.map((b) => ({ ...b, start: midnightNear(b.start) })) };
+}
+
 /**
  * The traffic request for a window the user picked on the scrubber. `to` is
  * null while it runs up to now. The bucket fits the window's length.
  */
 export function windowQuery(from: number, to: number | null, now: Date, filter: TrafficFilter = NO_FILTER): TrafficQuery {
-  const end = to ?? Math.floor(now.getTime() / 1000);
-  return {
-    start: from,
-    // At least a minute, so a window picked a moment ago is never empty.
-    end: Math.max(end, from + MINUTE),
-    bucket_secs: windowBucket(end - from),
-    utc_offset_secs: utcOffsetSecs(now),
-    filter,
-  };
+  const nowS = Math.floor(now.getTime() / 1000);
+  const end = to ?? nowS;
+  const bucket_secs = windowBucket(end - from);
+  const rest = { bucket_secs, utc_offset_secs: utcOffsetSecs(now), filter };
+  if (bucket_secs >= DAY || from < nowS - HOURS_KEPT) {
+    // By the day, from the noon of the first to the noon of the last.
+    const start = localNoon(new Date(from * 1000), 0);
+    const last = to === null ? end : localNoon(new Date(to * 1000 - 1), 0);
+    return { start, end: Math.max(last, start + 1), ...rest };
+  }
+  // At least a minute, so a window picked a moment ago is never empty.
+  return { start: from, end: Math.max(end, from + MINUTE), ...rest };
 }
 
 /** When the day and the month began here, in unix seconds. */

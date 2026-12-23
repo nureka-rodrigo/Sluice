@@ -1,6 +1,8 @@
 // The strip under History's picture: which part of the range it picks. Times are unix seconds.
 // No Solid or Tauri imports, so Node can run the tests.
 
+import { midnightNear } from "./picture/times.ts";
+
 /**
  * The part of the range the user picked. `to` is null while the window runs
  * up to now, so it keeps following live traffic instead of ending at the
@@ -93,11 +95,13 @@ export function pairOf(sel: Selection | null, lo: number, hi: number): Pair {
 /**
  * The selection for a pair of handles. A window that covers everything is no
  * selection at all, and one that reaches the right edge keeps following now.
+ * Days begin at midnight, also those that a clock change makes longer or shorter.
  */
 export function selectionOf(pair: Pair, lo: number, hi: number, bucket: number): Selection | null {
   const open = pair.to >= hi - bucket / 2;
   if (open && pair.from <= lo) return null;
-  return { from: pair.from, to: open ? null : pair.to };
+  const edge = bucket >= 86_400 ? midnightNear : (t: number) => t;
+  return { from: edge(pair.from), to: open ? null : edge(pair.to) };
 }
 
 /**

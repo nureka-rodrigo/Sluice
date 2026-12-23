@@ -40,6 +40,8 @@ export default function Scrubber(props: Props) {
   const right = () => fraction(pair().to, lo(), hi()) * 100;
   const asPart = (p: Pair) => selectionOf(p, lo(), hi(), props.bucket);
   const commit = (p: Pair) => props.onChange(asPart(p));
+  /** An end as it will be once it is let go. */
+  const end = (which: "from" | "to") => asPart(pair())?.[which] ?? pair()[which];
 
   let hold: Hold | null = null;
   const timeOf = (e: PointerEvent) => {
@@ -93,7 +95,7 @@ export default function Scrubber(props: Props) {
       aria-valuemin={which === "from" ? lo() : pair().from + minSpan(props.bucket)}
       aria-valuemax={which === "from" ? pair().to - minSpan(props.bucket) : hi()}
       aria-valuenow={pair()[which]}
-      aria-valuetext={which === "to" && asPart(pair())?.to == null ? "now" : props.sayEnd(pair()[which], which)}
+      aria-valuetext={which === "to" && asPart(pair())?.to == null ? "now" : props.sayEnd(end(which), which)}
       onKeyDown={key(which)}
     />
   );

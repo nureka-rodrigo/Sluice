@@ -107,9 +107,10 @@ export default function History() {
     const reply = whole.data();
     if (!reply || reply.buckets.length === 0) return null;
     const { buckets, bucket_secs: bucket } = reply;
-    const window: [number, number] = [buckets[0].start, buckets[buckets.length - 1].start + bucket];
     // Drawn like the picture, so the minute that has only begun does not look like the end of it all.
-    const { at, streams } = pastOf(reply, { now: Date.now() / 1000, offset: 0, whole: false, step: bucket })!.water;
+    const { water, from, to } = pastOf(reply, { now: Date.now() / 1000, offset: utcOffsetSecs(new Date()), whole: false, step: bucket })!;
+    const { at, streams } = water;
+    const window: [number, number] = [from, to];
     const values = buckets.map((_, i) => streams.reduce((n, q) => n + q.down[i + 1] + q.up[i + 1], 0));
     return { bucket, window, values: at.length > 0 ? values : [] };
   });
@@ -163,7 +164,7 @@ export default function History() {
     if (s === null || p === null) return liveScene(DRY, rangeSecs(range()));
     if (flow === null || shown().picture === "bars") return pastScene(s.key, p, byKey(), now());
     if (s.part === null) return liveScene(flow, rangeSecs(s.range));
-    return secondsScene(flow, s.part.from, s.part.to ?? flow.at[flow.at.length - 1]);
+    return secondsScene(flow, s.part.from, s.part.to);
   });
   const flows = createMemo<Claim[] | undefined>(() => {
     if (list() === "apps") return undefined;
@@ -190,14 +191,14 @@ export default function History() {
   const pick = (t: number) => {
     const p = past();
     if (p === null || !reading().fresh()) return;
-    const at = around(p, t);
+    const at = around(p, t, Date.now() / 1000);
     if (at !== null) setPart(at);
   };
   /** A click on the strip may be anywhere in the range, whatever part is on show. */
   const pickInRange = (t: number) => {
     const reply = whole.data();
     const p = reply && pastOf(reply, { now: Date.now() / 1000, offset: utcOffsetSecs(new Date()), whole: false });
-    const at = p && around(p, t);
+    const at = p && around(p, t, Date.now() / 1000);
     if (at) setPart(at);
   };
 

@@ -133,3 +133,17 @@ test("a sliding window stops at the edges instead of shrinking", () => {
   const edge = moveWindow(w, 99_999, LO, HI, B);
   assert.deepEqual(selectionOf(edge, LO, HI, B), { from: HI - 600, to: null });
 });
+
+test("a part of days begins and ends at midnight, also across a clock change", () => {
+  const was = process.env.TZ;
+  process.env.TZ = "Europe/Berlin";
+  try {
+    const at = (month: number, day: number, hour = 0) => new Date(2026, month - 1, day, hour).getTime() / 1000;
+    // Edges that were counted in days of 24 hours from the winter before.
+    assert.deepEqual(selectionOf({ from: at(6, 8, 1), to: at(6, 15, 1) }, at(1, 1), at(12, 24), 86_400), { from: at(6, 8), to: at(6, 15) });
+    assert.deepEqual(selectionOf({ from: at(6, 8, 1), to: at(6, 8, 5) }, at(6, 1), at(6, 30), 3_600), { from: at(6, 8, 1), to: at(6, 8, 5) });
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
+});

@@ -31,6 +31,15 @@ export function daysBetween(a: Date, b: Date): number {
   return Math.round((noon(b) - noon(a)) / (DAY * 1000));
 }
 
+/**
+ * The midnight that `t` stands for. The service counts all days with the clock of now, so those on the
+ * other side of a clock change begin an hour early or late.
+ */
+export function midnightNear(t: number): number {
+  const noon = dateOf(t + DAY / 2);
+  return secs(new Date(noon.getFullYear(), noon.getMonth(), noon.getDate()));
+}
+
 /** Where a picture of this time has a label, newest first. Days and months have theirs in their middle. */
 export function timeMarks(from: number, to: number): Mark[] {
   const span = to - from;

@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import type { TrafficReply } from "../types";
 import { around, pastOf, readPast, stepFor } from "./past.ts";
 
+// Days are those of the calendar here, so these tests have a place too.
+process.env.TZ = "UTC";
+
 const MINUTE = 60;
 const HOUR = 3600;
 const DAY = 86400;
@@ -124,13 +127,45 @@ test("a moment says what moved in its step, busiest first", () => {
 
 test("a click picks a step with the ones beside it, and a day alone", () => {
   const minutes = pastOf(reply(0, MINUTE, new Array(10).fill(1), new Array(10).fill(0)), LATER)!;
-  assert.deepEqual(around(minutes, 5 * MINUTE + 59), { from: 4 * MINUTE, to: 7 * MINUTE });
-  assert.deepEqual(around(minutes, 10), { from: 0, to: 2 * MINUTE });
-  assert.deepEqual(around(minutes, 600), { from: 8 * MINUTE, to: 10 * MINUTE });
-  assert.equal(around(minutes, 700), null);
+  assert.deepEqual(around(minutes, 5 * MINUTE + 59, LATER.now), { from: 4 * MINUTE, to: 7 * MINUTE });
+  assert.deepEqual(around(minutes, 10, LATER.now), { from: 0, to: 2 * MINUTE });
+  assert.deepEqual(around(minutes, 600, LATER.now), { from: 8 * MINUTE, to: 10 * MINUTE });
+  assert.equal(around(minutes, 700, LATER.now), null);
   const days = pastOf(reply(0, DAY, new Array(10).fill(1), new Array(10).fill(0)), LATER)!;
-  assert.deepEqual(around(days, 3.5 * DAY), { from: 3 * DAY, to: 4 * DAY });
+  assert.deepEqual(around(days, 3.5 * DAY, LATER.now), { from: 3 * DAY, to: 4 * DAY });
   // All there is needs no picking.
   const three = pastOf(reply(0, MINUTE, [1, 1, 1], [0, 0, 0]), LATER)!;
-  assert.equal(around(three, 90), null);
+  assert.equal(around(three, 90, LATER.now), null);
+});
+
+test("a click on a step that is still filling picks everything up to now", () => {
+  const now = 9 * DAY + HOUR;
+  const days = pastOf(reply(0, DAY, new Array(10).fill(1), new Array(10).fill(0)), { ...LATER, now })!;
+  assert.deepEqual(around(days, 9.5 * DAY, now), { from: 9 * DAY, to: null });
+  assert.deepEqual(around(days, 8.5 * DAY, now), { from: 8 * DAY, to: 9 * DAY });
+  const minutes = pastOf(reply(0, MINUTE, new Array(10).fill(1), new Array(10).fill(0)), { ...LATER, now: 570 })!;
+  assert.deepEqual(around(minutes, 500, 570), { from: 7 * MINUTE, to: null });
+});
+
+test("time that has not come yet is no water, and never a number that is none", () => {
+  const { water } = pastOf(reply(0, HOUR, [600, 300, 0, 0], [0, 0, 0, 0]), { ...LATER, now: 1.5 * HOUR })!;
+  for (const s of water.streams) assert.ok([...s.down, ...s.up].every(Number.isFinite), JSON.stringify(s.down));
+});
+
+test("days on the other side of a clock change keep their names and their week", () => {
+  process.env.TZ = "Europe/Berlin";
+  try {
+    const midnight = (month: number, day: number) => new Date(2026, month - 1, day).getTime() / 1000;
+    // From Monday the 19th of October, and the clocks go back on Sunday the 25th.
+    const starts = Array.from({ length: 14 }, (_, i) => midnight(10, 19 + i));
+    const buckets = starts.map((start) => ({ start, down: 1, up: 0 }));
+    const r = { bucket_secs: DAY, buckets, streams: [{ app: "a", name: "A", down: starts.map(() => 1), up: starts.map(() => 0) }] };
+    const days = pastOf(r, { now: midnight(12, 23), offset: HOUR, whole: true })!;
+    assert.deepEqual(days.steps.map((s) => s.at), starts);
+    assert.deepEqual(days.steps.map((s) => s.until), [...starts.slice(1), midnight(11, 2)]);
+    const weeks = pastOf(r, { now: midnight(12, 23), offset: HOUR, whole: true, step: 7 * DAY })!;
+    assert.deepEqual(weeks.steps.map((s) => [s.at, s.until]), [[midnight(10, 19), midnight(10, 26)], [midnight(10, 26), midnight(11, 2)]]);
+  } finally {
+    process.env.TZ = "UTC";
+  }
 });

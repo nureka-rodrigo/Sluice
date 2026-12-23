@@ -1,15 +1,17 @@
 // Reading history from the service, and saving exports.
 import { invoke } from "@tauri-apps/api/core";
+import { onLocalDays } from "./historyData.ts";
 import type { HistoryQuery, HistoryReply, RecentReply, TrafficQuery, TrafficReply } from "./types";
 
 /** The service's answer to `query`. Rejects when the service cannot answer. */
-export function fetchHistory(query: HistoryQuery): Promise<HistoryReply> {
-  return invoke<HistoryReply>("history_query", { query });
+export async function fetchHistory(query: HistoryQuery): Promise<HistoryReply> {
+  return onLocalDays(await invoke<HistoryReply>("history_query", { query }), query.bucket_secs);
 }
 
 /** The service's traffic analytics for `query`. Rejects when the service cannot answer. */
-export function fetchTraffic(query: TrafficQuery): Promise<TrafficReply> {
-  return invoke<TrafficReply>("traffic_query", { query });
+export async function fetchTraffic(query: TrafficQuery): Promise<TrafficReply> {
+  const reply = await invoke<TrafficReply>("traffic_query", { query });
+  return onLocalDays(reply, reply.bucket_secs);
 }
 
 /** The last few minutes of total traffic in five-second buckets, with each app's rates if `rates`. Rejects when the service cannot answer. */

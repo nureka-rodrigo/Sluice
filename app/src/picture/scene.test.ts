@@ -31,6 +31,14 @@ test("a stretch of seconds stands still and knows nothing beyond its ends", () =
   assert.equal(scene.when(scene.read(nowS - 45)!), "15:41:15");
 });
 
+test("a stretch that runs up to now stays the same picture as time goes on", () => {
+  const later: Water = { at: [...water.at, nowS + 1], streams: water.streams.map((s) => ({ ...s, down: [...s.down, 1000], up: [...s.up, 10] })) };
+  const [one, next] = [secondsScene(water, nowS - 60, null), secondsScene(later, nowS - 60, null)];
+  assert.deepEqual(next.fixed, { from: nowS - 60, to: nowS + 1 });
+  assert.equal(one.key, next.key);
+  assert.notEqual(one.key, secondsScene(water, nowS - 60, nowS).key);
+});
+
 test("a picture of the past shows amounts, and says what they are for", () => {
   const start = new Date(2026, 11, 18, 15, 0).getTime() / 1000;
   const minutes = Array.from({ length: 10 }, (_, i) => i);

@@ -2,9 +2,10 @@
 // each step of time, a minute or a day, so that a picture and the lists beside it speak of the same
 // bytes. No Solid, DOM or Tauri imports, so Node can run the tests.
 import { plainName } from "../names.ts";
-import { windowBucket, type Pair } from "../scrubberData.ts";
+import { windowBucket, type Selection } from "../scrubberData.ts";
 import type { TrafficReply } from "../types";
 import type { Moment, Water } from "./streams.ts";
+import { midnightNear } from "./times.ts";
 
 const DAY = 86_400;
 const WEEK = 7 * DAY;
@@ -52,12 +53,15 @@ interface Asked {
 export function pastOf(reply: Pick<TrafficReply, "bucket_secs" | "buckets" | "streams">, { now, offset, whole, step: wanted }: Asked): Past | null {
   const { bucket_secs: bucket, buckets, streams } = reply;
   if (buckets.length === 0) return null;
+  /** Where a bucket ends. A day may be an hour longer or shorter than the others. */
+  const endOf = (i: number) => buckets[i + 1]?.start ?? (bucket >= DAY ? midnightNear : Number)(buckets[i].start + bucket);
   const from = buckets[0].start;
-  const to = buckets[buckets.length - 1].start + bucket;
+  const to = endOf(buckets.length - 1);
   const step = wanted ?? stepFor(to - from, bucket);
 
-  // The buckets of each step. Steps begin at round local times, weeks on Monday.
-  const shift = offset - (step === WEEK ? MONDAY * DAY : 0);
+  // The buckets of each step. Steps begin at round local times, weeks on Monday. A day is told by its
+  // noon, which is on that day in summer and winter time alike.
+  const shift = offset - (step === WEEK ? MONDAY * DAY : 0) + (bucket >= DAY ? DAY / 2 : 0);
   const groups: { first: number; last: number }[] = [];
   let at = Number.NaN;
   buckets.forEach((b, i) => {
@@ -86,7 +90,7 @@ export function pastOf(reply: Pick<TrafficReply, "bucket_secs" | "buckets" | "st
       .sort((a, b) => b.down + b.up - (a.down + a.up));
     let [down, up] = [0, 0];
     for (let i = g.first; i <= g.last; i++) [down, up] = [down + buckets[i].down, up + buckets[i].up];
-    return { at: buckets[g.first].start, until: buckets[g.last].start + bucket, down, up, apps };
+    return { at: buckets[g.first].start, until: endOf(g.last), down, up, apps };
   });
 
   const start = whole ? steps.findIndex((s) => s.down + s.up > 0) : 0;
@@ -98,7 +102,9 @@ export function pastOf(reply: Pick<TrafficReply, "bucket_secs" | "buckets" | "st
     for (let i = groups.length - known.length; i < groups.length; i++) {
       const before = drawn[drawn.length - 1];
       const bytes = sum(values, groups[i]);
-      if (i < begun || lead === 0) drawn.push((bytes * step) / passed[i]);
+      // What has not come yet goes on like what there is.
+      if (passed[i] === 0 && (i < begun || lead === 0)) drawn.push(before ?? 0);
+      else if (i < begun || lead === 0) drawn.push((bytes * step) / passed[i]);
       else if (before === undefined) drawn.push((bytes * step) / Math.max(PACE_FROM_S, passed[i]));
       else drawn.push((bytes * step + before * lead) / (passed[i] + lead));
     }
@@ -123,10 +129,10 @@ export function readPast(past: Past, t: number): Step | null {
 }
 
 /**
- * What a click at `t` picks: its step with the one on each side, or a day alone. `null` when there is
- * nothing there, or nothing else.
+ * What a click at `t` picks: its step with the one on each side, or a day alone. While that is still
+ * filling it runs up to now. `null` when there is nothing there, or nothing else.
  */
-export function around(past: Past, t: number): Pair | null {
+export function around(past: Past, t: number, now: number): Selection | null {
   const { steps } = past;
   const hit = readPast(past, t);
   if (hit === null) return null;
@@ -134,5 +140,5 @@ export function around(past: Past, t: number): Pair | null {
   const beside = past.step >= DAY ? 0 : 1;
   const from = steps[Math.max(0, i - beside)].at;
   const to = steps[Math.min(steps.length - 1, i + beside)].until;
-  return from <= past.from && to >= past.to ? null : { from, to };
+  return from <= past.from && to >= past.to ? null : { from, to: to >= now ? null : to };
 }

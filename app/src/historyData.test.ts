@@ -18,6 +18,7 @@ import {
   windowQuery,
   utcOffsetSecs,
   NO_FILTER,
+  onLocalDays,
 } from "./historyData.ts";
 import type { HistoryReply, TrafficReply } from "./types";
 
@@ -191,6 +192,47 @@ test("a picked window asks for its own span with a bucket that fits", () => {
   // Never an empty window.
   assert.equal(windowQuery(nowS, null, now).end, nowS + 60);
   assert.equal(exportName("usage", "selection", now), "sluice-usage-selection-2026-12-18.csv");
+});
+
+/** Runs `check` as if this PC stood in another place. */
+function inZone(zone: string, check: () => void) {
+  const was = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    check();
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
+}
+
+test("days are those of the calendar on both sides of a clock change", () => {
+  inZone("Europe/Berlin", () => {
+    const at = (month: number, day: number, hour = 0) => new Date(2026, month - 1, day, hour).getTime() / 1000;
+    // The service counts all of them with the offset of now.
+    const winter = [at(6, 8, 1), at(6, 9, 1), at(12, 22), at(12, 23)].map((start) => ({ start, up: 1, down: 1 }));
+    assert.deepEqual(onLocalDays({ buckets: winter }, 86_400).buckets.map((b) => b.start), [at(6, 8), at(6, 9), at(12, 22), at(12, 23)]);
+    const summer = [new Date(2025, 9, 26, 23).getTime() / 1000, at(4, 5)].map((start) => ({ start, up: 1, down: 1 }));
+    assert.deepEqual(onLocalDays({ buckets: summer }, 86_400).buckets.map((b) => bucketTime(b.start, 86_400)), ["2025-10-27", "2026-04-05"]);
+    // Hours are what they are.
+    const hours = { buckets: [{ start: at(6, 8, 1), up: 1, down: 1 }] };
+    assert.equal(onLocalDays(hours, 3_600), hours);
+  });
+});
+
+test("a day picked long ago is asked for as that day, whatever the clocks did since", () => {
+  inZone("Europe/Berlin", () => {
+    const now = new Date(2026, 11, 23, 15);
+    const [from, to] = [new Date(2026, 5, 8).getTime() / 1000, new Date(2026, 5, 9).getTime() / 1000];
+    const q = windowQuery(from, to, now);
+    // As the service counts it.
+    const day = (t: number) => Math.floor((t + q.utc_offset_secs) / 86_400);
+    assert.equal(bucketTime(day(q.start) * 86_400, 86_400), "2026-06-08");
+    assert.equal(Math.ceil((q.end + q.utc_offset_secs) / 86_400) - day(q.start), 1);
+    // What the service still has by the hour is asked for as it is.
+    const recent = windowQuery(now.getTime() / 1000 - 5 * 86_400, now.getTime() / 1000 - 4 * 86_400, now);
+    assert.equal(recent.start, now.getTime() / 1000 - 5 * 86_400);
+  });
 });
 
 test("the whole view goes out as JSON, saying what was asked", () => {
