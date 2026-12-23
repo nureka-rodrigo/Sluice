@@ -14,8 +14,8 @@ export default function Strip() {
     // Once per launch, and only if the user switched it on.
     if (autoCheck()) checkOnOpen().then((version) => alive && setOffer(version), () => {});
   });
-  // The river bed says it where there is one.
-  const note = () => (screen() === "now" || screen() === "history" ? null : serviceNote());
+  // The screens that show nothing without the service say it where the rest would be.
+  const note = () => (screen() === "log" || screen() === "settings" ? serviceNote() : null);
   return (
     <div class="strips">
       <Show when={note()}>

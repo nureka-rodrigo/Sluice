@@ -1,4 +1,5 @@
-// What the connection card says.
+// What the ping log says. No Solid, DOM or Tauri imports, so Node can run the tests.
+import { formatClock } from "./format.ts";
 import { areaPath } from "./scrubberData.ts";
 
 export interface PingSample {
@@ -52,6 +53,40 @@ export function lossText(minutes: PingMinute[]): string | null {
   return share < 1 ? "under 1%" : `${Math.round(share)}%`;
 }
 
+/** One stretch of the way out: whether answers come back over it. */
+export type Link = "whole" | "broken" | "unknown";
+
+/**
+ * The way to the router, and from there to the internet. `unanswered` is whether nothing on the
+ * internet has answered on this network, which some networks do on purpose.
+ */
+export function links(last: PingSample | null, unanswered: boolean): { router: Link; internet: Link } {
+  if (last === null) return { router: "unknown", internet: "unknown" };
+  // An answer from further out came through the router.
+  if (last.internet_ms !== null) return { router: "whole", internet: "whole" };
+  if (last.router_ms !== null) return { router: "whole", internet: unanswered ? "unknown" : "broken" };
+  return { router: "broken", internet: "unknown" };
+}
+
+/** The last hour in one line. */
+export function hourText(minutes: PingMinute[]): string {
+  const loss = lossText(minutes);
+  if (loss === null) return "Nothing measured yet";
+  const answered = minutes.reduce((n, m) => n + m.sent - m.lost, 0);
+  if (answered === 0) return "No answer";
+  const sum = minutes.reduce((n, m) => n + m.sum_ms, 0);
+  return `${msText(Math.round(sum / answered))} on average, ${loss === "0%" ? "none" : loss} lost`;
+}
+
+/** One of the last 60 minutes, the oldest being 0. */
+export function minuteText(minutes: PingMinute[], i: number, now: number): string {
+  const at = Math.floor(now / 60) * 60 - (59 - i) * 60;
+  const m = minutes.find((x) => x.at === at);
+  const answered = m ? m.sent - m.lost : 0;
+  const what = !m || m.sent === 0 ? "not measured" : answered === 0 ? "no answer" : msText(Math.round(m.sum_ms / answered));
+  return `${formatClock(at * 1000)}: ${what}${m && m.lost > 0 && answered > 0 ? `, ${m.lost} of ${m.sent} lost` : ""}`;
+}
+
 /** The average ping of each of the last 60 minutes, 0 where there is none. */
 export function hourSeries(minutes: PingMinute[], now: number): number[] {
   const last = Math.floor(now / 60) * 60;
@@ -83,9 +118,8 @@ const SIDES = {
 
 /** One dropout: when, how long, and on which side. */
 export function dropoutText(d: Dropout): string {
-  const time = new Date(d.from * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   // The last ping lost was still within the dropout.
   const secs = d.to - d.from + 5;
   const long = secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min`;
-  return `${time}, for ${long}. ${SIDES[d.side]}`;
+  return `${formatClock(d.from * 1000)}, for ${long}. ${SIDES[d.side]}`;
 }

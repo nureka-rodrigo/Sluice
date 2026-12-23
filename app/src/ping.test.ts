@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropoutText, hostPingText, hourSeries, lossText, lostMinutes, msText } from "./ping.ts";
+import { dropoutText, hostPingText, hourSeries, hourText, links, lossText, lostMinutes, minuteText, msText } from "./ping.ts";
 
 const minute = (at: number, sent: number, lost: number, sum_ms: number) => ({ at, sent, lost, sum_ms });
 
@@ -31,4 +31,30 @@ test("a connection's ping button", () => {
   assert.equal(hostPingText(null), "No answer");
   assert.equal(hostPingText("failed"), "Could not ping");
   assert.equal(hostPingText(24), "24 ms");
+});
+
+test("the line is broken where the answers end", () => {
+  const at = (router_ms: number | null, internet_ms: number | null) => links({ at: 1, router_ms, internet_ms }, false);
+  assert.deepEqual(at(2, 14), { router: "whole", internet: "whole" });
+  assert.deepEqual(at(2, null), { router: "whole", internet: "broken" });
+  assert.deepEqual(at(null, null), { router: "broken", internet: "unknown" });
+  assert.deepEqual(at(null, 14), { router: "whole", internet: "whole" }, "a router that keeps silent still lets the answers through");
+  assert.deepEqual(links({ at: 1, router_ms: 2, internet_ms: null }, true), { router: "whole", internet: "unknown" }, "a network that lets no ping through");
+  assert.deepEqual(links(null, false), { router: "unknown", internet: "unknown" });
+});
+
+test("the last hour in words", () => {
+  assert.equal(hourText([]), "Nothing measured yet");
+  assert.equal(hourText([minute(0, 12, 0, 120), minute(60, 12, 0, 240)]), "15 ms on average, none lost");
+  assert.equal(hourText([minute(0, 12, 6, 60)]), "10 ms on average, 50% lost");
+  assert.equal(hourText([minute(0, 12, 12, 0)]), "No answer");
+});
+
+test("one minute of the hour in words", () => {
+  const list = [minute(3540, 12, 2, 200), minute(3480, 12, 0, 120), minute(3420, 12, 12, 0)];
+  const clock = (at: number) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  assert.equal(minuteText(list, 59, 3599), `${clock(3540)}: 20 ms, 2 of 12 lost`);
+  assert.equal(minuteText(list, 58, 3599), `${clock(3480)}: 10 ms`);
+  assert.equal(minuteText(list, 57, 3599), `${clock(3420)}: no answer`);
+  assert.equal(minuteText(list, 3, 3599), `${clock(180)}: not measured`);
 });

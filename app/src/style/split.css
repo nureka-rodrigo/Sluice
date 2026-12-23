@@ -1,0 +1,195 @@
+/* A list on the water and what goes with it on the bank, each with its own scroller. */
+.split {
+  display: grid;
+  grid-template: 100% / var(--sea) minmax(0, 1fr);
+  height: 100%;
+}
+.split__sea {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  --thumb: var(--water-soft);
+}
+.split__body {
+  container: sheet / inline-size;
+  position: relative;
+  overflow: hidden auto;
+}
+.split__bank {
+  overflow: hidden auto;
+  padding: 0.7rem 1.4rem 1.6rem calc(var(--wall) + var(--side));
+}
+
+.pane + .pane {
+  margin-top: 1.5rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--line);
+}
+.pane {
+  display: grid;
+  justify-items: start;
+  gap: 0.9rem;
+}
+.pane > :not(.link, .do, .choice) {
+  width: 100%;
+}
+.pane__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.pane__title {
+  margin: 0;
+  font: 480 calc(1.5rem * var(--display-scale)) / 1.15 var(--display-font);
+}
+.pane__sub {
+  margin: 0.2rem 0 -0.5rem;
+  font-size: 1rem;
+  font-weight: 560;
+}
+
+/* A name with a choice beside it. */
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+.setting__name {
+  font-weight: 520;
+}
+
+/* A setting that is on or off. The switch is a small gate: its plate stands to one side or the other. */
+.toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.15rem 1.2rem;
+}
+.toggle__name {
+  font-weight: 520;
+}
+.toggle__switch {
+  position: relative;
+  grid-area: 1 / 2;
+  width: 2.7rem;
+  height: 1.5rem;
+}
+.toggle__input {
+  position: absolute;
+  z-index: 1;
+  /* Easier to hit than it is large. */
+  inset: -0.35rem;
+  width: calc(100% + 0.7rem);
+  height: calc(100% + 0.7rem);
+  margin: 0;
+  opacity: 0;
+}
+.toggle__track {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--soft);
+  border-radius: 4px;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.toggle__track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 4px);
+  border-radius: 2px;
+  background: var(--soft);
+  transition:
+    translate 0.18s var(--glide),
+    background-color 0.15s;
+}
+.toggle__input:hover:enabled + .toggle__track {
+  border-color: var(--ink);
+}
+.toggle__input:checked + .toggle__track {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.toggle__input:checked + .toggle__track::after {
+  background: var(--ground);
+  translate: calc(100% + 2px) 0;
+}
+.toggle__input:focus-visible + .toggle__track {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.toggle--off :is(.toggle__name, .toggle__track) {
+  opacity: 0.55;
+}
+.toggle__note {
+  grid-column: 1 / -1;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+.toggle__note:empty {
+  display: none;
+}
+.toggle__trouble {
+  margin: 0.2rem 0 0;
+  color: var(--ink);
+  font-weight: 520;
+}
+
+/* One of a few, one below the other. */
+.picks {
+  display: grid;
+}
+.picks__label {
+  margin-bottom: 0.3rem;
+  font-weight: 520;
+}
+.picks__one {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 -0.7rem;
+  padding: 0.22rem 0.7rem;
+  border-radius: 4px;
+}
+.picks__one:hover {
+  background: color-mix(in srgb, var(--line) 40%, transparent);
+}
+.picks__one:has(:checked) {
+  background: color-mix(in srgb, var(--line) 55%, transparent);
+  box-shadow: inset 4px 0 var(--ink);
+  font-weight: 600;
+}
+.picks__one:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+}
+.picks__one--none .picks__name {
+  color: var(--soft);
+}
+.picks__count {
+  font-weight: 400;
+}
+
+@media (forced-colors: active) {
+  .toggle__track::after {
+    background: ButtonText;
+  }
+  .toggle__input:checked + .toggle__track {
+    border-color: Highlight;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .toggle__input:checked + .toggle__track::after {
+    background: HighlightText;
+  }
+  .picks__one:has(:checked) {
+    outline: 2px solid Highlight;
+  }
+}

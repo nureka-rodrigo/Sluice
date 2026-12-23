@@ -235,52 +235,11 @@ test("apps_and_connections_share_a_row_height", () => {
   );
 });
 
-test("connections_groups_fold", () => {
-  const view = read("./views/Connections.tsx");
-  assert.ok(/class="conn__group" onClick=/.test(view), "the group header row toggles on click");
-  assert.ok(/class="conn__toggle"[\s\S]*?aria-expanded=/.test(view), "the keyboard handle reports expanded or not");
-  assert.ok(/visibleRows\(g, collapsed\(\)\)/.test(view), "collapsed apps drop their rows from the table");
-  assert.ok(/Expand all/.test(view) && /Collapse all/.test(view), "a control folds or opens every app");
-  const end = view.slice(view.indexOf('class="conn-controls__end"'));
-  assert.ok(
-    end.indexOf("conn__all") > 0 && end.indexOf("conn__all") < end.indexOf('class="switch"'),
-    "Collapse all sits before the switch, so the switch does not move when it appears",
-  );
-  assert.ok(!/<Show when=\{grouped\(\)\}>\s*<button[^>]*conn__all/.test(view), "the chip is not added or removed with grouping");
-  assert.ok(
-    decls(styles, ".conn__all--off").some((r) => r.get("visibility") === "hidden"),
-    "off hides it but keeps its room",
-  );
-  assert.ok(decls(styles, ".conn-controls__end").some((r) => r.get("margin-left") === "auto"), "the pair hugs the right edge");
-  assert.ok(/createSignal\(false\)/.test(view.slice(view.indexOf("grouped, setGrouped"))), "grouping stays off until the user turns it on");
-  assert.ok(decls(styles, ".conn__group").some((r) => r.get("cursor") === "pointer"), "the header looks clickable");
-  assert.ok(
-    decls(styles, '.conn__toggle[aria-expanded="false"] .conn__chev').some((r) => /rotate/.test(r.get("transform") ?? "")),
-    "the chevron turns when folded",
-  );
-  assert.ok(decls(styles, ".conn__toggle:focus-visible").length > 0, "the toggle shows a focus ring");
-});
-
 test("apps_numbers_align_right", () => {
   assert.ok(
     decls(styles, ".apps td.num").some((r) => r.get("text-align") === "right"),
     ".apps td.num beats `.apps td { text-align: left }`",
   );
-});
-
-test("connections_host_ellipsis", () => {
-  for (const sel of [".conn__host", ".conn__ip"]) {
-    const rules = decls(styles, sel);
-    for (const [prop, want] of [["overflow", "hidden"], ["text-overflow", "ellipsis"], ["white-space", "nowrap"]]) {
-      assert.ok(rules.some((r) => r.get(prop) === want), `${sel} sets ${prop}: ${want}`);
-    }
-  }
-  assert.ok(
-    decls(styles, ".conn__cell").some((r) => r.get("max-width") === "0" || r.get("min-width") === "0"),
-    "the host cell may shrink below its text, so a long name cannot widen the table",
-  );
-  const view = read("./views/Connections.tsx");
-  assert.ok(/<td class="conn__cell" title=\{hostTip\(\)\}>/.test(view), "the full host and IP are in the cell's title");
 });
 
 test("connections_closed_dim", () => {
@@ -292,24 +251,6 @@ test("connections_closed_dim", () => {
   );
   // The text keeps AA contrast, so a whole closed row must not fade.
   for (const rule of decls(styles, ".conn--closed")) assert.ok(!rule.has("opacity"), "closed text does not fade");
-});
-
-test("connections_table_has_fixed_number_columns", () => {
-  assert.ok(
-    decls(styles, ".conn").some((r) => r.get("table-layout") === "fixed"),
-    ".conn uses a fixed table layout",
-  );
-  const view = read("./views/Connections.tsx");
-  const cols = view.match(/<colgroup>[\s\S]*?<\/colgroup>/)?.[0] ?? "";
-  assert.equal((cols.match(/<col class="col-num"/g) ?? []).length, 3, "Down, Up and Open are col.col-num");
-  assert.ok(
-    decls(styles, ".conn col.col-num").some((r) => /9ch/.test(r.get("width") ?? "")),
-    "the number columns fit a 9-character rate",
-  );
-  assert.ok(
-    decls(styles, ".conn td.num").some((r) => r.get("text-align") === "right"),
-    ".conn td.num beats `.conn td { text-align: left }`",
-  );
 });
 
 test("connections_closed_text_meets_wcag_aa", () => {
@@ -367,31 +308,6 @@ test("connections_table_fits_narrow_windows", () => {
     );
   }
   assert.ok(/width:\s*96px/.test(containerBlock(639)), "the narrowest cards shrink the app column further");
-});
-
-test("connections_view_moves_proto_and_state_into_the_port_cell", () => {
-  const view = read("./views/Connections.tsx");
-  assert.ok(/class="conn__proto-suffix"/.test(view), "the port cell carries the protocol");
-  assert.ok(/class="conn__state-text"/.test(view), "the port cell carries the state for screen readers");
-  assert.ok(/<td class="conn__port" title=\{stateLabel/.test(view), "the port cell's title has the state");
-  assert.ok(!/<td colSpan=\{4\}/.test(view), "group rows do not span into the hidden columns");
-});
-
-test("connections_empty_row_keeps_the_column_count", () => {
-  const view = read("./views/Connections.tsx");
-  const empty = view.match(/<tr class="empty">([\s\S]*?)<\/tr>/)?.[1] ?? "";
-  assert.ok(empty !== "", "the empty-state row exists");
-  assert.ok(!/colSpan=\{8\}/.test(view), "no row spans all eight columns: two are hidden when narrow and would become anonymous columns");
-  assert.ok(/<td colSpan=\{6\}>\{emptyContent\(\)\}<\/td>/.test(empty), "the empty message spans the six columns that always show");
-  assert.ok(/<td class="conn__proto" \/>/.test(empty) && /<td class="conn__state" \/>/.test(empty), "the two hideable columns get their own cells");
-  // Every row type: spans plus cells equal the eight header columns (the hideable ones included).
-  const header = (view.match(/\{ key: "\w+", label:/g) ?? []).length;
-  assert.equal(header, 8, "eight header columns");
-  const group = view.match(/<tr class="conn__group"[^>]*>([\s\S]*?)<\/tr>/)?.[1] ?? "";
-  const width = (html: string) =>
-    [...html.matchAll(/<td\b([^>]*)>/g)].reduce((n, m) => n + Number(/colSpan=\{(\d+)\}/.exec(m[1])?.[1] ?? 1), 0);
-  assert.equal(width(empty), 8, "the empty row covers eight columns");
-  assert.equal(width(group), 8, "a group row covers eight columns");
 });
 
 test("quick answers show no spinner and no flicker", () => {

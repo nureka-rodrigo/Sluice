@@ -3,7 +3,7 @@ import AlertList from "./AlertList";
 import { alerts, clearAlerts, seeAll, watchAlerts } from "./alertsStore";
 import CapDialog from "./CapDialog";
 import { filterApps } from "./filter";
-import { icons, wantIcons } from "./iconStore";
+import { icons } from "./iconStore";
 import { withLimited } from "./limits";
 import { limits, refreshLimits, setLimits } from "./limitsStore";
 import { connected, followService, snap, water } from "./liveStore";
@@ -52,9 +52,7 @@ export default function App() {
           <History />
         </Match>
         <Match when={screen() === "connections"}>
-          <Old>
-            <Connections query={query()} connected={connected()} inTauri icons={icons()} onRows={wantIcons} />
-          </Old>
+          <Connections />
         </Match>
         <Match when={screen() === "limits"}>
           <Old>

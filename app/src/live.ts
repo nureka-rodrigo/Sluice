@@ -1,13 +1,23 @@
 // Pure helpers for what is going on right now. No Solid or Tauri imports, so
 // Node's type stripping can run the tests without a bundler.
 import { type RateUnit } from "./format.ts";
-import type { AppStat } from "./types";
+import type { AppStat, Rate } from "./types";
 
 /** What an axis counts: a speed in one of its units, or an amount in bytes. */
 export type Measure = RateUnit | "amount";
 
 /** How many of the axis's units are in a byte. */
 export const perByte = (unit: Measure) => (unit === "bits" ? 8 : 1);
+
+/** The speed of all of them together. */
+export function sumRates(apps: AppStat[]): Rate {
+  const sum = { up_bps: 0, down_bps: 0 };
+  for (const { rate } of apps) {
+    sum.up_bps += rate.up_bps;
+    sum.down_bps += rate.down_bps;
+  }
+  return sum;
+}
 
 /** "across 6 apps", "across 1 app". */
 export function appsLine(n: number): string {

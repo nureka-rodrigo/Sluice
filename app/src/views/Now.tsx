@@ -10,6 +10,7 @@ import { headline, hold, resting, type Held } from "../headline";
 import { todayQuery } from "../historyData";
 import { withLimited } from "../limits";
 import { limits } from "../limitsStore";
+import { sumRates } from "../live";
 import { connected, refills, snap, status, water } from "../liveStore";
 import { plainName } from "../names";
 import News from "../News";
@@ -65,14 +66,7 @@ export default function Now() {
   });
   const usedToday = createMemo(() => new Map(list().map((r) => [r.app, r.today])));
 
-  const sums = () => {
-    const sum = { down: 0, up: 0 };
-    for (const a of snap().apps) {
-      sum.down += a.rate.down_bps;
-      sum.up += a.rate.up_bps;
-    }
-    return sum;
-  };
+  const sums = createMemo(() => sumRates(snap().apps));
   const sentence = createMemo<Held | null>((was) => {
     if (!connected() || snap().unix_ms === 0) return null;
     const { at, streams } = water();
@@ -102,8 +96,8 @@ export default function Now() {
             <h1 class="view__title">{title() || "\u00a0"}</h1>
             <p class="view__totals">
               <Show when={connected()}>
-                <Rate bps={sums().down} way="down" />
-                <Rate bps={sums().up} way="up" />
+                <Rate bps={sums().down_bps} way="down" />
+                <Rate bps={sums().up_bps} way="up" />
               </Show>
             </p>
           </div>

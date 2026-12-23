@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  calmRates,
   connectionKey,
-  emptyMessage,
+  connectionsTitle,
   filterConnections,
   formatAge,
   groupByApp,
@@ -11,14 +12,19 @@ import {
   nameTip,
   openOf,
   keyConnections,
+  nothingText,
+  placeText,
+  shownName,
   sortConnections,
   stateLabel,
   toggleApp,
   visibleRows,
+  whereCounts,
+  type Filter,
 } from "./connections.ts";
 import type { ConnState, Connection } from "./types.ts";
 
-const ALL = { text: "", tcp: true, udp: true, internet: true, local: true };
+const ALL: Filter = { text: "", where: "all", proto: "all" };
 
 function conn(over: Partial<Connection> = {}): Connection {
   return {
@@ -130,20 +136,69 @@ test("filter_text_matches_app_host_or_ip", () => {
   assert.equal(hit("nothing like this").length, 0);
 });
 
-test("filter_chips", () => {
+test("connections are narrowed to where they lead and how", () => {
   const rows = [
     conn({ name: "tcp-net", transport: "tcp", scope: "internet" }),
     conn({ name: "udp-lan", transport: "udp", state: "open", scope: "local", remote_ip: "192.168.1.9" }),
     conn({ name: "tcp-lan", transport: "tcp", scope: "local", remote_ip: "10.0.0.2" }),
     conn({ name: "listen", transport: "tcp", state: "listening", remote_ip: null, remote_port: null, scope: null }),
   ];
-  const show = (q: Partial<typeof ALL>) => names(filterConnections(rows, { ...ALL, ...q }));
-  assert.deepEqual(show({ tcp: false }), ["udp-lan"]);
-  assert.deepEqual(show({ udp: false }), ["tcp-net", "tcp-lan", "listen"]);
-  assert.deepEqual(show({ internet: false }), ["udp-lan", "tcp-lan", "listen"]);
-  assert.deepEqual(show({ local: false }), ["tcp-net", "listen"]);
-  assert.deepEqual(show({ internet: false, local: false }), ["listen"], "listeners have no scope and stay");
-  assert.deepEqual(show({ tcp: false, udp: false }), []);
+  const show = (q: Partial<Filter>) => names(filterConnections(rows, { ...ALL, ...q }));
+  assert.deepEqual(show({ proto: "udp" }), ["udp-lan"]);
+  assert.deepEqual(show({ proto: "tcp" }), ["tcp-net", "tcp-lan", "listen"]);
+  assert.deepEqual(show({ where: "internet" }), ["tcp-net"]);
+  assert.deepEqual(show({ where: "local" }), ["udp-lan", "tcp-lan"]);
+  assert.deepEqual(show({ where: "listening" }), ["listen"]);
+  assert.deepEqual(show({ where: "local", proto: "tcp" }), ["tcp-lan"]);
+});
+
+test("each place says how many it would show under the other filters", () => {
+  const rows = [
+    conn({ name: "a", scope: "internet" }),
+    conn({ name: "b", scope: "internet", transport: "udp" }),
+    conn({ name: "c", scope: "local", host: "nas.local" }),
+    conn({ name: "d", state: "listening", remote_ip: null, remote_port: null, scope: null }),
+    conn({ name: "gone", scope: "internet", state: "closed" }),
+  ];
+  assert.deepEqual(whereCounts(rows, ALL), { all: 4, internet: 2, local: 1, listening: 1 });
+  assert.deepEqual(whereCounts(rows, { ...ALL, where: "local" }), { all: 4, internet: 2, local: 1, listening: 1 }, "not under its own");
+  assert.deepEqual(whereCounts(rows, { ...ALL, proto: "udp" }), { all: 1, internet: 1, local: 0, listening: 0 });
+  assert.deepEqual(whereCounts(rows, { ...ALL, text: "nas" }), { all: 1, internet: 0, local: 1, listening: 0 });
+});
+
+test("the title counts what is open, and for how many apps", () => {
+  const listener = conn({ state: "listening", remote_ip: null, remote_port: null, scope: null });
+  assert.equal(connectionsTitle([]), "No open connections");
+  assert.equal(connectionsTitle([listener, conn({ state: "closed" })]), "No open connections");
+  assert.equal(connectionsTitle([conn(), listener]), "1 open connection");
+  assert.equal(connectionsTitle([conn(), conn({ local_port: 2 })]), "2 open connections from 1 app");
+  assert.equal(connectionsTitle([conn(), conn({ app: "b" }), conn({ app: "b", local_port: 3 })]), "3 open connections from 2 apps");
+});
+
+test("under a host stands its address and its country", () => {
+  assert.equal(placeText(conn({ host: "a.example.com", country: "IE" })), "203.0.113.1, Ireland");
+  assert.equal(placeText(conn({ host: "a.example.com" })), "203.0.113.1");
+  assert.equal(placeText(conn({ country: "IE" })), "Ireland", "the address is the name already");
+  assert.equal(placeText(conn({ scope: "local" })), "On the local network");
+  assert.equal(placeText(conn({ scope: "local", host: "nas.local", remote_ip: "192.168.1.9" })), "192.168.1.9, on the local network");
+  assert.equal(placeText(conn()), "");
+});
+
+test("speeds are those of the last three seconds, so that rows and numbers do not jump", () => {
+  const row = (down: number) => conn({ local_port: 1, rate: rate(down, down / 10) });
+  let calm = calmRates(null, [row(900)]);
+  assert.deepEqual(calm.rows[0].rate, rate(900, 90), "a new one starts at what it has");
+  calm = calmRates(calm, [row(0)]);
+  assert.deepEqual(calm.rows[0].rate, rate(450, 45));
+  calm = calmRates(calm, [row(0)]);
+  assert.deepEqual(calm.rows[0].rate, rate(300, 30));
+  calm = calmRates(calm, [row(0)]);
+  assert.deepEqual(calm.rows[0].rate, rate(0), "and nothing is left after them");
+  // One that has closed has no speed, and one that is gone is forgotten.
+  calm = calmRates(calm, [row(600)]);
+  calm = calmRates(calm, [{ ...row(0), state: "closed" }]);
+  assert.deepEqual(calm.rows[0].rate, rate(0));
+  assert.equal(calmRates(calm, []).recent.size, 0);
 });
 
 test("filter_returns_the_input_when_nothing_is_filtered", () => {
@@ -228,17 +283,10 @@ test("keys_are_stable_and_unique", () => {
   assert.deepEqual(keyed.map((k) => k.row), [l, { ...l }, a]);
 });
 
-test("emptyMessage puts a stopped service before the search", () => {
-  const stopped = "Connections show here once the Sluice service is running.";
-  assert.equal(emptyMessage(false, "", false), stopped);
-  assert.equal(emptyMessage(false, "chrome", false), stopped);
-  assert.equal(emptyMessage(false, "  chrome ", true), stopped);
-});
-
-test("emptyMessage when the service is running", () => {
-  assert.equal(emptyMessage(true, " chrome ", false), "No connections match \u201cchrome\u201d");
-  assert.equal(emptyMessage(true, "", true), "No connections match these filters.");
-  assert.equal(emptyMessage(true, "", false), "No open connections.");
+test("an empty list says why it is empty", () => {
+  assert.equal(nothingText(" chrome ", true), "No connection matches \u201cchrome\u201d.");
+  assert.equal(nothingText("", true), "No connection matches the filters.");
+  assert.equal(nothingText("", false), "No program has a connection open.");
 });
 
 test("a held order keeps every row where it is", () => {
@@ -257,15 +305,24 @@ test("svchost rows are named by their services and grouped by process", () => {
   const named = nameServices(rows, new Map([[4, ["Windows Update"]], [5, ["DCOM", "Plug and Play", "Power"]]]));
   assert.deepEqual(named.map((c) => c.name), ["Windows Update", "DCOM and 2 more", "svchost", "A"]);
   assert.equal(nameTip(named[1]), `DCOM\nPlug and Play\nPower\n${svchost}`);
-  assert.equal(filterConnections(named, { text: "plug and", tcp: true, udp: true, internet: true, local: true }).length, 1);
+  assert.equal(filterConnections(named, { ...ALL, text: "plug and" }).length, 1);
   // The same groups before the names arrive as after, so none moves or unfolds.
   assert.deepEqual(groupByApp(named).map((g) => g.key), groupByApp(rows).map((g) => g.key));
   assert.equal(new Set(groupByApp(named).map((g) => g.key)).size, 4);
 });
 
+test("a program is called by its services where they are known, and in plain words where not", () => {
+  const svchost = "c:\\windows\\system32\\svchost.exe";
+  const [named] = nameServices([conn({ app: svchost, name: "svchost", pid: 4 })], new Map([[4, ["Windows Update"]]]));
+  assert.equal(shownName(named), "Windows Update");
+  assert.equal(shownName(conn({ app: svchost, name: "svchost" })), "Windows services");
+  assert.equal(shownName(conn({ app: "system", name: "System" })), "Windows system");
+  assert.equal(shownName(conn({ name: "A" })), "A");
+});
+
 test("the search finds a country by name", () => {
   const rows = [conn({ remote_ip: "1.0.4.1", country: "AU" }), conn({ remote_ip: "8.8.8.8" })];
-  const found = filterConnections(rows, { text: "austral", tcp: true, udp: true, internet: true, local: true });
+  const found = filterConnections(rows, { ...ALL, text: "austral" });
   assert.deepEqual(found, [rows[0]]);
 });
 

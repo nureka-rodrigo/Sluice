@@ -1,16 +1,19 @@
 // Pure helpers for the Connections screen. No Solid or Tauri imports,
 // so Node's type stripping can run the tests without a bundler.
 import { countryName } from "./lists.ts";
-import type { ConnState, Connection } from "./types";
+import { plainName } from "./names.ts";
+import type { ConnState, Connection, Rate } from "./types";
 
 export type SortKey = "app" | "host" | "port" | "proto" | "state" | "down" | "up" | "open";
 
+/** Where a connection leads. One that is listening has nobody at its other end yet. */
+export type Where = "all" | "internet" | "local" | "listening";
+export type Proto = "all" | "tcp" | "udp";
+
 export interface Filter {
   text: string;
-  tcp: boolean;
-  udp: boolean;
-  internet: boolean;
-  local: boolean;
+  where: Where;
+  proto: Proto;
 }
 
 export interface AppGroup {
@@ -100,24 +103,75 @@ export function sortConnections(rows: Connection[], key: SortKey, dir: "asc" | "
   });
 }
 
+/** Seconds that a speed in the table is the average of. */
+const SECONDS = 3;
+
+export interface Calm {
+  rows: Connection[];
+  /** The last speeds of each row, by its id. */
+  recent: ReadonlyMap<string, Rate[]>;
+}
+
 /**
- * Rows matching the text (app name or path, host or IP, ignoring case and
- * surrounding spaces) and the chips. A listener has no scope, so the
- * Internet and Local chips never hide it. Returns `rows` itself when nothing
- * is filtered.
+ * The rows of the newest second with the speeds of the last few. Traffic comes in bursts, and a list
+ * ordered by the speed of one second would jump about with them.
+ */
+export function calmRates(was: Calm | null, now: Connection[]): Calm {
+  const recent = new Map<string, Rate[]>();
+  const rows = keyConnections(now).map(({ id, row }) => {
+    const last = [...(was?.recent.get(id) ?? []), row.rate].slice(-SECONDS);
+    recent.set(id, last);
+    if (row.state === "closed") return row;
+    const mean = (pick: (r: Rate) => number) => Math.round(last.reduce((n, r) => n + pick(r), 0) / last.length);
+    return { ...row, rate: { up_bps: mean((r) => r.up_bps), down_bps: mean((r) => r.down_bps) } };
+  });
+  return { rows, recent };
+}
+
+const whereOf = (c: Connection): Where => (c.remote_ip === null ? "listening" : (c.scope ?? "internet"));
+
+/**
+ * Rows matching the text (app name or path, host, address or country, ignoring case and surrounding
+ * spaces) and the filters. Returns `rows` itself when nothing is filtered.
  */
 export function filterConnections(rows: Connection[], q: Filter): Connection[] {
   const text = q.text.trim().toLowerCase();
-  if (text === "" && q.tcp && q.udp && q.internet && q.local) return rows;
+  if (text === "" && q.where === "all" && q.proto === "all") return rows;
   return rows.filter((c) => {
-    if (c.transport === "tcp" ? !q.tcp : !q.udp) return false;
-    if (c.scope === "internet" && !q.internet) return false;
-    if (c.scope === "local" && !q.local) return false;
+    if (q.proto !== "all" && c.transport !== q.proto) return false;
+    if (q.where !== "all" && whereOf(c) !== q.where) return false;
     if (text === "") return true;
     return [c.name, c.app, c.host, c.remote_ip, c.country, c.country && countryName(c.country), ...(c.services ?? [])].some(
       (s) => !!s && s.toLowerCase().includes(text),
     );
   });
+}
+
+/** How many each place has, with the other filters as they are. Those that have closed do not count any more. */
+export function whereCounts(rows: Connection[], q: Filter): Record<Where, number> {
+  const counts = { all: 0, internet: 0, local: 0, listening: 0 };
+  for (const c of filterConnections(rows, { ...q, where: "all" })) {
+    if (c.state === "closed") continue;
+    counts.all += 1;
+    counts[whereOf(c)] += 1;
+  }
+  return counts;
+}
+
+/** Counted as the service counts them: without those that listen and those that have closed. */
+export function connectionsTitle(rows: Connection[]): string {
+  const open = rows.filter((c) => c.remote_ip !== null && c.state !== "closed" && c.state !== "listening");
+  if (open.length === 0) return "No open connections";
+  if (open.length === 1) return "1 open connection";
+  const apps = new Set(open.map((c) => c.app)).size;
+  return `${open.length.toLocaleString("en-US")} open connections from ${apps} ${apps === 1 ? "app" : "apps"}`;
+}
+
+/** What stands under a host: its address, when that is not its name already, and where in the world it is. */
+export function placeText(c: Connection): string {
+  const where = c.scope === "local" ? "on the local network" : c.country ? countryName(c.country) : "";
+  const text = [c.host !== null ? c.remote_ip : null, where].filter(Boolean).join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Whether a row is one of the many processes that run Windows services. */
@@ -144,6 +198,11 @@ export function nameServices(rows: Connection[], services: ReadonlyMap<number, s
     const names = isServiceHost(c) ? services.get(c.pid) : undefined;
     return names?.length ? { ...c, name: serviceLabel(names), services: names } : c;
   });
+}
+
+/** What a program is called beside its connections. */
+export function shownName(c: { app: string; name: string; services?: string[] }): string {
+  return c.services?.length ? c.name : plainName(c.app, c.name);
 }
 
 /** What a name stands for, in full. */
@@ -198,16 +257,11 @@ export function connectionKey(c: Connection): string {
   return `${c.pid}|${c.transport}|${c.local_port}|${c.remote_ip ?? ""}|${c.remote_port ?? ""}`;
 }
 
-/**
- * What the Connections table says when it has no rows. A stopped service
- * comes first: nothing else is true then, whatever is typed in the search.
- */
-export function emptyMessage(connected: boolean, query: string, filteredOut: boolean): string {
-  if (!connected) return "Connections show here once the Sluice service is running.";
+/** Why there are no rows. `some` is whether there would be any without what was typed and picked. */
+export function nothingText(query: string, some: boolean): string {
   const q = query.trim();
-  if (q !== "") return `No connections match \u201c${q}\u201d`;
-  if (filteredOut) return "No connections match these filters.";
-  return "No open connections.";
+  if (q !== "") return `No connection matches \u201c${q}\u201d.`;
+  return some ? "No connection matches the filters." : "No program has a connection open.";
 }
 
 /**

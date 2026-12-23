@@ -11,6 +11,8 @@ import "./style/view.css";
 import "./style/stage.css";
 import "./style/now.css";
 import "./style/history.css";
+import "./style/split.css";
+import "./style/connections.css";
 import "./style/about.css";
 import "./style/look.css";
 import { keepsNativeMenu } from "./contextMenu";

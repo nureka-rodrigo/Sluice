@@ -596,7 +596,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
       case "wifi_check":
       case "wifi_trust":
       case "open_location_settings": return null;
-      case "service_names": return { 1884: ["wuauserv", "BITS"], 1896: ["DoSvc"], 1908: ["Dnscache"] };
+      case "service_names": return { 1884: ["Windows Update", "Background Intelligent Transfer Service"], 1896: ["Delivery Optimization"], 1908: ["DNS Client"] };
       case "claim_open_check": return { first: false, offer: scene === "update" ? "0.17.0" : null };
       case "open_check_done":
       case "open_release_page":

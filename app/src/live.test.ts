@@ -11,6 +11,7 @@ import {
   LIVE_DELAY_S,
   perByte,
   SHRINK_AFTER_MS,
+  sumRates,
   topApps,
   trackClock,
   yScale,
@@ -23,6 +24,12 @@ const app = (name: string): AppStat => ({
   pids: [1],
   rate: { up_bps: 0, down_bps: 0 },
   total: { up: 0, down: 0 },
+});
+
+test("the speeds of all apps add up", () => {
+  const at = (up_bps: number, down_bps: number) => ({ ...app("a"), rate: { up_bps, down_bps } });
+  assert.deepEqual(sumRates([at(1, 20), at(3, 40)]), { up_bps: 4, down_bps: 60 });
+  assert.deepEqual(sumRates([]), { up_bps: 0, down_bps: 0 });
 });
 
 test("topApps keeps the first n in order", () => {
