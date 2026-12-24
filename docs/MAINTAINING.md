@@ -33,9 +33,9 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 
 ## Releasing
 
-**The release PR is the gate, and a person always merges it.** Sluice installs a service that runs as LocalSystem, the installers are unsigned for now, and the `v*` tag ruleset makes a bad tag permanent. So nothing auto-merges the release PR and nothing publishes without that one click. Everything else is automatic.
+**The release PR is the gate, and a person always merges it.** Sluice installs a service that runs as LocalSystem, the installers are unsigned, and the `v*` tag ruleset makes a bad tag permanent. So nothing auto-merges the release PR and nothing publishes without that one click. Everything else is automatic.
 
-**First release (`v0.1.0`), by hand.** The Release workflow runs only when started manually, so no release PR sits open to be merged by mistake. `v0.1.0` is **unsigned**: the README tells people to check the hash and the attestation. So is every release until SignPath Foundation approves the project.
+**First release (`v0.1.0`), by hand.** The Release workflow runs only when started manually, so no release PR sits open to be merged by mistake. `v0.1.0` is **unsigned**: the README tells people to check the hash and the attestation. So is every release since.
 
 1. Merge PRs with Conventional Commit titles into `main`.
 2. Run **Actions > Release > Run workflow**. release-please opens or updates a PR named `chore: release X.Y.Z`. It bumps `version.txt`, `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`, syncs `Cargo.lock`, and writes `CHANGELOG.md`.
@@ -80,9 +80,9 @@ PRs and tags created with the default `GITHUB_TOKEN` do not trigger workflows, s
 
 Until this is done the Release workflow fails at "Get GitHub App token"; nothing else is affected.
 
-## Code signing (later)
+## Code signing
 
-Installers are unsigned for now, so SmartScreen warns. Options: SignPath Foundation (free for OSS), Azure Trusted Signing, or a certificate. Wire it into `build-windows` in `.github/workflows/release.yml`.
+Installers are unsigned, so SmartScreen warns, and no signing is scheduled. It would take a paid certificate that allows commercial use, or Azure Artifact Signing (formerly Trusted Signing), which accepts individuals only in the United States and Canada. Wire it into `build-windows` in `.github/workflows/release.yml`.
 
 ## Pictures of the app
 
