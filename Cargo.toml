@@ -27,7 +27,7 @@ default-members = [
 [workspace.package]
 version = "1.0.3" # x-release-please-version
 edition = "2021"
-rust-version = "1.89"
+rust-version = "1.90"
 license = "GPL-3.0-only"
 repository = "https://github.com/nureka-rodrigo/Sluice"
 authors = ["Sluice contributors"]
