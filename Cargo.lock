@@ -3289,7 +3289,7 @@ dependencies = [
  "ureq",
  "webview2-com",
  "windows-core 0.62.2",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3306,7 +3306,7 @@ dependencies = [
  "ferrisetw",
  "sluice-core",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3320,7 +3320,7 @@ dependencies = [
  "sluice-ipc",
  "time",
  "tokio",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3347,7 +3347,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "windows-service",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "winreg",
 ]
 
@@ -3360,7 +3360,7 @@ dependencies = [
  "sluice-core",
  "thiserror 2.0.21",
  "tokio",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
