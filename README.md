@@ -115,7 +115,7 @@ The log keeps every alert for 31 days. Each notification can be switched off, an
 ### Option 1: the installer (recommended)
 
 1. Open the [latest release](https://github.com/nureka-rodrigo/Sluice/releases/latest) and download `Sluice_<version>_x64-setup.exe`.
-2. Run it. Windows may say **"Windows protected your PC"**, because the download is not code signed yet. Choose **More info**, then **Run anyway**. (Check the download first if you like, see [Verify your download](#verify-your-download).)
+2. Run it. Windows may say **"Windows protected your PC"**, because the download is not code signed. Choose **More info**, then **Run anyway**. (Check the download first if you like, see [Verify your download](#verify-your-download).)
 3. Approve the administrator prompt. This happens **once**, because Sluice installs a small background service that can see which app is using the network. The Sluice window itself never runs as administrator.
 4. Finish the wizard. Sluice installs to `C:\Program Files\Sluice`, adds a **Sluice** entry to the Start menu and starts the service. If WebView2 is missing, the installer downloads it, so you need an internet connection only in that case.
 5. Open **Sluice** from the Start menu. The river starts to flow within a few seconds.
@@ -144,7 +144,7 @@ If you used the portable ZIP, open Sluice's **Settings** and choose **Uninstall*
 
 ### Verify your download
 
-The downloads are **not code signed yet**, so check them. Each release has a `SHA256SUMS.txt` and build attestations.
+The downloads are **not code signed**, so check them. Each release has a `SHA256SUMS.txt` and build attestations.
 
 ```powershell
 Get-FileHash .\Sluice_<version>_x64-setup.exe -Algorithm SHA256
@@ -154,7 +154,7 @@ gh attestation verify .\Sluice_<version>_x64-setup.exe --repo nureka-rodrigo/Slu
 # proves the file was built by this repository's release workflow (needs the GitHub CLI)
 ```
 
-Do the same for the ZIP if you use it. Code signing is planned.
+Do the same for the ZIP if you use it.
 
 ## Build from source
 
