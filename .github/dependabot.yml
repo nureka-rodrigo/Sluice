@@ -10,6 +10,12 @@ updates:
     groups:
       rust-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # Tauri and webview2-com use 0.62. Remove both when they move.
+      - dependency-name: windows
+        versions: [">=0.63"]
+      - dependency-name: windows-core
+        versions: [">=0.63"]
 
   - package-ecosystem: npm
     directory: /
@@ -21,6 +27,10 @@ updates:
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # vite-plugin-solid supports only Solid 1. Remove when it takes Solid 2.
+      - dependency-name: solid-js
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
