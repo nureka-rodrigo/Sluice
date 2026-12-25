@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/nureka-rodrigo/Sluice/compare/v1.0.3...v1.1.0) (2026-12-25)
+
+
+### Features
+
+* open the window on a double click on the tray icon ([#104](https://github.com/nureka-rodrigo/Sluice/issues/104)) ([008fc20](https://github.com/nureka-rodrigo/Sluice/commit/008fc20e6752e0f9a7a4e64ae0a05f1fab60e556))
+
+
+### Documentation
+
+* stop saying code signing is planned ([#103](https://github.com/nureka-rodrigo/Sluice/issues/103)) ([cfb6353](https://github.com/nureka-rodrigo/Sluice/commit/cfb635391c1b885183c71c563357830c1136e2d9))
+
 ## [1.0.3](https://github.com/nureka-rodrigo/Sluice/compare/v1.0.2...v1.0.3) (2026-12-23)
 
 
