@@ -100,7 +100,7 @@ The log keeps every alert for 31 days. Each notification can be switched off, an
 
 <img src="docs/images/popup.webp" align="right" width="300" alt="The small window next to the clock: a short river, the five busiest apps with their gates, and a button that cuts everything off">
 
-- **Light.** Closing the window frees it completely. A small icon stays next to the clock and draws the last minute. Click it for the busiest apps and their gates. You can turn it off, and you can have Sluice open when you sign in.
+- **Light.** Closing the window frees it completely. A small icon stays next to the clock and draws the last minute. Click it for the busiest apps and their gates, or double-click it to open the window. You can turn it off, and you can have Sluice open when you sign in.
 - **Private.** There is no account, no cloud and no telemetry, and your history never leaves your machine. Sluice goes online only for what you ask of it:
   - It checks for updates if you click **Check for updates** or switch on **Check when Sluice opens**. That request asks GitHub for the list of releases, so GitHub sees your IP address, as with any web request.
   - With **Watch the connection** on, it pings your router and 1.1.1.1, a Cloudflare server, every 5 seconds. The **Ping** button on a connection sends three pings to that address.

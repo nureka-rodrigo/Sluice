@@ -65,7 +65,7 @@ Drawn and tried in Chrome with made-up data only (`pnpm --filter sluice-app dev`
 - [ ] Restart Explorer: the icon comes back.
 - [ ] The portable ZIP keeps running in the tray.
 - [ ] Upgrade and uninstall with the tray running, interactively: the setup asks to close Sluice, and Cancel leaves the service running.
-- [ ] Double-click the tray icon: the popup opens once. Open the popup right after a restart, before any Sluice window.
+- [ ] Double-click the tray icon with the window closed, minimised, behind another window and in front: the window comes to the front with the focus, and no popup stays or comes back, also after a slow double click. Open the popup right after a restart, before any Sluice window.
 - [ ] Start Sluice twice in quick succession: one window.
 
 ## Data plan

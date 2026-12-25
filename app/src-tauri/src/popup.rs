@@ -1,5 +1,6 @@
 //! The small window a left click on the tray icon opens. It closes, web view
-//! and all, when it loses focus to anything but a prompt that it asked for.
+//! and all, when it loses focus to anything but a prompt that it asked for. A
+//! double click opens the main window instead.
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -17,7 +18,8 @@ const SIZE: (f64, f64) = (440.0, 500.0);
 /// A click on the icon takes the focus from the popup first, which closes it.
 /// The click that follows must not open it again.
 const JUST_CLOSED: Duration = Duration::from_millis(300);
-/// The second click of a double click comes this soon at the latest.
+/// A click this soon after the one that opened the popup does not close it: two
+/// quick clicks that Windows does not count as a double click.
 const JUST_OPENED: Duration = Duration::from_millis(500);
 
 /// When the popup was last opened and closed. Managed state: register
@@ -29,6 +31,8 @@ pub struct PopupState(Mutex<Times>);
 struct Times {
     opened: Option<Instant>,
     closed: Option<Instant>,
+    /// A double click is under way, and its last release is still to come.
+    doubled: bool,
 }
 
 fn lock(state: &PopupState) -> MutexGuard<'_, Times> {
@@ -66,15 +70,16 @@ pub enum Click {
     Nothing,
 }
 
-/// What a click does, given whether the popup is there and how long ago it was
-/// opened and closed.
+/// What a click does, given whether it ends a double click, whether the popup is
+/// there and how long ago it was opened and closed.
 pub fn on_click(
+    doubled: bool,
     open: bool,
     since_opened: Option<Duration>,
     since_closed: Option<Duration>,
 ) -> Click {
     let within = |since: Option<Duration>, limit| since.is_some_and(|since| since < limit);
-    if within(since_opened, JUST_OPENED) {
+    if doubled || within(since_opened, JUST_OPENED) {
         Click::Nothing
     } else if open {
         Click::Close
@@ -85,20 +90,42 @@ pub fn on_click(
     }
 }
 
+/// The left button went down on the tray icon. Every new click starts here, but
+/// the second of a double click does not.
+pub fn on_tray_press(app: &AppHandle) {
+    lock(&app.state::<PopupState>()).doubled = false;
+}
+
+/// A double click on the tray icon: the main window, and not the popup that its
+/// first click asked for.
+pub fn on_tray_double_click(app: &AppHandle) {
+    {
+        let state = app.state::<PopupState>();
+        let mut times = lock(&state);
+        times.doubled = true;
+        // Tells a popup that is still being built that it is not wanted.
+        times.opened = None;
+    }
+    close_popup(app.clone());
+    crate::window::open_main(app);
+}
+
 /// A left click on the tray icon at `click`.
 pub fn on_tray_click(app: &AppHandle, click: PhysicalPosition<f64>) {
     let open = app.get_webview_window(LABEL);
     let state = app.state::<PopupState>();
+    let now = Instant::now();
     let action = {
         let mut times = lock(&state);
         let action = on_click(
+            times.doubled,
             open.is_some(),
             times.opened.map(|at| at.elapsed()),
             times.closed.map(|at| at.elapsed()),
         );
         // Noted here, before the window is there to be seen.
         if action == Click::Open {
-            times.opened = Some(Instant::now());
+            times.opened = Some(now);
         }
         action
     };
@@ -116,6 +143,12 @@ pub fn on_tray_click(app: &AppHandle, click: PhysicalPosition<f64>) {
                 if let Err(e) = build(&app, click) {
                     eprintln!("could not open the popup: {e}");
                     lock(&app.state::<PopupState>()).opened = None;
+                    return;
+                }
+                // A double click came while it was being built.
+                let wanted = lock(&app.state::<PopupState>()).opened == Some(now);
+                if !wanted {
+                    close_popup(app);
                 }
             });
         }
@@ -199,14 +232,17 @@ mod tests {
     #[test]
     fn a_click_opens_or_closes_the_popup_once() {
         let ms = |n| Some(Duration::from_millis(n));
-        assert_eq!(on_click(false, None, None), Click::Open);
-        assert_eq!(on_click(true, ms(2000), None), Click::Close);
+        assert_eq!(on_click(false, false, None, None), Click::Open);
+        assert_eq!(on_click(false, true, ms(2000), None), Click::Close);
         // The click that took the popup's focus, and so closed it.
-        assert_eq!(on_click(false, ms(2000), ms(80)), Click::Nothing);
-        assert_eq!(on_click(false, ms(2000), ms(400)), Click::Open);
+        assert_eq!(on_click(false, false, ms(2000), ms(80)), Click::Nothing);
+        assert_eq!(on_click(false, false, ms(2000), ms(400)), Click::Open);
         // The second click of a double click, built or not.
-        assert_eq!(on_click(false, ms(90), None), Click::Nothing);
-        assert_eq!(on_click(true, ms(90), None), Click::Nothing);
+        assert_eq!(on_click(false, false, ms(90), None), Click::Nothing);
+        assert_eq!(on_click(false, true, ms(90), None), Click::Nothing);
+        // The last release of a double click that opened the window, however late.
+        assert_eq!(on_click(true, false, None, ms(400)), Click::Nothing);
+        assert_eq!(on_click(true, true, ms(2000), None), Click::Nothing);
     }
 
     #[test]

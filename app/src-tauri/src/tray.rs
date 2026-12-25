@@ -159,16 +159,23 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             QUIT => app.exit(0),
             _ => {}
         })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
+        .on_tray_icon_event(|tray, event| match event {
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Down,
+                ..
+            } => crate::popup::on_tray_press(tray.app_handle()),
+            TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 position,
                 ..
-            } = event
-            {
-                crate::popup::on_tray_click(tray.app_handle(), position);
-            }
+            } => crate::popup::on_tray_click(tray.app_handle(), position),
+            TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => crate::popup::on_tray_double_click(tray.app_handle()),
+            _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
