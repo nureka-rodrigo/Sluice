@@ -1,13 +1,19 @@
 // Pure helpers for the Connections screen. No Solid or Tauri imports,
 // so Node's type stripping can run the tests without a bundler.
-import { countryName } from "./lists.ts";
+import { countryName, countryOf, type Countries } from "./lists.ts";
 import { plainName } from "./names.ts";
 import type { ConnState, Connection, Rate } from "./types";
 
 export type SortKey = "app" | "host" | "port" | "proto" | "state" | "down" | "up" | "open";
 
-/** Where a connection leads. One that is listening has nobody at its other end yet. */
-export type Where = "all" | "internet" | "local" | "listening";
+type Place = "all" | "internet" | "local" | "listening";
+/** Where a connection leads: one of these, or `in:` and a country. One that is listening has nobody at its other end yet. */
+export type Where = Place | `in:${string}`;
+
+const IN = "in:";
+export const inCountry = (code: string): Where => `${IN}${code}`;
+/** The country that is picked, or `null` when it is not one. */
+export const countryIn = (where: Where): string | null => (where.startsWith(IN) ? where.slice(IN.length) : null);
 export type Proto = "all" | "tcp" | "udp";
 
 export interface Filter {
@@ -128,7 +134,21 @@ export function calmRates(was: Calm | null, now: Connection[]): Calm {
   return { rows, recent };
 }
 
-const whereOf = (c: Connection): Where => (c.remote_ip === null ? "listening" : (c.scope ?? "internet"));
+const whereOf = (c: Connection): Exclude<Place, "all"> => (c.remote_ip === null ? "listening" : (c.scope ?? "internet"));
+
+/** The rows with the country of each address on the internet that the list knows. */
+export function withCountry(rows: Connection[], countries: Countries | null): Connection[] {
+  if (countries === null) return rows;
+  return rows.map((c) => {
+    const country = c.scope === "internet" && c.remote_ip !== null ? countryOf(countries, c.remote_ip) : null;
+    return country === null ? c : { ...c, country };
+  });
+}
+
+const leadsTo = (c: Connection, where: Where): boolean => {
+  const country = countryIn(where);
+  return country === null ? where === "all" || whereOf(c) === where : c.country === country;
+};
 
 /**
  * Rows matching the text (app name, as it is and as Sluice says it, or path, host, address or country, ignoring case and surrounding
@@ -139,7 +159,7 @@ export function filterConnections(rows: Connection[], q: Filter): Connection[] {
   if (text === "" && q.where === "all" && q.proto === "all") return rows;
   return rows.filter((c) => {
     if (q.proto !== "all" && c.transport !== q.proto) return false;
-    if (q.where !== "all" && whereOf(c) !== q.where) return false;
+    if (!leadsTo(c, q.where)) return false;
     if (text === "") return true;
     return [c.name, plainName(c.app, c.name), c.app, c.host, c.remote_ip, c.country, c.country && countryName(c.country), ...(c.services ?? [])].some(
       (s) => !!s && s.toLowerCase().includes(text),
@@ -147,13 +167,16 @@ export function filterConnections(rows: Connection[], q: Filter): Connection[] {
   });
 }
 
-/** How many each place has, with the other filters as they are. Those that have closed do not count any more. */
-export function whereCounts(rows: Connection[], q: Filter): Record<Where, number> {
-  const counts = { all: 0, internet: 0, local: 0, listening: 0 };
+/** How many each place has, and the country that is picked, with the other filters as they are. Those that have closed do not count any more. */
+export function whereCounts(rows: Connection[], q: Filter): Record<string, number> {
+  const counts: Record<string, number> = { all: 0, internet: 0, local: 0, listening: 0 };
+  const picked = countryIn(q.where) !== null;
+  if (picked) counts[q.where] = 0;
   for (const c of filterConnections(rows, { ...q, where: "all" })) {
     if (c.state === "closed") continue;
     counts.all += 1;
     counts[whereOf(c)] += 1;
+    if (picked && leadsTo(c, q.where)) counts[q.where] += 1;
   }
   return counts;
 }

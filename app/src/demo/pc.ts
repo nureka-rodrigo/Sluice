@@ -1,6 +1,7 @@
 // A made-up PC that answers like Sluice's own backend, for looking at the app in a plain browser.
 // Traffic is a function of time and of the limits set so far, so the live numbers, the last
 // minutes and the history all tell the same story. Development only: none of it is shipped.
+import { countryFiles } from "./countries.ts";
 import type {
   Alert,
   Connection,
@@ -614,9 +615,10 @@ export function createPc(options: { now: number; scene?: Scene }) {
       case "connections_stop":
       case "app_icon":
       case "save_export":
-      case "list_fetch":
       case "window_tint":
       case "prefs_set_tray_look": return null;
+      case "list_fetch": return args.name === "countries" ? countryFiles() : null;
+      case "home_country": return "GB";
       case "fonts_list": return ["Aptos", "Arial", "Bahnschrift", "Calibri", "Cambria", "Candara", "Comic Sans MS", "Consolas", "Constantia", "Corbel", "Georgia", "Ink Free", "Segoe Print", "Segoe UI", "Sitka Text", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
       case "plugin:app|version": return "0.16.0";
       default: return NO_ANSWER;

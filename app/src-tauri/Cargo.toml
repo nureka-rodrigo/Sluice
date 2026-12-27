@@ -42,8 +42,10 @@ windows-core = "0.62"
 # Control Manager queries (Services). In elevate.rs: ShellExecuteExW with its
 # registry key type (Registry), and waiting for the elevated process (Threading).
 # In look.rs: the title bar (Dwm) and the fonts of this PC (Gdi).
+# In region.rs: the country set in Windows (Globalization).
 windows-sys = { workspace = true, features = [
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
   "Win32_NetworkManagement_WiFi",

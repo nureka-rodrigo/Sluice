@@ -8,6 +8,7 @@ import Choice from "../Choice";
 import {
   calmRates,
   connectionsTitle,
+  countryIn,
   filterConnections,
   formatAge,
   groupByApp,
@@ -24,6 +25,7 @@ import {
   toggleApp,
   visibleRows,
   whereCounts,
+  withCountry,
   type AppGroup,
   type Calm,
   type Filter,
@@ -35,7 +37,7 @@ import { alongRows } from "../focus";
 import { resting } from "../headline";
 import { showTime } from "../historyStore";
 import { ChevronIcon, FilterIcon, GlobeIcon, ListeningIcon, LogIcon, NearbyIcon } from "../icons";
-import { countryOf, isListed } from "../lists";
+import { countryName, isListed } from "../lists";
 import { blockList, countryList } from "../listsStore";
 import { sumRates } from "../live";
 import { connected, snap, status } from "../liveStore";
@@ -89,15 +91,9 @@ export default function Connections() {
   const services = followServices(all);
   /** The rows, with what is known of them here: their services, their country, and whether they are on the list. */
   const known = createMemo(() => {
-    const rows = nameServices(all(), services());
-    const countries = countryList.state().data;
+    const rows = withCountry(nameServices(all(), services()), countryList.state().data);
     const bad = blockList.state().data;
-    if (!countries && !bad) return rows;
-    return rows.map((c) => {
-      const country = countries && c.scope === "internet" && c.remote_ip !== null ? countryOf(countries, c.remote_ip) : null;
-      const listed = !!bad && c.host !== null && isListed(bad, c.host);
-      return country === null && !listed ? c : { ...c, country: country ?? undefined, listed };
-    });
+    return bad ? rows.map((c) => (c.host !== null && isListed(bad, c.host) ? { ...c, listed: true } : c)) : rows;
   });
   const filter = (): Filter => ({ text: query(), where: where(), proto: proto() });
   const rows = createMemo(() => sortConnections(filterConnections(known(), filter()), sorted().key, sorted().dir));
@@ -146,6 +142,11 @@ export default function Connections() {
   const sums = () => sumRates(snap().apps);
   const picked = () => query().trim() !== "" || where() !== "all" || proto() !== "all";
   const counts = createMemo(() => whereCounts(known(), filter()));
+  /** The places, and the country that was picked on the map for as long as it is. */
+  const places = () => {
+    const code = countryIn(where());
+    return code === null ? PLACES : [...PLACES, { value: where(), label: countryName(code), icon: GlobeIcon }];
+  };
   const allFolded = () => groups().length > 0 && groups().every((g) => folded().has(g.key));
 
   const sortBy = (key: SortKey, first: "asc" | "desc") =>
@@ -180,7 +181,7 @@ export default function Connections() {
             <Picks
               name="where"
               label="Leading to"
-              options={PLACES.map((p) => ({ ...p, count: counts()[p.value] }))}
+              options={places().map((p) => ({ ...p, count: counts()[p.value] ?? 0 }))}
               value={where()}
               onPick={setWhere}
             />

@@ -81,3 +81,26 @@ test("the line above the rows", () => {
   assert.equal(countText(0, "types", true), "No type of traffic matches");
   assert.equal(countText(0, "apps", false), "");
 });
+
+const v4 = (from: string, to: string) => [from, to].map((ip) => ip.split(".").reduce((n, p) => n * 256 + Number(p), 0));
+const [a, b] = v4("203.0.113.1", "203.0.113.1");
+const COUNTRIES = { v4: { starts: [a], ends: [b], codes: ["IE"] }, v6: { starts: [], ends: [], codes: [] } };
+
+test("countries are a list of their own, with what cannot be placed at its end", () => {
+  const rows = rowsOf(reply, "countries", undefined, COUNTRIES);
+  assert.deepEqual(rows.map((i) => [i.key, i.name, i.sub, i.down]), [["IE", "Ireland", "1 host", 9], ["", "Not known where", "", 8]]);
+  assert.deepEqual(rowsOf(reply, "countries"), [], "without the country list there is nothing to say");
+  assert.equal(countText(2, "countries", false), "2 countries");
+});
+
+test("a country is asked for by its hosts, always in the same order", () => {
+  const chip = { dim: "country" as const, key: "IE", label: "Ireland" };
+  const hostsIn = (code: string) => (code === "IE" ? ["b.example", "a.example"] : []);
+  assert.deepEqual(askedFor([chip], "apps", null, hostsIn).hosts, ["a.example", "b.example"]);
+  const own = { dim: "host" as const, key: "c.example", label: "c.example" };
+  assert.deepEqual(askedFor([chip, own], "apps", null, hostsIn).hosts, ["a.example", "b.example", "c.example"]);
+  // Nothing there in this time, which is not the same as no filter.
+  assert.deepEqual(askedFor([{ ...chip, key: "FR" }], "apps", null, hostsIn).hosts, [""]);
+  assert.deepEqual(askedFor([], "countries", ["IE"], hostsIn).hosts, ["a.example", "b.example"]);
+  assert.deepEqual(askedFor([own], "apps", null, hostsIn).hosts, ["c.example"]);
+});

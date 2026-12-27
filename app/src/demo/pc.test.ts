@@ -5,6 +5,7 @@ import type { Connection, HistoryReply, LimitsReply, RecentReply, TrafficQuery, 
 import { createPc, NO_ANSWER } from "./pc.ts";
 import { PROGRAMS } from "./programs.ts";
 import { keyConnections } from "../connections.ts";
+import { countryOf, parseCountries } from "../lists.ts";
 
 const NOW = Date.UTC(2026, 11, 23, 14, 30);
 const [CHROME, ONEDRIVE] = PROGRAMS.map((p) => p.app);
@@ -168,4 +169,13 @@ test("the made-up connections cover every kind of row", () => {
   has((c) => c.transport === "udp");
   has((c) => c.before_start);
   assert.equal(new Set(keyConnections(rows).map((k) => k.id)).size, rows.length);
+});
+
+test("the made-up country list is long enough to be taken, and places all but one address", async () => {
+  const [v4, v6] = createPc({ now: NOW }).answer("list_fetch", { name: "countries" }, NOW) as [string, string];
+  const list = await parseCountries(v4, v6);
+  assert.ok(list.v4.codes.length >= 50_000 && list.v6.codes.length >= 10_000);
+  const ips = new Set(PROGRAMS.flatMap((p) => p.flows).filter((f) => f.scope === "internet").map((f) => f.ip));
+  assert.deepEqual([...ips].filter((ip) => countryOf(list, ip) === null), ["192.0.2.44"]);
+  assert.ok(new Set([...ips].map((ip) => countryOf(list, ip))).size > 8);
 });

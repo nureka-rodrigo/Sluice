@@ -20,7 +20,7 @@ const LOOKS_FOR: Record<Exclude<Screen, "history">, string> = {
   log: "Find an alert",
   settings: "Find a setting",
 };
-const LOOKS_IN = { apps: "Find an app", hosts: "Find a host", types: "Find a type of traffic" };
+const LOOKS_IN = { apps: "Find an app", hosts: "Find a host", countries: "Find a country", types: "Find a type of traffic" };
 
 const PAST_EVERY_MS = 60_000;
 const nameOf = (j: Jump) => `${j.kind} ${j.key}`;
