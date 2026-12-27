@@ -1,6 +1,6 @@
 # Sluice v1 design
 
-Date: 2026-12-16, revised 2026-12-17 and 2026-12-23.
+Date: 2026-12-16, revised 2026-12-17, 2026-12-23 and 2026-12-27.
 
 This is the single reference for what Sluice is and how v1 is built. It merges the original project plan (written 2026-12-15, no longer in the repo) with the decisions from the product interview and from the work done since. Where the two disagreed, the interview decision wins and the original idea is kept as a later item or dropped, as noted.
 
@@ -57,7 +57,7 @@ Standard PC users who use their PC regularly and want to see their real-time net
 | Business model | Fully open source. Revenue from signed builds, support and donations. No licence keys in code |
 | Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in Settings) |
 | Licence | GPL-3.0-only (WinDivert's LGPLv3 is compatible) |
-| Platforms | Windows 10/11 x64 first. Linux backends stay compiling stubs; real Linux work starts after Windows v1 |
+| Platforms | Windows 10/11 x64 first. Linux x64 follows, monitoring first (`2026-12-27-linux-monitoring-design.md`) *(user decision, 2026-12-27)* |
 | v1 public release (MVP) | Live per-app monitoring, connections view, history. No limiting and no kernel driver |
 | v1.x, in order | Limiting (QoS upload caps, per-app block toggle), then Awareness, Deeper control, Deeper insight and Security watch (phases A to D, section 11) *(user decision for the groups and for Awareness first, 2026-12-22)* |
 | Footprint | `sluiced` idle with ~50 active apps: under 30 MB RAM, under 1% CPU. Closing the window destroys the webview; the tray stays light |
@@ -106,12 +106,13 @@ Not planned: a custom WFP callout driver (kernel code plus EV signing cost).
 
 ### 6.2 Linux backends (after Windows v1)
 
+Monitoring is designed in `2026-12-27-linux-monitoring-design.md`. Caps and blocking are still a sketch.
+
 | Need | Approach |
 |---|---|
-| Per-process bytes | eBPF via `aya` (kprobes on TCP/UDP send/receive, or cgroup skb programs), aggregated by PID/cgroup in a BPF map. Target kernel 5.8+ (ring buffers, BTF) |
-| Fallback capture | pcap plus `/proc/net/*` socket-inode → PID mapping (the nethogs approach) |
-| PID → app | `/proc/<pid>/exe` (already implemented as `ProcAppResolver`) |
-| Connections | netlink `sock_diag` or `/proc/net/*` plus `/proc/<pid>/fd` |
+| Per-process bytes | eBPF via `aya` (fentry and fexit on TCP/UDP send/receive), summed per PID and per flow in BPF maps. Kernel 5.8+ with BTF, no fallback |
+| PID → app | `/proc/<pid>/exe` |
+| Connections | `/proc/net/*` plus `/proc/<pid>/fd` |
 | Egress caps | cgroup v2 slice per app, packets marked by nftables socket-cgroupv2 match or eBPF, shaped by `tc` HTB (or fq with EDT) |
 | Ingress caps | IFB device plus `tc`, or ingress policing |
 | Block app | nftables rule on the app's cgroup |
@@ -122,9 +123,9 @@ Privileges: root, or `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN` from the systemd 
 
 | Feature | Windows | Linux |
 |---|---|---|
-| Per-app live rates | ETW (v1) | eBPF, fallback pcap + /proc (later) |
+| Per-app live rates | ETW (v1) | eBPF |
 | History and graphs | Shared | Shared |
-| Connections view | Win32 tables (v1) | sock_diag / procfs (later) |
+| Connections view | Win32 tables (v1) | procfs |
 | Per-app upload cap | QoS (first limiting release), WinDivert (v1.x) | tc HTB (later) |
 | Per-app download cap | WinDivert (v1.x) | IFB + tc (later) |
 | Block app | Firewall / WFP (v1) | nftables (later) |
@@ -136,7 +137,7 @@ Privileges: root, or `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN` from the systemd 
 - **Protocol:** the client sends `Hello { protocol, client_version }` first; the daemon answers `Hello` or a typed `VersionMismatch`. Then either request/response, or `Subscribe`, after which the daemon streams one `Snapshot` per second and the client only reads.
 - **Pipe security (Windows):** the DACL is `D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008B;;;AU)`: network logons denied, SYSTEM and Administrators full, authenticated local users read/write but not allowed to create pipe instances. Remote clients are rejected. Clients connect at identification impersonation level and must check that the pipe's owner is Administrators or SYSTEM before trusting it, so a program that grabs the name while the service is stopped cannot feed them fake data.
 - **Server limits:** at most 16 clients; `Hello` within 10 s; 60 s idle timeout in request mode; 10 s write timeout; a client that stops reading can never stall the daemon or hold its threads. Logs name only the request kind, never the content.
-- **Unix socket permissions** (a `sluice` group) are decided with the Linux work.
+- **Unix socket permissions:** every local user may connect, as on Windows. The socket is in `/run/sluice`, which only root can write, and clients check that the service runs as root.
 
 ### 6.5 Rate engine and snapshots
 
@@ -289,7 +290,7 @@ The service itself is built (`sluiced install | uninstall | start | stop | statu
 
 ### Linux (later)
 
-`.deb`/`.rpm` post-install enables `sluiced.service` with only the capabilities it needs; AppImage uses a first-run `pkexec` setup; the socket belongs to a `sluice` group the installer offers to add the user to.
+`.deb`/`.rpm` post-install enables `sluiced.service` with only the capabilities it needs. AppImage comes later and uses a first-run `pkexec` setup.
 
 ## 10. History and storage
 
@@ -317,7 +318,7 @@ Estimates assume part-time work.
 | B. Deeper control | Lockdown button; profiles that switch by network; schedules and limit presets; per-app quota with auto cap; download caps (WinDivert); priority mode for calls (was Game mode); ask to connect | Per item; WinDivert gated on the anti-cheat test (rule 2) | In progress. Schedules (`2026-12-22-schedules-design.md`), per-app quotas (`2026-12-22-quota-design.md`), lockdown (`2026-12-23-lockdown-design.md`) and blocking of new programs (`2026-12-23-block-new-design.md`) are built, and so are limit profiles (`2026-12-23-profiles-design.md`), pending checks by hand |
 | C. Deeper insight | `svchost` split by service; click a spike to see the cause; countries and map (offline GeoIP, opt-in); ping and dropout log; per-app ping; JSON export; history in the CLI | Per item | JSON export, CLI history, click a spike, the ping and dropout log, per-app ping, the `svchost` split (`2026-12-23-service-names-design.md`) and countries (`2026-12-23-countries-design.md`) are built, pending checks by hand. The map is not built |
 | D. Security watch | Unsigned or changed program warning; DNS, proxy and hosts file change alerts; devices on the network with a new-device alert; evil-twin Wi-Fi detection; tracker and malware blocklists (downloads opt-in, rule 3) | Per item | DNS, proxy and hosts alerts, the unsigned program warning, the new-device alert (`2026-12-23-new-device-design.md`), marking of listed hosts (`2026-12-23-blocklist-design.md`) and the look-alike Wi-Fi warning (`2026-12-23-wifi-design.md`) are built, pending checks by hand |
-| Linux | Backends from section 6.2, packages | Linux parity with Windows monitoring | After Windows v1 |
+| Linux | Backends from section 6.2, packages. Design `2026-12-27-linux-monitoring-design.md` | Linux parity with Windows monitoring | In progress, monitoring first |
 
 **MVP = the v1 public release** in section 4: phases 1–3 plus the installer (phase 6). Limiting (phase 4) follows after v1, then phases A to D, which together are the v1.x work. The order of B, C and D is a proposal and may change. Releases stay manual until the MVP.
 
@@ -337,7 +338,7 @@ Estimates assume part-time work.
 | SmartScreen / antivirus warnings | Medium | Code signing (SignPath Foundation or Azure Trusted Signing), checksums, attestations, README guidance |
 | WebView performance | Medium | Canvas charts, ≤1 Hz table updates, webview destroyed on close |
 | Scope creep | Medium | Hold the non-goals; ship monitoring first |
-| Linux: eBPF/BTF availability | Medium (later) | procfs/pcap fallback; documented minimum kernel |
+| Linux: eBPF/BTF availability | Medium | Documented minimum kernel, and a clear reason when the service cannot measure |
 
 ## 13. Testing
 
