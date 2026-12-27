@@ -1,6 +1,6 @@
 [package]
 name = "sluice-capture-linux"
-description = "Linux capture backend (eBPF via aya, procfs fallback). Stub until after Windows v1"
+description = "Linux capture backend (eBPF via aya). Not finished"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 sluice-core.workspace = true
 
 [lints]
