@@ -3,16 +3,20 @@
 //!
 //! This crate never touches OS APIs.
 
+pub mod desktop;
 pub mod limit;
+pub mod names;
 pub mod net;
 pub mod rate;
 pub mod traits;
 pub mod types;
 
+pub use desktop::DesktopEntry;
 pub use limit::{
     limitable, lower_path, profile_name_ok, version_key, Limit, Period, Quota, Schedule,
     MAX_CAP_BPS, MAX_PROFILES, MAX_QUOTA, MIN_CAP_BPS, MIN_QUOTA,
 };
+pub use names::NameCache;
 pub use net::{
     canonical, is_local_network, traffic_kind, FlowDelta, FlowKey, TableRow, TableState, OTHER_KIND,
 };

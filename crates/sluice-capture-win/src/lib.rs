@@ -27,13 +27,12 @@ use ferrisetw::provider::Provider;
 use ferrisetw::trace::{stop_trace_by_name, UserTrace};
 use ferrisetw::{EventRecord, SchemaLocator, GUID};
 use sluice_core::{
-    canonical, ByteDelta, Capture, ConnectionSource, Error, FlowDelta, FlowKey, Pid, Result,
-    TableRow,
+    canonical, ByteDelta, Capture, ConnectionSource, Error, FlowDelta, FlowKey, NameCache, Pid,
+    Result, TableRow,
 };
 use windows_sys::Win32::System::Diagnostics::Etw::EVENT_RECORD;
 
 use crate::accumulator::Accumulator;
-use crate::dns::NameCache;
 use crate::events::{
     is_ipv6_event, is_loopback, map_event_id, read_transfer, remote_end, Transfer,
 };
@@ -272,8 +271,10 @@ impl Shared {
         if status != 0 {
             return;
         }
+        let mut ips = Vec::new();
+        dns::parse_results(&results, &mut ips);
         let mut names = self.names.lock().unwrap_or_else(|e| e.into_inner());
-        names.record_answer(record.process_id(), &name, &results, Instant::now());
+        names.insert(record.process_id(), &name, &ips, Instant::now());
     }
 
     /// Reads the event's fields at fixed offsets once its (id, version)
