@@ -6,6 +6,7 @@
 //! graph and the lists come from the same rows and always add up.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -27,8 +28,11 @@ pub const MINUTE_KEEP_HOURS: i64 = 25;
 /// older ones read days.
 pub const HOUR_TIER_DAYS: i64 = 31;
 
-/// Most entries in one filter list.
+/// Most apps, or traffic types, in one filter.
 pub const MAX_FILTER_ENTRIES: usize = 32;
+/// Most hosts in one filter: all that a reply lists, as a country can have
+/// hundreds.
+pub const MAX_FILTER_HOSTS: usize = MAX_APP_ROWS;
 /// Longest filter entry, in bytes.
 pub const MAX_FILTER_BYTES: usize = 1_024;
 
@@ -55,6 +59,14 @@ impl Scope {
             Scope::Unclassified => 2,
         }
     }
+
+    fn of_code(code: i64) -> Self {
+        match code {
+            0 => Scope::Internet,
+            1 => Scope::Local,
+            _ => Scope::Unclassified,
+        }
+    }
 }
 
 /// Bytes one app moved to one host over one kind of traffic, to be stored.
@@ -65,6 +77,8 @@ pub struct TrafficRow<'a> {
     pub app_name: &'a str,
     /// DNS name if known, else the IP.
     pub host: &'a str,
+    /// The address behind a name on the internet, if it is known.
+    pub ip: Option<IpAddr>,
     /// The traffic type label ("HTTPS", "DNS", "Other", ...).
     pub kind: &'a str,
     pub scope: Scope,
@@ -117,6 +131,11 @@ pub struct ScopeTotals {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostUsage {
     pub name: String,
+    /// The last address seen behind the name. None for a host that is known
+    /// by its address only, and for one on the local network.
+    pub ip: Option<IpAddr>,
+    /// The internet as soon as any of its bytes went there.
+    pub scope: Scope,
     /// Path and name of the app that moved the most bytes to this host.
     pub top_app: String,
     pub top_app_name: String,
@@ -234,9 +253,10 @@ fn resolve(conn: &Connection, f: &TrafficFilter) -> Result<Resolved> {
             return Ok(None);
         }
         let mut out = Vec::new();
+        let mut stmt = conn.prepare(sql)?;
         for name in names {
-            if let Some(id) = conn
-                .query_row(sql, params![name], |r| r.get::<_, i64>(0))
+            if let Some(id) = stmt
+                .query_row(params![name], |r| r.get::<_, i64>(0))
                 .optional()?
             {
                 out.push(id);
@@ -382,10 +402,12 @@ fn traffic_apps(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<(Vec<App
 
 fn traffic_hosts(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<HostUsage>> {
     let sql = format!(
-        "SELECT h.name, a.path, COALESCE(a.display_name, a.path), SUM(t.up), SUM(t.down)
+        "SELECT h.name, a.path, COALESCE(a.display_name, a.path), SUM(t.up), SUM(t.down),
+                MIN(t.scope), i.ip
              FROM {table} t
              JOIN hosts h ON h.id = t.host_id
              JOIN apps a ON a.id = t.app_id
+             LEFT JOIN host_ips i ON i.host_id = t.host_id
              WHERE {w} GROUP BY t.host_id, t.app_id",
         table = plan.table,
         w = where_clause(plan, f, Dim::Host),
@@ -399,6 +421,8 @@ fn traffic_hosts(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<Hos
                 r.get::<_, String>(2)?,
                 r.get::<_, i64>(3)?,
                 r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, Option<String>>(6)?,
             ))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -409,10 +433,12 @@ fn traffic_hosts(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<Hos
         top: i64,
     }
     let mut by_host: HashMap<String, Acc> = HashMap::new();
-    for (host, path, name, up, down) in rows {
+    for (host, path, name, up, down, scope, ip) in rows {
         let acc = by_host.entry(host.clone()).or_insert_with(|| Acc {
             host: HostUsage {
                 name: host,
+                ip: ip.and_then(|ip| ip.parse().ok()),
+                scope: Scope::of_code(scope),
                 top_app: String::new(),
                 top_app_name: String::new(),
                 up: 0,
@@ -422,6 +448,8 @@ fn traffic_hosts(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<Hos
         });
         acc.host.up += up;
         acc.host.down += down;
+        // The internet has the lowest code.
+        acc.host.scope = Scope::of_code(scope.min(acc.host.scope.code()));
         // Ties go to the smaller path, so the answer does not depend on
         // row order.
         if up + down > acc.top || (up + down == acc.top && path < acc.host.top_app) {
@@ -436,6 +464,8 @@ fn traffic_hosts(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<Hos
     // what the cap cuts off.
     let mut other = HostUsage {
         name: OTHER_HOSTS.to_owned(),
+        ip: None,
+        scope: Scope::Unclassified,
         top_app: String::new(),
         top_app_name: String::new(),
         up: 0,
@@ -460,6 +490,7 @@ fn traffic_hosts(conn: &Connection, plan: &Plan, f: &Resolved) -> Result<Vec<Hos
         for h in named.split_off(MAX_APP_ROWS) {
             other.up += h.up;
             other.down += h.down;
+            other.scope = Scope::of_code(h.scope.code().min(other.scope.code()));
             if other_top != i64::MAX && h.up + h.down > other_top {
                 other_top = h.up + h.down;
                 other.top_app = h.top_app;
@@ -617,6 +648,9 @@ fn write_rows(
             Some(&id) => id,
             None => {
                 let id = dict_id(conn, "hosts", row.host)?;
+                if let Some(ip) = row.ip {
+                    keep_address(conn, id, ip)?;
+                }
                 hosts.insert(row.host, id);
                 id
             }
@@ -666,8 +700,12 @@ fn traffic_plan(q: &TrafficQuery) -> Result<Plan> {
     if q.utc_offset_secs.abs() > MAX_OFFSET_SECS {
         return Err(Error::BadQuery("UTC offset out of range"));
     }
-    for list in [&q.filter.apps, &q.filter.hosts, &q.filter.kinds] {
-        if list.len() > MAX_FILTER_ENTRIES || list.iter().any(|n| n.len() > MAX_FILTER_BYTES) {
+    for (list, most) in [
+        (&q.filter.apps, MAX_FILTER_ENTRIES),
+        (&q.filter.hosts, MAX_FILTER_HOSTS),
+        (&q.filter.kinds, MAX_FILTER_ENTRIES),
+    ] {
+        if list.len() > most || list.iter().any(|n| n.len() > MAX_FILTER_BYTES) {
             return Err(Error::BadQuery("filter too large"));
         }
     }
@@ -771,6 +809,17 @@ fn dict_id(conn: &Connection, table: &str, name: &str) -> Result<i64> {
         .query_row(params![name], |r| r.get(0))?)
 }
 
+/// Remember the address behind a host. Most of the time it is the one that is
+/// there already, and nothing is written.
+fn keep_address(conn: &Connection, host: i64, ip: IpAddr) -> Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO host_ips (host_id, ip) VALUES (?1, ?2)
+             ON CONFLICT(host_id) DO UPDATE SET ip = ?2 WHERE ip <> ?2",
+    )?
+    .execute(params![host, ip.to_string()])?;
+    Ok(())
+}
+
 fn clamp(bytes: u64) -> i64 {
     i64::try_from(bytes).unwrap_or(i64::MAX)
 }
@@ -795,11 +844,25 @@ mod tests {
             app,
             app_name: app,
             host,
+            ip: None,
             kind,
             scope,
             up,
             down,
         }
+    }
+
+    /// Internet traffic to a named host at an address.
+    fn at<'a>(host: &'a str, ip: &str) -> TrafficRow<'a> {
+        TrafficRow {
+            ip: Some(ip.parse().unwrap()),
+            ..row("a.exe", host, "HTTPS", Scope::Internet, 1, 10)
+        }
+    }
+
+    fn address_of(u: &TrafficUsage, host: &str) -> Option<String> {
+        let host = u.hosts.iter().find(|h| h.name == host).unwrap();
+        host.ip.map(|ip| ip.to_string())
     }
 
     fn q(start: i64, end: i64, bucket_secs: i64, now_secs: i64) -> TrafficQuery {
@@ -920,6 +983,96 @@ mod tests {
         let host = u.hosts.iter().find(|h| h.name == "cdn.steam.com").unwrap();
         assert_eq!(host.top_app, "steam.exe");
         assert_eq!((host.up, host.down), (11, 1_100));
+    }
+
+    #[test]
+    fn a_host_keeps_its_last_address() {
+        let mut store = Store::open_in_memory().unwrap();
+        let read = |store: &Store| store.query_traffic(&q(T0, T0 + 300, 60, T0 + 300)).unwrap();
+
+        store
+            .add_traffic_batch(T0, 0, &[at("cdn.example.com", "203.0.113.9")])
+            .unwrap();
+        assert_eq!(
+            address_of(&read(&store), "cdn.example.com").as_deref(),
+            Some("203.0.113.9")
+        );
+
+        store
+            .add_traffic_batch(T0 + 60, 0, &[at("cdn.example.com", "2001:db8::7")])
+            .unwrap();
+        assert_eq!(
+            address_of(&read(&store), "cdn.example.com").as_deref(),
+            Some("2001:db8::7")
+        );
+
+        // A minute that does not know it takes nothing away.
+        let unknown = row("a.exe", "cdn.example.com", "HTTPS", Scope::Internet, 1, 1);
+        store.add_traffic_batch(T0 + 120, 0, &[unknown]).unwrap();
+        assert_eq!(
+            address_of(&read(&store), "cdn.example.com").as_deref(),
+            Some("2001:db8::7")
+        );
+    }
+
+    #[test]
+    fn a_host_says_where_it_is() {
+        let mut store = Store::open_in_memory().unwrap();
+        sample(&mut store, T0);
+        // The same name inside and outside of the local network.
+        for scope in [Scope::Local, Scope::Internet] {
+            store
+                .add_traffic_batch(T0, 0, &[row("a.exe", "both.example", "HTTPS", scope, 1, 1)])
+                .unwrap();
+        }
+
+        let u = store.query_traffic(&q(T0, T0 + 60, 60, T0 + 60)).unwrap();
+
+        let scope = |name: &str| u.hosts.iter().find(|h| h.name == name).unwrap().scope;
+        assert_eq!(scope("cdn.steam.com"), Scope::Internet);
+        assert_eq!(scope("192.168.1.5"), Scope::Local);
+        assert_eq!(scope(UNATTRIBUTED), Scope::Unclassified);
+        assert_eq!(scope("both.example"), Scope::Internet);
+        assert!(u.hosts.iter().all(|h| h.ip.is_none()));
+    }
+
+    #[test]
+    fn a_damaged_address_is_none() {
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .add_traffic_batch(T0, 0, &[at("cdn.example.com", "203.0.113.9")])
+            .unwrap();
+        store
+            .conn
+            .execute("UPDATE host_ips SET ip = 'not an address'", [])
+            .unwrap();
+
+        let u = store.query_traffic(&q(T0, T0 + 60, 60, T0 + 60)).unwrap();
+
+        assert_eq!(address_of(&u, "cdn.example.com"), None);
+        assert_eq!(assert_adds_up(&u), 11);
+    }
+
+    #[test]
+    fn as_many_hosts_as_a_reply_lists_can_be_filtered_on() {
+        let mut store = Store::open_in_memory().unwrap();
+        let names: Vec<String> = (0..=MAX_FILTER_HOSTS).map(|i| format!("h{i}")).collect();
+        let rows: Vec<TrafficRow> = names
+            .iter()
+            .map(|n| row("a.exe", n, "HTTPS", Scope::Internet, 0, 1))
+            .collect();
+        store.add_traffic_batch(T0, 0, &rows).unwrap();
+        let mut query = q(T0, T0 + 60, 60, T0 + 60);
+
+        query.filter.hosts = names[..MAX_FILTER_HOSTS].to_vec();
+        let u = store.query_traffic(&query).unwrap();
+        assert_eq!(u.buckets[0].down, MAX_FILTER_HOSTS as i64);
+
+        query.filter.hosts = names;
+        assert!(matches!(
+            store.query_traffic(&query),
+            Err(Error::BadQuery(_))
+        ));
     }
 
     #[test]
@@ -1222,6 +1375,31 @@ mod tests {
     }
 
     #[test]
+    fn a_forgotten_host_takes_its_address_along() {
+        let mut store = Store::open_in_memory().unwrap();
+        let now = T0 + 800 * DAY;
+        let old = now - (DAY_RETENTION_DAYS + 1) * DAY;
+        store
+            .add_traffic_batch(old, 0, &[at("gone.example", "203.0.113.1")])
+            .unwrap();
+        store
+            .add_traffic_batch(now, 0, &[at("here.example", "203.0.113.2")])
+            .unwrap();
+
+        store.prune(now, 0).unwrap();
+
+        let left: Vec<String> = store
+            .conn
+            .prepare("SELECT ip FROM host_ips")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(left, ["203.0.113.2"]);
+    }
+
+    #[test]
     fn prune_keeps_apps_that_only_traffic_refers_to() {
         let mut store = Store::open_in_memory().unwrap();
         let now = T0 + 10 * DAY;
@@ -1310,6 +1488,67 @@ mod tests {
             )
             .unwrap();
         assert_eq!(empty, without);
+    }
+
+    #[test]
+    fn an_open_minute_brings_its_address_and_leaves_none() {
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .add_traffic_batch(T0, 0, &[at("cdn.example.com", "203.0.113.9")])
+            .unwrap();
+        let query = q(T0, T0 + 180, 60, T0 + 180);
+
+        let with = store
+            .query_traffic_with_open(
+                &query,
+                &OpenMinute {
+                    unix_secs: T0 + 120,
+                    utc_offset_secs: 0,
+                    rows: &[
+                        at("cdn.example.com", "203.0.113.10"),
+                        at("new.example", "203.0.113.11"),
+                    ],
+                },
+            )
+            .unwrap();
+
+        assert_eq!(
+            address_of(&with, "cdn.example.com").as_deref(),
+            Some("203.0.113.10")
+        );
+        assert_eq!(
+            address_of(&with, "new.example").as_deref(),
+            Some("203.0.113.11")
+        );
+        let without = store.query_traffic(&query).unwrap();
+        assert_eq!(
+            address_of(&without, "cdn.example.com").as_deref(),
+            Some("203.0.113.9")
+        );
+    }
+
+    #[test]
+    fn a_version_11_database_gains_the_addresses() {
+        let mut old = Store::open_in_memory().unwrap();
+        sample(&mut old, T0);
+        old.conn
+            .execute_batch("DROP TABLE host_ips; PRAGMA user_version=11")
+            .unwrap();
+
+        let mut store = Store::init(old.conn).unwrap();
+        let read = |store: &Store| store.query_traffic(&q(T0, T0 + 60, 60, T0 + 60)).unwrap();
+
+        let u = read(&store);
+        assert_eq!(assert_adds_up(&u), 1_010 + 55 + 101 + 5 + 77);
+        assert_eq!(address_of(&u, "cdn.steam.com"), None);
+
+        store
+            .add_traffic_batch(T0, 0, &[at("cdn.steam.com", "203.0.113.9")])
+            .unwrap();
+        assert_eq!(
+            address_of(&read(&store), "cdn.steam.com").as_deref(),
+            Some("203.0.113.9")
+        );
     }
 
     #[test]

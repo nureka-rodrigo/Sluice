@@ -21,8 +21,8 @@ pub use profiles::StoredProfile;
 
 pub use traffic::{
     HostUsage, KindUsage, OpenMinute, Scope, ScopeTotals, Stream, Totals, TrafficFilter,
-    TrafficQuery, TrafficRow, TrafficUsage, MAX_FILTER_BYTES, MAX_FILTER_ENTRIES, MAX_STREAMS,
-    OTHER_HOSTS, UNATTRIBUTED,
+    TrafficQuery, TrafficRow, TrafficUsage, MAX_FILTER_BYTES, MAX_FILTER_ENTRIES, MAX_FILTER_HOSTS,
+    MAX_STREAMS, OTHER_HOSTS, UNATTRIBUTED,
 };
 
 use std::path::Path;
@@ -31,7 +31,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use sluice_core::{Period, Quota, Schedule};
 
 /// Bump when the schema changes; migrations key off `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 12;
 
 /// Per-minute rows are kept this many days.
 pub const MINUTE_RETENTION_DAYS: i64 = 31;
@@ -77,6 +77,12 @@ CREATE TABLE IF NOT EXISTS usage_day (
 CREATE TABLE IF NOT EXISTS hosts (
     id   INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE
+);
+-- Schema v12: the last address of each named host on the internet, which
+-- tells its country.
+CREATE TABLE IF NOT EXISTS host_ips (
+    host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+    ip      TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS kinds (
     id   INTEGER PRIMARY KEY,
