@@ -1,6 +1,6 @@
 # Sluice v1 design
 
-Date: 2026-12-16, revised 2026-12-17 and 2026-12-23.
+Date: 2026-12-16, revised 2026-12-17, 2026-12-23 and 2026-12-27.
 
 This is the single reference for what Sluice is and how v1 is built. It merges the original project plan (written 2026-12-15, no longer in the repo) with the decisions from the product interview and from the work done since. Where the two disagreed, the interview decision wins and the original idea is kept as a later item or dropped, as noted.
 
@@ -21,7 +21,7 @@ Standard PC users who use their PC regularly and want to see their real-time net
 - "Something is using my connection right now. Which app is it?"
 - "How much did each app use today and this month?", including people on data caps that reset at a fixed time.
 - "Which apps are talking to the internet, and to whom?"
-- After v1: "Stop Windows Update / OneDrive from hogging the line while I work, stream or video call."
+- "Stop Windows Update / OneDrive from hogging the line while I work, stream or video call."
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -31,14 +31,19 @@ Standard PC users who use their PC regularly and want to see their real-time net
 - A connections view: remote IP, port, protocol and owning app.
 - History with rollups (per app, per day, per week), stored locally.
 - A polished GUI of its own character that feels native-fast, with themes and settings for how it looks (§8.0).
+- Per-app upload caps and a block toggle, with schedules, quotas, profiles and lockdown.
+- A tray icon, a data plan, alerts and a weekly summary.
 - Windows 10/11 x64.
+
+v1 is what had shipped by 1.0.0. Everything else in this document is out of its scope *(user decision, 2026-12-27)*. Section 11 lists it.
 
 ### Non-goals (v1)
 
-- Linux release (stubs only; see section 6.2).
+- Linux release (see section 6.2).
 - macOS (needs Network Extension entitlements; revisit later).
-- Limiting: per-app upload caps and a block toggle. They follow after v1, ahead of the other v1.x items. Limiting must not use the remote address until the live check of the remote end and port byte order is done (connections design, open item (a)).
-- Download caps (need a driver; v1.x, see section 5).
+- Limiting by remote address. Limits match the program only.
+- Download caps. On Windows they need a driver, see section 5.
+- Priority mode for calls, ask to connect, the country map and a warning about a changed program.
 - Deep packet inspection or logging of traffic content.
 - Cloud sync, accounts, telemetry.
 - ARM64 builds (file names already carry the architecture, so they can be added later without renaming).
@@ -58,8 +63,8 @@ Standard PC users who use their PC regularly and want to see their real-time net
 | Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in Settings) |
 | Licence | GPL-3.0-only (WinDivert's LGPLv3 is compatible) |
 | Platforms | Windows 10/11 x64 first. Linux backends stay compiling stubs; real Linux work starts after Windows v1 |
-| v1 public release (MVP) | Live per-app monitoring, connections view, history. No limiting and no kernel driver |
-| v1.x, in order | Limiting (QoS upload caps, per-app block toggle), then Awareness, Deeper control, Deeper insight and Security watch (phases A to D, section 11) *(user decision for the groups and for Awareness first, 2026-12-22)* |
+| v1 | What had shipped by 1.0.0: monitoring, connections, history, limiting (upload caps and block) and phases A to D as listed in section 11. No kernel driver *(user decision, 2026-12-27)* |
+| After v1 | Everything else, listed in section 11. No order is decided |
 | Footprint | `sluiced` idle with ~50 active apps: under 30 MB RAM, under 1% CPU. Closing the window destroys the webview; the tray stays light |
 | UI stack | Tauri 2 + SolidJS + TypeScript, with its own canvas drawing |
 | Visual design | Sluice's own, one wall with a gate per app (`2026-12-23-new-interface-design.md`) *(user decision, 2026-12-23)* |
@@ -97,10 +102,10 @@ Standard PC users who use their PC regularly and want to see their real-time net
 | Per-process bytes in/out | ETW real-time session on `Microsoft-Windows-Kernel-Network` (GUID `7DD42A49-5329-4832-8DFD-43D979153A88`, keywords `0x30`), consumed with `ferrisetw`. TCP and UDP send/receive events carry PID and size. Needs admin. Fields are read at fixed offsets after a one-time layout check, so the event path does not allocate. Loopback is ignored |
 | PID → app | `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageNameW`, cached by PID plus process creation time (so PID reuse is caught), 5-minute TTL |
 | Connections list | `GetExtendedTcpTable` / `GetExtendedUdpTable` |
-| Upload caps (first limiting release, after v1) | QoS policy per app (`New-NetQosPolicy -ThrottleRateActionBitsPerSecond`), driven via WMI/PowerShell. Outbound only, coarse, no driver |
-| Download and upload caps (v1.x) | WinDivert: divert only capped apps' flows, token bucket per app, delay or drop. Signed driver, optional install component |
+| Upload caps | QoS policy per app (`New-NetQosPolicy -ThrottleRateActionBitsPerSecond`), driven via WMI/PowerShell. Outbound only, coarse, no driver |
+| Download and upload caps (after v1) | WinDivert: divert only capped apps' flows, token bucket per app, delay or drop. Signed driver, optional install component |
 | Block app | Windows Firewall / WFP filter by app path |
-| New-connection alerts (later) | WFP ALE events |
+| New-connection alerts (after v1) | WFP ALE events |
 
 Not planned: a custom WFP callout driver (kernel code plus EV signing cost).
 
@@ -125,8 +130,8 @@ Privileges: root, or `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN` from the systemd 
 | Per-app live rates | ETW (v1) | eBPF, fallback pcap + /proc (later) |
 | History and graphs | Shared | Shared |
 | Connections view | Win32 tables (v1) | sock_diag / procfs (later) |
-| Per-app upload cap | QoS (first limiting release), WinDivert (v1.x) | tc HTB (later) |
-| Per-app download cap | WinDivert (v1.x) | IFB + tc (later) |
+| Per-app upload cap | QoS (v1), WinDivert (after v1) | tc HTB (later) |
+| Per-app download cap | WinDivert (after v1) | IFB + tc (after v1) |
 | Block app | Firewall / WFP (v1) | nftables (later) |
 
 ### 6.4 IPC
@@ -172,7 +177,7 @@ The GUI and CLI must not depend on capture or limit crates; they talk to the dae
 | Language | Rust stable, edition 2021, MSRV 1.89 |
 | Async runtime | `tokio` (the daemon uses a small current-thread runtime to meet the footprint budget) |
 | Windows APIs | `windows-sys` for thin FFI; `ferrisetw` for ETW |
-| Packet interception (v1.x) | `windivert` |
+| Packet interception (after v1) | `windivert` |
 | eBPF (later) | `aya` |
 | IPC | `interprocess`, `serde`, `serde_json` |
 | Storage | `rusqlite` (bundled, WAL mode) |
@@ -270,7 +275,7 @@ Principle: **ask for elevation once, in the setup wizard, explain why, and never
 
 1. A welcome page explains in plain words why administrator rights are needed: reading per-app network activity, installing the background service and, optionally, the limiting driver.
 2. One UAC prompt, when setup starts: a per-machine NSIS installer elevates at launch, before the welcome page.
-3. Components: core monitoring service (required); download-limiting driver, WinDivert (optional, unchecked, v1.x); start with Windows; shortcuts.
+3. Components: core monitoring service (required); download-limiting driver, WinDivert (optional, unchecked, after v1); start with Windows; shortcuts.
 4. The installer registers `sluiced` as a Windows service (automatic start, LocalSystem or a restricted service account) and sets up what it needs.
 5. The uninstaller removes the service, driver, firewall/QoS rules and, optionally, the history database.
 
@@ -307,19 +312,26 @@ Estimates assume part-time work.
 |---|---|---|---|
 | 0. Spike | ETW capture on Windows | Per-process numbers match OS counters | Folded into phase 1 |
 | 1. Live monitor | `sluiced` with ETW capture, IPC, `sluice top` | Per-app rates within 10% of Task Manager; daemon within the footprint budget | Done |
-| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Done, pending an elevated live check (see the connections design doc, Open items). Apps live table, dashboard shell and Connections (host names from Windows DNS events, no reverse DNS; IPC protocol 3). Still to come in this area: countries (opt-in GeoIP) and the per-host and traffic-type rollups (with History) |
+| 2. GUI v1 | Tauri app in Material Design 3: Apps live table, then the dashboard shell (§8.0), then Connections | Smooth live updates; unprivileged UI talks to the daemon | Done. Host names come from Windows DNS events, with no reverse DNS |
 | 3. History | SQLite rollups, History screen, export | Data survives restart; retention works | Done. History survived a reboot with the daemon running as a service (live check, 2026-12-19). Per-minute and per-day rollups, ranges 1 h / 24 h / 7 d on the dashboard, Used this month, History screen with CSV export; IPC protocol 4. JSON export and command line history followed |
-| Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | After History; design `2026-12-18-traffic-analytics-design.md`: PR 1 (rollups, lists, WAN/LAN) and PR 2 (scrubber and filters) are merged, pending checks by hand |
-| 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | In progress, after v1; design `2026-12-22-limiting-design.md`. PR 1 (block with Windows Firewall, IPC protocol 7) is merged (PR #45) and survives a restart, with other checks by hand pending. PR 2 (upload caps with a Windows QoS policy, IPC protocol 8) is built, pending checks by hand. Rules match the program path only, never the remote address (connections design, open item (a)). |
-| A. Awareness | Tray icon with mini graph and quick popup; data plan (reset day and time, warnings, forecast); new-app and unusual-upload alerts; weekly summary. Design `2026-12-22-awareness-design.md` | Alerts fire reliably; the tray-only process holds its budget | In progress. PRs A1 (tray), A2 (data plan) and A3 (alerts and weekly summary) are built, pending checks by hand |
-| New interface | The wall, four pictures of traffic, gates, themes and look settings, new logo. Design `2026-12-23-new-interface-design.md` | Nothing the old GUI could do is lost; every theme passes the colour checks; footprint budget holds | Built, pending checks by hand. The last item before v1.0.0 |
-| 6. Installer and release | Setup wizard with one admin prompt, portable first-run setup, release pipeline, signing, checksums, docs | A tagged release has every installer; clean install, repair and uninstall work; the GUI never needs elevation after setup | In progress. PR 1 (service plumbing: the `sluiced` service commands, service mode, locked data folder, log file) is built and live-checked (PR #24); design `2026-12-18-service-plumbing-design.md`. PR 2 (first-run flow: `sluiced setup`, the service state in the GUI, the Set up and Start banner) is built and live-checked with a real UAC prompt (PR #26, 2026-12-19); design `2026-12-19-first-run-setup-design.md`. PR 3 (Settings screen: service Repair, Start, Stop and Uninstall, theme preference, speed units, open at sign-in) is merged (PR #28) and pending a live check; design `2026-12-19-settings-screen-design.md`. PR 4 (the NSIS installer `Sluice_<version>_x64-setup.exe`: per-machine, sets up the service, upgrades in place, refuses downgrades and uninstalls keeping history, with a CI job that tests all of it for real) is merged (PR #31) and its CI job passed, pending a by-hand check of the interactive pages; design `2026-12-19-nsis-installer-design.md`. PR 5 (the release pipeline: a draft release holding the setup file, the portable ZIP and `SHA256SUMS.txt` with attestations, built by `scripts/package-release.ps1`, which CI also runs) is built, pending the first real release, `v0.1.0`, unsigned; design `2026-12-19-release-pipeline-design.md`. Still to come: code signing through SignPath Foundation, then `v1.0.0` |
-| B. Deeper control | Lockdown button; profiles that switch by network; schedules and limit presets; per-app quota with auto cap; download caps (WinDivert); priority mode for calls (was Game mode); ask to connect | Per item; WinDivert gated on the anti-cheat test (rule 2) | In progress. Schedules (`2026-12-22-schedules-design.md`), per-app quotas (`2026-12-22-quota-design.md`), lockdown (`2026-12-23-lockdown-design.md`) and blocking of new programs (`2026-12-23-block-new-design.md`) are built, and so are limit profiles (`2026-12-23-profiles-design.md`), pending checks by hand |
-| C. Deeper insight | `svchost` split by service; click a spike to see the cause; countries and map (offline GeoIP, opt-in); ping and dropout log; per-app ping; JSON export; history in the CLI | Per item | JSON export, CLI history, click a spike, the ping and dropout log, per-app ping, the `svchost` split (`2026-12-23-service-names-design.md`) and countries (`2026-12-23-countries-design.md`) are built, pending checks by hand. The map is not built |
-| D. Security watch | Unsigned or changed program warning; DNS, proxy and hosts file change alerts; devices on the network with a new-device alert; evil-twin Wi-Fi detection; tracker and malware blocklists (downloads opt-in, rule 3) | Per item | DNS, proxy and hosts alerts, the unsigned program warning, the new-device alert (`2026-12-23-new-device-design.md`), marking of listed hosts (`2026-12-23-blocklist-design.md`) and the look-alike Wi-Fi warning (`2026-12-23-wifi-design.md`) are built, pending checks by hand |
+| Traffic analytics (§8.4) | Graph with ranges, scrubber and filters; Apps, Hosts and Traffic type lists; WAN/LAN split; optional countries | Lists add up to the graph's totals for any window; footprint budget holds | Done; design `2026-12-18-traffic-analytics-design.md` |
+| 4. Limiting | QoS upload caps, block toggle, limit UI | Caps hold within ~10% of target in `iperf3` tests | Done; design `2026-12-22-limiting-design.md`. Block uses Windows Firewall and upload caps use a Windows QoS policy. Rules match the program path only, never the remote address |
+| A. Awareness | Tray icon with mini graph and quick popup; data plan (reset day and time, warnings, forecast); new-app and unusual-upload alerts; weekly summary. Design `2026-12-22-awareness-design.md` | Alerts fire reliably; the tray-only process holds its budget | Done |
+| New interface | The wall, four pictures of traffic, gates, themes and look settings, new logo. Design `2026-12-23-new-interface-design.md` | Nothing the old GUI could do is lost; every theme passes the colour checks; footprint budget holds | Done, in v1.0.0 |
+| 6. Installer and release | Setup wizard with one admin prompt, portable first-run setup, release pipeline, checksums, docs | A tagged release has every installer; clean install, repair and uninstall work; the GUI never needs elevation after setup | Done. Releases are unsigned. Designs `2026-12-18-service-plumbing-design.md`, `2026-12-19-first-run-setup-design.md`, `2026-12-19-settings-screen-design.md`, `2026-12-19-nsis-installer-design.md` and `2026-12-19-release-pipeline-design.md` |
+| B. Deeper control | Lockdown button; profiles that switch by network; schedules; per-app quota with auto block or cap; blocking of new programs | Per item | Done. Designs `2026-12-22-schedules-design.md`, `2026-12-22-quota-design.md`, `2026-12-23-lockdown-design.md`, `2026-12-23-block-new-design.md` and `2026-12-23-profiles-design.md` |
+| C. Deeper insight | `svchost` split by service; click a spike to see the cause; countries (offline GeoIP, opt-in); ping and dropout log; per-app ping; JSON export; history in the CLI | Per item | Done. Designs `2026-12-23-service-names-design.md` and `2026-12-23-countries-design.md` |
+| D. Security watch | Unsigned program warning; DNS, proxy and hosts file change alerts; devices on the network with a new-device alert; look-alike Wi-Fi warning; marking of listed tracker and malware hosts (downloads opt-in, rule 3) | Per item | Done. Designs `2026-12-23-new-device-design.md`, `2026-12-23-blocklist-design.md` and `2026-12-23-wifi-design.md` |
 | Linux | Backends from section 6.2, packages | Linux parity with Windows monitoring | After Windows v1 |
 
-**MVP = the v1 public release** in section 4: phases 1–3 plus the installer (phase 6). Limiting (phase 4) follows after v1, then phases A to D, which together are the v1.x work. The order of B, C and D is a proposal and may change. Releases stay manual until the MVP.
+**v1 is the phases marked Done above.** The rest comes after it, and none of it is needed to call v1 complete:
+
+- Linux.
+- Download caps, with the WinDivert driver that they need on Windows.
+- Priority mode for calls (was Game mode).
+- Ask to connect.
+- The country map.
+- A warning when a known program has changed.
 
 - **Not planned:** remote administration (it would open a LocalSystem service to the network), an own VPN or secure DNS (a different product), inspecting traffic content (already a non-goal).
 - **Ask to connect:** without a kernel callout driver (not planned, section 6.1) a connection cannot be held while the user answers. It can only be blocked first and asked about after.
@@ -329,7 +341,7 @@ Estimates assume part-time work.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Limiting accuracy and complexity | High | Separate phase, after v1; QoS first; measure with `iperf3` |
+| Limiting accuracy and complexity | High | Separate phase; QoS first; measure with `iperf3` |
 | WinDivert: driver signing, antivirus false positives, anti-cheat flags | High | Optional and off by default; anti-cheat release gate; signed installers; no-driver mode |
 | The elevated daemon is an attack surface | High | Restricted pipe DACL, no remote clients, owner check by clients, bounded frames and timeouts, least privilege, logs without content |
 | Mapping traffic to the right process (short-lived processes, UDP) | Medium | Event sources that carry the PID (ETW); cache keyed by PID plus creation time; "Unknown" when a process cannot be opened |
@@ -368,7 +380,7 @@ Estimates assume part-time work.
 
 ## 15. Differentiators
 
-- Safe for everyday use by design: no added latency for uncapped apps (calls and games included), anti-cheat-tested driver, priority mode for calls (phase B).
+- Safe for everyday use by design: no added latency for uncapped apps (calls and games included), no kernel driver.
 - Light: tight footprint budget, the window fully closes.
 - Scriptable CLI with JSON output (`sluice info --json`, `sluice top --json`).
 - Fully local and open source: no telemetry, no account, clear permissions model.
@@ -379,7 +391,7 @@ Estimates assume part-time work.
 | Question (from the original plan) | Answer |
 |---|---|
 | Is Linux required for v1? | No. Windows first; Linux after the Windows v1 release |
-| Is a bundled kernel driver acceptable? | Not in v1. WinDivert comes in v1.x as an optional component |
+| Is a bundled kernel driver acceptable? | Not in v1. WinDivert may come later as an optional component |
 | Portfolio project or product? | A product that may be sold, fully open source from day one |
 | Licence? | GPL-3.0-only |
 | Name? | Sluice |
@@ -390,8 +402,8 @@ Estimates assume part-time work.
 
 | Approach | Trade-off | Verdict |
 |---|---|---|
-| QoS policies (no driver) | Upload only, coarse; no driver, no anti-cheat risk | **First limiting release** (after v1) |
-| WinDivert (bundled signed driver) | Upload and download; driver, antivirus and anti-cheat risk; user-mode packet path | v1.x, optional |
+| QoS policies (no driver) | Upload only, coarse; no driver, no anti-cheat risk | **Picked for v1** |
+| WinDivert (bundled signed driver) | Upload and download; driver, antivirus and anti-cheat risk; user-mode packet path | After v1, optional |
 | Custom WFP callout driver | Best control; kernel code and EV signing cost | Not planned |
 
 ### GUI framework
