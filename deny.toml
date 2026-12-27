@@ -6,6 +6,11 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+# Remove an entry as soon as a fixed version can be used.
+ignore = [
+  # Must be settled before the first Linux package is released.
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5 comes with tauri-plugin-single-instance, which does not accept the fixed 6.9 yet. Only Linux builds contain it, and none is released" },
+]
 
 [licenses]
 version = 2
