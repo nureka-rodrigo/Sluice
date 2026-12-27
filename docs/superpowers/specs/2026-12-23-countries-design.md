@@ -6,7 +6,7 @@ Date: 2026-12-23. All choices here are proposals made while the user was away, a
 
 See where an app's connections go.
 
-**Non-goals:** cities, a map, countries in history or the CLI.
+**Non-goals:** cities, countries in the CLI. A map and countries in history were left out at first and came with `2026-12-27-world-map-design.md`.
 
 **Anti-goals:** asking an online service about any address. Downloading anything unasked.
 
