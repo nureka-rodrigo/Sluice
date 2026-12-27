@@ -153,6 +153,7 @@ test("the tray gets its colours for both taskbars, whatever the window shows", (
 
 test("the popup is too small for a table, and always has names", () => {
   assert.deepEqual(forPopup({ ...DEFAULT_LOOK, picture: "table", bank: "icons", size: 125 }), { ...DEFAULT_LOOK, picture: "bars", size: 125 });
+  assert.equal(forPopup({ ...DEFAULT_LOOK, picture: "map" }).picture, "bars");
   assert.equal(forPopup({ ...DEFAULT_LOOK, picture: "chart" }).picture, "chart");
 });
 

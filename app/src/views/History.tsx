@@ -1,6 +1,6 @@
 // What moved in the last minutes, days or months, drawn like Now, and which apps, hosts and types of
 // traffic it was. A click on a moment shows what caused it.
-import { createEffect, createMemo, For, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, lazy, onMount, Show } from "solid-js";
 import Bed, { BedNote } from "../Bed";
 import Choice from "../Choice";
 import { formatBytes } from "../format";
@@ -24,10 +24,12 @@ import { askedFor, claimsOf, countText, DIM, rowsOf, type List } from "../histor
 import { byDay, chips, list, part, range, setChips, setList, setPart, showRange, timeQuery, toggle } from "../historyStore";
 import { edgeText, historyTitle, mostlyText, periodText, wholeText } from "../historyWords";
 import { CloseIcon } from "../icons";
-import { isListed } from "../lists";
+import { countryName, isListed } from "../lists";
 import { blockList } from "../listsStore";
 import { connected, status, water } from "../liveStore";
 import { shown } from "../look/lookStore";
+import { createCountries } from "../map/countries";
+import { placesPast } from "../map/places";
 import Menu from "../Menu";
 import { plainName } from "../names";
 import PictureChoice from "../PictureChoice";
@@ -48,6 +50,8 @@ import type { ByteTotals, TrafficFilter, TrafficReply } from "../types";
 import { UsageBar } from "../Usage";
 import { createTraffic } from "../useHistory";
 
+const PastMap = lazy(() => import("../map/PastMap"));
+
 const RANGES: { value: RangeId; label: string }[] = [
   { value: "5m", label: "5 min" },
   { value: "1h", label: "Hour" },
@@ -59,8 +63,11 @@ const RANGES: { value: RangeId; label: string }[] = [
 const LISTS: { value: List; label: string }[] = [
   { value: "apps", label: "Apps" },
   { value: "hosts", label: "Hosts" },
+  { value: "countries", label: "Countries" },
   { value: "types", label: "Types" },
 ];
+/** One of each list, for the line that says what a click does. */
+const ONE: Record<List, string> = { apps: "app", hosts: "host", countries: "country", types: "type" };
 const EXPORTS: { what: ExportKind; label: string }[] = [
   { what: "usage", label: "Usage over time (CSV)" },
   { what: "apps", label: "Apps (CSV)" },
@@ -89,10 +96,28 @@ export default function History() {
     const bad = blockList.state().data;
     return (host: string) => bad !== null && isListed(bad, host);
   };
-  const latest = (): TrafficReply | null => reading().data();
+  const [latest, setLatest] = createSignal<TrafficReply | null>(null);
   const typed = () => query().trim() !== "";
-  const found = createMemo(() => (typed() && latest() ? matching(rowsOf(latest()!, list()), query()).map((r) => r.key) : null));
-  const asked = createMemo(() => askedFor(chips(), list(), found()), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  const mapped = () => shown().picture === "map";
+  const countries = createCountries(() => mapped() || list() === "countries" || chips().some((c) => c.dim === "country"));
+  // The list was removed or cannot be read, and nothing can be asked of it any more.
+  createEffect(() => {
+    if (!countries.missing()) return;
+    if (list() === "countries") setList("apps");
+    if (chips().some((c) => c.dim === "country")) setChips((all) => all.filter((c) => c.dim !== "country"));
+  });
+  const places = createMemo(() => (latest() && countries.data() ? placesPast(latest()!.hosts, countries.data()!) : null));
+  const hostsIn = (code: string) => places()?.hostsOf.get(code) ?? [];
+  /** A country is picked out, and which hosts are in it is not known before the first answer. */
+  const unplaced = () => places() === null && chips().some((c) => c.dim === "country");
+  const found = createMemo(() =>
+    typed() && latest()
+      ? matching(rowsOf(latest()!, list(), undefined, countries.data()), query())
+          .map((r) => r.key)
+          .filter((key) => list() !== "countries" || key !== "")
+      : null,
+  );
+  const asked = createMemo(() => askedFor(chips(), list(), found(), hostsIn), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const spec = (id: RangeId, of: Selection | null) => {
     const filter = asked();
     return { key: JSON.stringify([id, of, filter]), build: (now: Date) => timeQuery(id, of, now, filter) };
@@ -125,6 +150,7 @@ export default function History() {
     () => (part()?.to === null ? refreshMs(Date.now() / 1000 - part()!.from) : refreshMs(Infinity)),
   );
   const reading = () => (part() === null ? whole : detail);
+  createEffect(() => setLatest(reading().data()));
 
   /** What is on show, all from one answer. The last one stays while the next is on its way. */
   const show = createMemo<Shown | null>((was) => {
@@ -132,6 +158,7 @@ export default function History() {
     const { data, fresh, failed, key } = reading();
     const reply = data();
     if (reply === null) return failed() ? null : was;
+    if (unplaced()) return was;
     return fresh() ? { key: key(), range: range(), part: part(), filter: asked(), reply } : was;
   }, null);
   const now = createMemo(() => (show(), new Date()));
@@ -152,7 +179,15 @@ export default function History() {
     return { at, streams: only.length === 0 ? streams : streams.filter((q) => only.includes(q.app)) };
   });
 
-  const items = createMemo(() => (show() ? rowsOf(show()!.reply, list(), listed()) : []));
+  const items = createMemo(() => {
+    if (show() === null) return [];
+    const all = rowsOf(show()!.reply, list(), listed(), countries.data());
+    const of = chips().filter((c) => c.dim === "country");
+    if (list() !== "hosts" || of.length === 0) return all;
+    // The service lists every host, whichever are picked out. Of a country only its own are of interest.
+    const own = new Set([...of.flatMap((c) => hostsIn(c.key)), ...chips().filter((c) => c.dim === "host").map((c) => c.key)]);
+    return all.filter((i) => own.has(i.key));
+  });
   const byKey = createMemo(() => new Map(items().map((i) => [i.key, i])));
   const rows = createMemo(() => matching(items(), query()));
   const claims = createMemo(() => claimsOf(rows(), typed() ? [] : chips(), list()));
@@ -219,6 +254,10 @@ export default function History() {
     showToast(told.message, told.tone);
   };
 
+  const moved = createMemo(() => (mapped() && show() && countries.data() ? placesPast(show()!.reply.hosts, countries.data()!) : null));
+  const toggleCountry = (code: string) => toggle({ dim: "country", key: code, label: countryName(code) });
+  const lists = () => LISTS.filter((l) => l.value !== "countries" || countries.here());
+
   const showList = (next: List) => {
     // What was typed was meant for the other list.
     setQuery("");
@@ -247,14 +286,14 @@ export default function History() {
             <PictureChoice />
             <Choice name="range" label="Time" options={RANGES} value={range()} onPick={(id) => showRange(id)} />
           </div>
-          <Show when={chips().length > 0 || (list() !== "apps" && show() !== null)}>
-            <Only />
+          <Show when={chips().length > 0 || ((list() !== "apps" || moved() !== null) && show() !== null)}>
+            <Only one={list() === "apps" ? "country" : ONE[list()]} />
           </Show>
         </div>
         <div class="view__land onland" inert={covered()}>
           <Show when={!iconsOnly()}>
             <div class="history__bank">
-              <Choice name="list" label="Show" options={LISTS} value={list()} onPick={showList} />
+              <Choice name="list" label="Show" options={lists()} value={list()} onPick={showList} />
               <Menu label="Save as" items={EXPORTS.map((e) => ({ label: e.label, onPick: () => void save(e.what) }))} disabled={show() === null} />
             </div>
           </Show>
@@ -263,6 +302,17 @@ export default function History() {
 
       <Stage
         scene={scene()}
+        map={(at) => (
+          <PastMap
+            moved={moved()}
+            time={show() ? capital(periodText(show()!.range, show()!.part, byDay(show()!.range), now())) : ""}
+            pointed={list() === "countries" ? at.only() : null}
+            chosen={selectedKeys(chips(), "country")}
+            missing={connected() && !failed() && countries.missing()}
+            onPoint={(code) => list() === "countries" && at.point(code)}
+            onPick={toggleCountry}
+          />
+        )}
         label={LISTS.find((l) => l.value === list())!.label}
         gates={list() === "apps"}
         claims={claims()}
@@ -270,7 +320,7 @@ export default function History() {
         flows={flows()}
         all={claims()}
         heads={["Share", "Down", "Up", "Total"]}
-        count={show() === null ? "" : countText(rows().length, list(), typed())}
+        count={show() === null ? "" : countText(rows().filter((r) => list() !== "countries" || r.key !== "").length, list(), typed())}
         takesTime
         onPick={(key, t) => {
           if (t !== null) pick(t);
@@ -334,11 +384,11 @@ const added = (values: number[]) => values.reduce((n, v) => n + v, 0);
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** What was picked out, each with a way to drop it again. */
-function Only() {
+function Only(props: { one: string }) {
   return (
     <div class="only" role="group" aria-label="Filters">
       <span class="only__word">
-        {chips().length > 0 ? "Only" : `Click a ${list() === "hosts" ? "host" : "type"} to see nothing but its traffic`}
+        {chips().length > 0 ? "Only" : `Click a ${props.one} to see nothing but its traffic`}
       </span>
       <For each={chips()}>
         {(chip) => (

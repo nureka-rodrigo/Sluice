@@ -4,7 +4,7 @@ import { isHex } from "./colour.ts";
 import { ownPalette } from "./own.ts";
 import { colours, OWN_START, THEMES, themeOf, type Colours, type Mode, type Palette } from "./themes.ts";
 
-export const PICTURES = ["river", "chart", "bars", "table"] as const;
+export const PICTURES = ["river", "chart", "bars", "map", "table"] as const;
 export type Picture = (typeof PICTURES)[number];
 
 const MODES = ["windows", "light", "dark"] as const;
@@ -228,7 +228,7 @@ export function trayLook(look: Look) {
   return { light: flow("light"), dark: flow("dark"), size: look.size };
 }
 
-/** The look for the popup next to the clock. It is too small for a table, and its few apps always have names. */
+/** The look for the popup next to the clock. It is too small for a map or a table, and its few apps always have names. */
 export function forPopup(look: Look): Look {
-  return { ...look, picture: look.picture === "table" ? "bars" : look.picture, bank: "names" };
+  return { ...look, picture: look.picture === "table" || look.picture === "map" ? "bars" : look.picture, bank: "names" };
 }

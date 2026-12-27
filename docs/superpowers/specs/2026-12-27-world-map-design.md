@@ -30,12 +30,13 @@ Sluice can name the country of an open connection, as text on Connections, once 
 - Lines run from the user's country to each country with an open connection, as thick as the speed now, download and upload side by side in their colours. The number at the end is how many connections are open. They change once a second and do not move otherwise.
 - Shading is what moved today, in four steps, each ten times the one before. The legend says so, with amounts.
 - Pointing at an app on the bank, or opening its page, leaves only its lines. The gates stay in use.
-- A click on a country opens Connections, narrowed to it.
+- A click on a country with open connections opens Connections, narrowed to it.
 
 **History**
 
 - Shading only, for the time on show. Lines would mix now with then.
 - A click on a country leaves only its traffic, as a filter with a chip, like a click on a host.
+- Countries and hosts both say where to, so picking one of each shows the traffic of both.
 - The bank has a fourth list, Countries, as soon as the country list is there. It is also the table with the same values that every picture must have.
 
 **Both**

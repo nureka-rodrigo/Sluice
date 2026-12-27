@@ -18,7 +18,7 @@ v0.15.0 has almost every planned feature. What holds back v1.0.0 is the look: a 
 
 | Question | Answer |
 |---|---|
-| Main picture | River, with Chart, Bars and Table one click away. The choice is remembered |
+| Main picture | River, with Chart, Bars, Map and Table one click away. The choice is remembered |
 | First open | Lands on the river, with the switch in view |
 | Default theme | Estuary: pale blue water, buff land, magenta gates |
 | Logo and app icon | An S whose upper end is a gate, picked by the user from three marks |
@@ -52,13 +52,14 @@ Screens: **Now**, **History**, **Connections**, **Limits**, **Log**, **Settings*
 - **Bank:** the newest unread alert with its actions, "7 apps on the network", the apps, and "Cut everything off" at the bottom.
 - **Facts** along the bottom: used today, plan (this month without one), ping, connections, peak today. Each opens the screen it belongs to. A fact without data is not shown, and those that do not fit are left out.
 
-### 4.2 The four pictures
+### 4.2 The five pictures
 
 They share the data, the gates and the position of the rows.
 
 - **River.** Each app is a stream as thick as its traffic, over the last 75 s. Upload lies on top of download. The streams run side by side and fan out to their gates. Names are written on the thicker streams and float along with the moment they belong to. A scale bar gives the measure. Pointing at a moment, or moving to it with the arrow keys, shows the exact values.
 - **Chart.** Download and upload as two lines on one axis, with a crosshair. Pointing at an app shows that app's lines and dims the total.
 - **Bars.** One bar per app growing out of its gate, with a mark where its cap is.
+- **Map.** Lines to the countries that something is connected to, and countries shaded by what moved today. It came later, with `2026-12-27-world-map-design.md`. In the popup, Bars take its place.
 - **Table.** The last minute, down, up and used today for every app, lined up with the bank. This is the full list, and the picture a screen reader should use.
 
 | Chart | Bars | Table |
@@ -189,7 +190,7 @@ Rules every theme must pass, checked by a test:
 |---|---|
 | Theme | The eight, or your own. Light, dark, or match Windows |
 | Make your own | Pick a water and a land colour. Sluice works out the rest and keeps text readable |
-| Picture | River, Chart, Bars, Table |
+| Picture | River, Chart, Bars, Map, Table |
 | Font | Sluice, Windows, High legibility, Monospace, or any font on this PC, from a list that shows each in itself |
 | Text size | 90 to 150% |
 | Spacing | Roomy or compact |
@@ -204,6 +205,7 @@ Kept in the browser store under `sluice.look`, as the window needs it before the
 ## 6. Service and app shell
 
 - **Protocol 17.** `RecentReply.rates` holds the time of each of the last 360 ticks and, for each app, its up and down rate at each. It is only sent when a client asks for it, as it is large and a window needs it once. The service keeps it in memory for at most 64 apps and folds the rest into one row. It is not saved. Without it the river would be empty when the window opens.
+- **Protocol 18** adds the last address and the place of each host to a traffic reply, for the map. See `2026-12-27-world-map-design.md`.
 - `TrafficReply.streams` holds up and down per bucket for the 8 busiest apps of the query and one row for the rest, lined up with `buckets`. Under every filter the streams add up to the buckets.
 - **Minutes for the last day.** The store answers from its minutes for a window that starts up to half an hour before the last 24 hours, as a window of "24 hours" does when it begins on a whole bucket. It fell back to hours before, which put a day into 24 steps.
 - **Limits in one change.** `SetLimit`, and `sluiced limit set` on the command line, replace the block, the cap, the times and the amount of an app together, so one admin prompt is enough and a block for the night does not start by blocking at once.

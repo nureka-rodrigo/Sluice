@@ -1,6 +1,6 @@
 // The picture with the rows beside it, which Now and History are made of. The water ends at a wall,
 // and every row that is an app has a gate in it.
-import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
 import AppIcon from "./AppIcon";
 import { createAttention } from "./attention";
 import { alongRows } from "./focus";
@@ -41,8 +41,17 @@ export interface Spot {
   point: (on: boolean) => void;
 }
 
+/** What a map on the stage shares with the rows beside it. */
+export interface MapAt {
+  /** The row that is pointed at, or whose page is open. */
+  only: () => string | null;
+  point: (key: string | null) => void;
+}
+
 interface Props {
   scene: Scene;
+  /** Draws the world map. */
+  map?: (at: MapAt) => JSX.Element;
   /** What the rows are, as "Apps". */
   label: string;
   /** Only apps have gates. */
@@ -101,8 +110,9 @@ export default function Stage(props: Props) {
   };
   const lanes = createLanes(() => props.claims, () => rows().room);
   const flows = createLanes(() => props.flows ?? [], () => MOST_LANES);
+  const mapped = () => shown().picture === "map";
   /** Whether the streams go to the rows. Bars always do. */
-  const joined = () => props.flows === undefined || shown().picture === "bars";
+  const joined = () => props.flows === undefined || shown().picture === "bars" || mapped();
   const drawn = () => (joined() ? lanes() : flows()).list;
   // A plate that is dragged matters more than what the pointer passes on the way.
   const only = () => {
@@ -186,17 +196,25 @@ export default function Stage(props: Props) {
       }}
     >
       <Show when={!table()}>
-        <Picture
-          picture={shown().picture as Exclude<Kind, "table">}
-          scene={props.scene}
-          lanes={drawn()}
-          gates={ends()}
-          open={rows().open}
-          only={only()}
-          takesTime={props.takesTime}
-          onPoint={setOnWater}
-          onPick={props.onPick}
-        />
+        <Show
+          when={mapped()}
+          fallback={
+            <Picture
+              picture={shown().picture as Exclude<Kind, "map" | "table">}
+              scene={props.scene}
+              lanes={drawn()}
+              gates={ends()}
+              open={rows().open}
+              only={only()}
+              takesTime={props.takesTime}
+              onPoint={setOnWater}
+              onPick={props.onPick}
+            />
+          }
+        >
+          {/* It comes in a file of its own, the first time it is wanted. */}
+          <Suspense>{props.map?.({ only, point: setOnWater })}</Suspense>
+        </Show>
       </Show>
       {props.over}
       <div class="stage__rows" style={{ height: `${rows().first + keys().length * rows().height}px` }}>
