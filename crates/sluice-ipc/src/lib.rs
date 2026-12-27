@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 17;
+pub const PROTOCOL_VERSION: u32 = 18;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -421,6 +421,12 @@ pub struct TrafficHost {
     /// DNS name if one was seen, else the IP. "(not attributed)" and
     /// "Other hosts" are not real hosts.
     pub host: String,
+    /// The last address seen behind the name, for a named host on the
+    /// internet. History from before protocol 18 has none.
+    pub ip: Option<IpAddr>,
+    /// The internet as soon as any of its bytes went there. None where no
+    /// flow accounted for them.
+    pub scope: Option<Scope>,
     /// The app that moved the most bytes to it (empty when unknown).
     pub top_app: String,
     pub top_app_name: String,
@@ -808,7 +814,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":17,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":18,"daemon_version":"1.2.3"}"#
         );
     }
 
@@ -953,6 +959,8 @@ mod tests {
                 }],
                 hosts: vec![TrafficHost {
                     host: "cdn.example.com".into(),
+                    ip: Some("203.0.113.9".parse().unwrap()),
+                    scope: Some(Scope::Internet),
                     top_app: "a.exe".into(),
                     top_app_name: "A".into(),
                     up: 1,
@@ -1009,6 +1017,8 @@ mod tests {
             hosts: (0..501)
                 .map(|_| TrafficHost {
                     host: long.clone(),
+                    ip: Some("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff".parse().unwrap()),
+                    scope: Some(Scope::Internet),
                     top_app: long.clone(),
                     top_app_name: long.clone(),
                     up: i64::MAX,

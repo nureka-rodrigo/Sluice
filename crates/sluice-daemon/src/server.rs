@@ -939,6 +939,7 @@ mod tests {
                     app: sluice_core::AppId("a.exe".into()),
                     name: "A".into(),
                     host: "example.com".into(),
+                    ip: None,
                     kind: "HTTPS",
                     scope: sluice_store::Scope::Internet,
                     up: 1,

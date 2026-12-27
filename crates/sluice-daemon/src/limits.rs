@@ -1633,6 +1633,7 @@ mod tests {
             app: path,
             app_name: "A",
             host: "example.com",
+            ip: None,
             kind: "HTTPS",
             scope: sluice_store::Scope::Internet,
             up: bytes,

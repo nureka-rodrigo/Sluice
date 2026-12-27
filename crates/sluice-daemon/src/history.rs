@@ -253,6 +253,7 @@ impl History {
                 app: &r.app.0,
                 app_name: &r.name,
                 host: &r.host,
+                ip: r.ip,
                 kind: r.kind,
                 scope: r.scope,
                 up: r.up,
@@ -423,6 +424,7 @@ impl History {
                             app: &r.app.0,
                             app_name: &r.name,
                             host: &r.host,
+                            ip: r.ip,
                             kind: r.kind,
                             scope: r.scope,
                             up: r.up,
@@ -517,6 +519,12 @@ fn traffic_reply(usage: sluice_store::TrafficUsage) -> TrafficReply {
             .into_iter()
             .map(|h| TrafficHost {
                 host: h.name,
+                ip: h.ip,
+                scope: match h.scope {
+                    sluice_store::Scope::Internet => Some(sluice_ipc::Scope::Internet),
+                    sluice_store::Scope::Local => Some(sluice_ipc::Scope::Local),
+                    sluice_store::Scope::Unclassified => None,
+                },
                 top_app: h.top_app,
                 top_app_name: h.top_app_name,
                 up: h.up,
@@ -763,6 +771,7 @@ mod tests {
                     app: AppId("a.exe".into()),
                     name: "A".into(),
                     host: "cdn.example.com".into(),
+                    ip: Some("203.0.113.9".parse().unwrap()),
                     kind: "HTTPS",
                     scope: sluice_store::Scope::Internet,
                     up: 3,
@@ -786,6 +795,8 @@ mod tests {
         assert_eq!((reply.buckets[0].up, reply.buckets[0].down), (3, 30));
         assert_eq!(reply.hosts[0].host, "cdn.example.com");
         assert_eq!(reply.hosts[0].top_app, "a.exe");
+        assert_eq!(reply.hosts[0].ip, Some("203.0.113.9".parse().unwrap()));
+        assert_eq!(reply.hosts[0].scope, Some(sluice_ipc::Scope::Internet));
         assert_eq!(reply.kinds[0].kind, "HTTPS");
         assert_eq!(reply.scopes.internet.down, 30);
     }
@@ -810,6 +821,9 @@ mod tests {
                 remote_port: 443,
             };
             rec.traffic.record_flow(&steam, &key, 0, 600, |_, _| None);
+            let named = |_, _| Some("cdn.example.com".to_owned());
+            rec.usage.record(&steam, Direction::Down, 50);
+            rec.traffic.record_flow(&steam, &key, 0, 50, named);
         }
         let query = TrafficQuery {
             start: now - 300,
@@ -821,9 +835,14 @@ mod tests {
 
         let reply = history.traffic_query(query.clone()).await.unwrap();
 
-        // 600 bytes by flow to a host, 400 more that no flow accounted for.
+        // 600 bytes by flow to a host, 50 to a named one, 400 more that no
+        // flow accounted for.
         let down: i64 = reply.buckets.iter().map(|b| b.down).sum();
-        assert_eq!(down, 1_000);
+        assert_eq!(down, 1_050);
+        let named = reply.hosts.iter().find(|h| h.host == "cdn.example.com");
+        assert_eq!(named.unwrap().ip, Some("203.0.113.9".parse().unwrap()));
+        let nobody = reply.hosts.iter().find(|h| h.host == "(not attributed)");
+        assert_eq!(nobody.unwrap().scope, None);
         let host = |name: &str| reply.hosts.iter().find(|h| h.host == name).map(|h| h.down);
         assert_eq!(host("203.0.113.9"), Some(600));
         assert_eq!(host("(not attributed)"), Some(400));

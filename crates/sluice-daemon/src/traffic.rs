@@ -53,6 +53,8 @@ pub struct TrafficEntry {
     pub app: AppId,
     pub name: String,
     pub host: String,
+    /// The last address seen behind the name, for a host on the internet.
+    pub ip: Option<IpAddr>,
     pub kind: &'static str,
     pub scope: Scope,
     pub up: u64,
@@ -74,6 +76,8 @@ pub struct TrafficBuffer {
     rows: HashMap<Key, (u64, u64)>,
     /// App display names, kept current.
     names: HashMap<AppId, String>,
+    /// The last address of each named host on the internet.
+    ips: HashMap<String, IpAddr>,
     /// What the flows accounted for, per app: `(up, down)`.
     flow_totals: HashMap<AppId, (u64, u64)>,
 }
@@ -114,13 +118,23 @@ impl TrafficBuffer {
             return;
         }
         let ip = canonical(key.remote_ip);
-        let mut host = host_name(key.pid, ip).unwrap_or_else(|| ip.to_string());
+        let name = host_name(key.pid, ip);
+        let named = name.is_some();
+        let mut host = name.unwrap_or_else(|| ip.to_string());
         truncate_chars(&mut host, MAX_HOST_CHARS);
         let scope = if is_local_network(ip) {
             ScopeKey::Local
         } else {
             ScopeKey::Internet
         };
+        if named && scope == ScopeKey::Internet {
+            match self.ips.get_mut(&host) {
+                Some(last) => *last = ip,
+                None => {
+                    self.ips.insert(host.clone(), ip);
+                }
+            }
+        }
         let kind = traffic_kind(key.protocol, key.local_port, key.remote_port);
         self.add(info, host, kind, scope, up, down);
         let totals = self.flow_totals.entry(info.app.clone()).or_default();
@@ -170,6 +184,7 @@ impl TrafficBuffer {
         self.rows.clear();
         self.flow_totals.clear();
         self.names.clear();
+        self.ips.clear();
         closed
     }
 
@@ -221,6 +236,7 @@ impl TrafficBuffer {
             TrafficEntry {
                 app: key.app,
                 name,
+                ip: self.ips.get(&key.host).copied(),
                 host: key.host,
                 kind: key.kind,
                 scope: key.scope.into(),
@@ -336,6 +352,44 @@ mod tests {
             ("cdn.steam.com", "HTTPS", Scope::Internet, "Steam")
         );
         assert_eq!((cdn.up, cdn.down), (11, 1_100));
+    }
+
+    #[test]
+    fn a_named_internet_host_keeps_its_last_address() {
+        let mut buf = TrafficBuffer::default();
+        buf.advance(10, None);
+        let cdn = |_: Pid, _: IpAddr| Some("cdn.example.com".to_owned());
+        let a = info("a.exe", "A");
+        buf.record_flow(&a, &flow(1, "203.0.113.9", 443), 1, 1, cdn);
+        // Another app, another kind of traffic, and written as IPv6.
+        let b = info("b.exe", "B");
+        buf.record_flow(&b, &flow(2, "::ffff:203.0.113.10", 80), 1, 1, cdn);
+
+        let closed = buf.advance(11, None).unwrap();
+
+        // It is the host's address, whichever app used it.
+        let last: IpAddr = "203.0.113.10".parse().unwrap();
+        assert_eq!(closed.rows.len(), 2);
+        assert!(closed.rows.iter().all(|r| r.ip == Some(last)));
+
+        // The next minute begins without it.
+        buf.record_flow(&a, &flow(1, "192.168.1.5", 445), 1, 1, cdn);
+        assert_eq!(buf.take(None).unwrap().rows[0].ip, None);
+    }
+
+    #[test]
+    fn local_and_unnamed_hosts_keep_no_address() {
+        let mut buf = TrafficBuffer::default();
+        buf.advance(10, None);
+        let a = info("a.exe", "A");
+        let nas = |_: Pid, _: IpAddr| Some("nas.local".to_owned());
+        buf.record_flow(&a, &flow(1, "192.168.1.5", 445), 1, 1, nas);
+        buf.record_flow(&a, &flow(1, "8.8.8.8", 443), 1, 1, no_names);
+
+        let closed = buf.take(Some(&usage(&[("a.exe", 9, 9)]))).unwrap();
+
+        assert_eq!(closed.rows.len(), 3); // with one that is not attributed
+        assert!(closed.rows.iter().all(|r| r.ip.is_none()));
     }
 
     #[test]
