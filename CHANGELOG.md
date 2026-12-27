@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/nureka-rodrigo/Sluice/compare/v1.1.0...v1.2.0) (2026-12-27)
+
+
+### Features
+
+* **app:** show traffic on a world map ([#110](https://github.com/nureka-rodrigo/Sluice/issues/110)) ([d1f2cc9](https://github.com/nureka-rodrigo/Sluice/commit/d1f2cc977598462792ef13bcb67952aad3fe3d8f))
+* **store:** keep the address of each host ([#109](https://github.com/nureka-rodrigo/Sluice/issues/109)) ([a46c011](https://github.com/nureka-rodrigo/Sluice/commit/a46c0115247549f6407df9abc5f236b6fbd7bafb))
+
+
+### Documentation
+
+* close the scope of v1 at what has shipped ([#107](https://github.com/nureka-rodrigo/Sluice/issues/107)) ([9a73c4e](https://github.com/nureka-rodrigo/Sluice/commit/9a73c4e5b4fe7642c53fc460ac9e32e763e77304))
+* mark the checks by hand as done ([#106](https://github.com/nureka-rodrigo/Sluice/issues/106)) ([aeb35dc](https://github.com/nureka-rodrigo/Sluice/commit/aeb35dc445b8749a39e6979913c09dc7e17e5244))
+
 ## [1.1.0](https://github.com/nureka-rodrigo/Sluice/compare/v1.0.3...v1.1.0) (2026-12-25)
 
 
