@@ -53,7 +53,8 @@ Sluice can name the country of an open connection, as text on Connections, once 
 
 - A table `host_ips` holds the last address of each named internet host. A host that is known by its address only needs none. Schema version 12.
 - `TrafficHost` gains `ip` and `scope`. Protocol 18.
-- A traffic query takes up to 500 hosts in its filter, as many as a reply lists, since a country can have hundreds. Apps and types stay at 32.
+- A traffic query takes up to 500 hosts in its filter, as many as a reply lists, since a country can have hundreds. Apps and types stay at 32. A request may be 64 KB at most, so with very long names the app sends the busiest hosts that fit.
+- Exports and `sluice history --json` keep the fields they have. Neither carries an address.
 
 ## Limits
 

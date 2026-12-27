@@ -14,6 +14,7 @@
 
 - `SCHEMA_VERSION` 12, `PROTOCOL_VERSION` 18.
 - New columns go into a new table, never into an existing one.
+- Exports and `sluice history --json` keep the fields they have.
 - No address is kept for local hosts, for hosts named by their address, or for "(not attributed)" and "Other hosts".
 - The host filter takes `MAX_APP_ROWS` (500) entries, apps and types `MAX_FILTER_ENTRIES` (32).
 - No `unwrap()` in the daemon outside tests. Nothing on the capture path.
@@ -32,9 +33,9 @@
 
 **Produces:** `TrafficRow.ip: Option<IpAddr>`, `HostUsage.ip: Option<IpAddr>`, `HostUsage.scope: Scope`, `MAX_FILTER_HOSTS: usize`.
 
-- [ ] Tests: `a_host_keeps_its_last_address`, `a_host_says_where_it_is`, `an_open_minute_brings_its_address_and_leaves_none`, `a_damaged_address_is_none`, `a_forgotten_host_takes_its_address_along`, `a_version_11_database_gains_the_addresses`, `as_many_hosts_as_a_reply_lists_can_be_filtered_on` (500 pass, 501 are refused, 33 apps are refused).
-- [ ] See them fail, then add the table `host_ips (host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE, ip TEXT NOT NULL)`, write it from `write_rows` only when it differs, and read it in `traffic_hosts`. A host with any internet traffic is `Internet`.
-- [ ] `cargo test -p sluice-store` passes. Commit.
+- [x] Tests: `a_host_keeps_its_last_address`, `a_host_says_where_it_is`, `an_open_minute_brings_its_address_and_leaves_none`, `a_damaged_address_is_none`, `a_forgotten_host_takes_its_address_along`, `a_version_11_database_gains_the_addresses`, `as_many_hosts_as_a_reply_lists_can_be_filtered_on` (500 pass, 501 are refused, 33 apps are refused).
+- [x] See them fail, then add the table `host_ips (host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE, ip TEXT NOT NULL)`, write it from `write_rows` only when it differs, and read it in `traffic_hosts`. A host with any internet traffic is `Internet`.
+- [x] `cargo test -p sluice-store` passes. Commit.
 
 ### Task 2: Daemon and protocol
 
@@ -42,14 +43,14 @@
 
 **Consumes:** task 1. **Produces:** `TrafficEntry.ip: Option<IpAddr>`, `sluice_ipc::TrafficHost { ip: Option<IpAddr>, scope: Option<Scope>, .. }`, where no scope means that no connection accounted for the bytes.
 
-- [ ] Tests: `a_named_internet_host_keeps_its_last_address`, `local_and_unnamed_hosts_keep_none`, the address and the scope in `written_traffic_can_be_queried` and `the_minute_in_progress_is_in_a_traffic_query_and_not_stored`, both fields in the round trip and in the worst case that must fit a frame.
-- [ ] See them fail, then keep the last address per host in `TrafficBuffer`, cleared with the minute, and pass it through both row mappings and `traffic_reply`.
-- [ ] `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all -- --check` pass. Commit.
+- [x] Tests: `a_named_internet_host_keeps_its_last_address`, `local_and_unnamed_hosts_keep_none`, the address and the scope in `written_traffic_can_be_queried` and `the_minute_in_progress_is_in_a_traffic_query_and_not_stored`, both fields in the round trip and in the worst case that must fit a frame.
+- [x] See them fail, then keep the last address per host in `TrafficBuffer`, cleared with the minute, and pass it through both row mappings and `traffic_reply`.
+- [x] `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all -- --check` pass. Commit.
 
 ### Task 3: App types and demo
 
 **Files:** `app/src/types.ts`, `app/src/demo/pc.ts`, `app/src/demo/pc.test.ts`.
 
-- [ ] Test: in the made-up PC a named internet host has its address, and `nas.local` is local without one.
-- [ ] `TrafficHost` gains `ip: string | null` and `scope: "internet" | "local" | null`, and the demo fills them.
-- [ ] `pnpm --filter sluice-app test` and `pnpm --filter sluice-app build` pass. Commit.
+- [x] Test: in the made-up PC a named internet host has its address, and `nas.local` is local without one.
+- [x] `TrafficHost` gains `ip: string | null` and `scope: "internet" | "local" | null`, and the demo fills them.
+- [x] `pnpm --filter sluice-app test` and `pnpm --filter sluice-app build` pass. Commit.

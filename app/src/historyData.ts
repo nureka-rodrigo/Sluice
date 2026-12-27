@@ -178,7 +178,9 @@ export function viewJson(reply: TrafficReply, filter: TrafficFilter): string {
   // The window the buckets cover.
   const start = buckets[0]?.start ?? null;
   const end = buckets.length > 0 ? buckets[buckets.length - 1].start + bucket_secs : null;
-  const out = { start, end, filter, bucket_secs, buckets, apps, hosts, types: kinds, scopes };
+  // The addresses are for the map.
+  const named = hosts.map(({ ip: _ip, scope: _scope, ...host }) => host);
+  const out = { start, end, filter, bucket_secs, buckets, apps, hosts: named, types: kinds, scopes };
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 

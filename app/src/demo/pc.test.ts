@@ -57,6 +57,15 @@ test("made-up traffic adds up like the service's, under every filter", () => {
   assert.equal(sum(all.buckets), sum(all.kinds));
 });
 
+test("a host has its address and its place as the service gives them", () => {
+  const all = traffic(createPc({ now: NOW }), {}, 24).hosts;
+  const host = (name: string) => all.find((h) => h.host === name)!;
+  assert.deepEqual([host("en.wikipedia.org").ip, host("en.wikipedia.org").scope], ["198.51.100.61", "internet"]);
+  assert.deepEqual([host("nas.local").ip, host("nas.local").scope], [null, "local"]);
+  // Known by its address only, which says it all.
+  assert.deepEqual([host("192.0.2.44").ip, host("192.0.2.44").scope], [null, "internet"]);
+});
+
 test("a time holds the same traffic however closely it is looked at", () => {
   const pc = createPc({ now: NOW });
   const midnight = Math.floor(NOW / 86_400_000) * 86_400 - 86_400;

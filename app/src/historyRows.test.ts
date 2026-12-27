@@ -13,9 +13,9 @@ const reply: Pick<TrafficReply, "apps" | "hosts" | "kinds"> = {
     { app: "", name: "Other", up: 1, down: 1 },
   ],
   hosts: [
-    { host: "www.example.com", top_app: "chrome.exe", top_app_name: "Chrome", up: 1, down: 9 },
-    { host: "update.example.net", top_app: svchost, top_app_name: "Host Process", up: 1, down: 8 },
-    { host: "10.0.0.2", top_app: "", top_app_name: "", up: 1, down: 1 },
+    { host: "www.example.com", ip: "203.0.113.1", scope: "internet" as const, top_app: "chrome.exe", top_app_name: "Chrome", up: 1, down: 9 },
+    { host: "update.example.net", ip: "203.0.113.2", scope: "internet" as const, top_app: svchost, top_app_name: "Host Process", up: 1, down: 8 },
+    { host: "10.0.0.2", ip: null, scope: "local" as const, top_app: "", top_app_name: "", up: 1, down: 1 },
   ],
   kinds: [{ kind: "Web", up: 2, down: 5 }],
 };
@@ -39,7 +39,7 @@ test("a host says which app it was mostly, and that it is on a list", () => {
 });
 
 test("traffic without a known host says so in plain words, and is still filtered by its own name", () => {
-  const none = { ...reply, hosts: [{ host: "(not attributed)", top_app: "chrome.exe", top_app_name: "Chrome", up: 1, down: 1 }] };
+  const none = { ...reply, hosts: [{ host: "(not attributed)", ip: null, scope: null, top_app: "chrome.exe", top_app_name: "Chrome", up: 1, down: 1 }] };
   assert.deepEqual(rowsOf(none, "hosts").map((r) => [r.key, r.name]), [["(not attributed)", "Host not known"]]);
 });
 
