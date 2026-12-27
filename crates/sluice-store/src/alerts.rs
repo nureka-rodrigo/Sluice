@@ -603,6 +603,7 @@ mod tests {
             app,
             app_name: "A",
             host: "example.com",
+            ip: None,
             kind: "HTTPS",
             scope,
             up,

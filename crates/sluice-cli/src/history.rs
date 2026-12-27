@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::io::{self, Write};
 
 use clap::ValueEnum;
-use sluice_ipc::{client, HistoryBucket, TrafficFilter, TrafficQuery};
+use sluice_ipc::{client, HistoryBucket, TrafficFilter, TrafficHost, TrafficQuery};
 use time::{OffsetDateTime, Time, UtcOffset};
 
 use crate::top::{format_bytes, printable};
@@ -211,7 +211,7 @@ pub async fn run(range: Range, by: By, output: Output) -> anyhow::Result<ExitCod
                 .iter()
                 .map(|h| (vec![h.host.clone(), h.top_app_name.clone()], h.down, h.up))
                 .collect();
-            let json = serde_json::to_string(&reply.hosts)?;
+            let json = serde_json::to_string(&hosts_json(&reply.hosts))?;
             ("HOST", &["host", "top_app"], rows, json)
         }
         By::Types => {
@@ -262,9 +262,44 @@ pub async fn run(range: Range, by: By, output: Output) -> anyhow::Result<ExitCod
     Ok(ExitCode::SUCCESS)
 }
 
+/// Hosts as scripts know them. Their addresses are for the app's map.
+fn hosts_json(hosts: &[TrafficHost]) -> Vec<serde_json::Value> {
+    hosts
+        .iter()
+        .map(|h| {
+            serde_json::json!({
+                "host": h.host,
+                "top_app": h.top_app,
+                "top_app_name": h.top_app_name,
+                "up": h.up,
+                "down": h.down,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosts_go_out_without_their_address() {
+        let host = TrafficHost {
+            host: "cdn.example.com".into(),
+            ip: Some("203.0.113.9".parse().unwrap()),
+            scope: Some(sluice_ipc::Scope::Internet),
+            top_app: "a.exe".into(),
+            top_app_name: "A".into(),
+            up: 1,
+            down: 2,
+        };
+        assert_eq!(
+            hosts_json(&[host]),
+            [serde_json::json!({
+                "host": "cdn.example.com", "top_app": "a.exe", "top_app_name": "A", "up": 1, "down": 2
+            })]
+        );
+    }
 
     fn noon() -> OffsetDateTime {
         // 2023-11-15 12:00:00 at +05:30.

@@ -25,7 +25,7 @@ const REPLY: TrafficReply = {
     { app: "", name: "Other", up: 1, down: 4 },
   ],
   hosts: [
-    { host: "cdn.steam.com", top_app: "C:\\steam.exe", top_app_name: "Steam", up: 10, down: 900 },
+    { host: "cdn.steam.com", ip: "203.0.113.9", scope: "internet" as const, top_app: "C:\\steam.exe", top_app_name: "Steam", up: 10, down: 900 },
     { host: "(not attributed)", top_app: "", top_app_name: "", up: 0, down: 5 },
   ],
   kinds: [{ kind: "HTTPS", up: 10, down: 900 }],

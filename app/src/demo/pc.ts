@@ -397,7 +397,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
     const get = <K, V extends Bytes>(m: Map<K, V>, k: K, fresh: () => V) => m.get(k) ?? m.set(k, fresh()).get(k)!;
     const zero = () => ({ up: 0, down: 0 });
     const apps = new Map<Program, Bytes>();
-    const hosts = new Map<string, Bytes & { by: Map<Program, Bytes> }>();
+    const hosts = new Map<string, Bytes & { by: Map<Program, Bytes>; flow: Flow }>();
     const kinds = new Map<string, Bytes>();
     const scopes = { internet: zero(), local: zero(), unclassified: zero() };
     const streams = PROGRAMS.map((p) => ({ app: p.app, name: p.name, up: new Array<number>(count).fill(0), down: new Array<number>(count).fill(0) }));
@@ -415,7 +415,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
           }
           if (passes(p, flow, "app")) add(get(apps, p, zero), b);
           if (passes(p, flow, "host")) {
-            const h = get(hosts, flow.host ?? flow.ip, () => ({ ...zero(), by: new Map() }));
+            const h = get(hosts, flow.host ?? flow.ip, () => ({ ...zero(), by: new Map(), flow }));
             add(h, b);
             add(get(h.by, p, zero), b);
           }
@@ -438,7 +438,8 @@ export function createPc(options: { now: number; scene?: Scene }) {
       hosts: [...hosts]
         .map(([host, h]) => {
           const top = [...h.by].sort((a, b) => busiest(a[1], b[1]))[0][0];
-          return { host, top_app: top.app, top_app_name: top.name, up: h.up, down: h.down };
+          const ip = h.flow.host !== null && h.flow.scope === "internet" ? h.flow.ip : null;
+          return { host, ip, scope: h.flow.scope, top_app: top.app, top_app_name: top.name, up: h.up, down: h.down };
         })
         .sort(busiest),
       kinds: [...kinds].map(([kind, b]) => ({ kind, ...b })).sort(busiest),
@@ -531,7 +532,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
 
   function status(): DaemonStatus {
     if (service !== "running") return { state: "not_running" };
-    if (scene === "mismatch") return { state: "version_mismatch", daemon_version: "0.15.0", daemon_protocol: 16, client_version: "0.16.0", client_protocol: 17 };
+    if (scene === "mismatch") return { state: "version_mismatch", daemon_version: "0.15.0", daemon_protocol: 17, client_version: "0.16.0", client_protocol: 18 };
     return { state: "connected" };
   }
 

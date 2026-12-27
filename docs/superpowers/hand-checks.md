@@ -183,6 +183,11 @@ Do these on a PC you can reach in person.
 - [x] The list is still there after closing the window and after a restart, and Remove takes it away (2026-12-27).
 - [x] With the Connections screen open the app's memory stays reasonable, and closing the window frees it (2026-12-27).
 
+## World map
+
+- [ ] Updating from 1.1.0 keeps all history, and the window offers **Update the service** until the service has been updated too.
+- [ ] After a day with the new service, `sluiced` is still under 30 MB of memory and 1% of the processor.
+
 ## Listed hosts
 
 - [x] Download in Settings works in the installed app, a visit to a listed host shows the mark in Connections and among the hosts of History, and Remove takes the marks away (2026-12-27).
