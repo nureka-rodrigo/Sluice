@@ -13,7 +13,11 @@ mod limits;
 mod lists;
 mod look;
 mod notify;
+#[cfg(any(target_os = "linux", test))]
+mod package;
 mod ping;
+#[cfg(any(target_os = "linux", test))]
+mod ping_linux;
 mod plan;
 mod popup;
 mod prefs;

@@ -33,7 +33,9 @@ time = { version = "0.3", features = ["local-offset"] }
 tauri = { version = "2", features = ["linux-ksni"] }
 # Icons of the theme and the fonts. The version that Tauri uses.
 gtk = "0.19"
-# In notify.rs and tray.rs. The version that the single-instance plugin uses.
+# In ping_linux.rs: a socket for pings.
+libc = "0.2"
+# In notify.rs, tray.rs and wifi.rs. The version that the single-instance plugin uses.
 zbus = "5"
 
 [target.'cfg(windows)'.dependencies]

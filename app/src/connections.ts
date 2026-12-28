@@ -197,9 +197,12 @@ export function placeText(c: Connection): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Whether a row is one of the many processes that run Windows services. */
+/** What runs programs that other people wrote: on Linux, many services are written in one of these. */
+const RUNS_OTHERS = /^\/.*\/((python|perl|ruby|php)[\d.]*|node|java|dotnet|mono(-sgen)?)$/;
+
+/** Whether a row is one of the many processes of a program that runs services. */
 export function isServiceHost(c: Connection): boolean {
-  return c.app.toLowerCase().endsWith("\\svchost.exe");
+  return c.app.toLowerCase().endsWith("\\svchost.exe") || RUNS_OTHERS.test(c.app);
 }
 
 /** What an app has open now, the busiest first. */
@@ -215,7 +218,7 @@ function serviceLabel(names: string[]): string {
   return names.length > 2 ? `${names[0]} and ${names.length - 1} more` : names.join(", ");
 }
 
-/** A `svchost` row under the name of the services its process runs, where they are known. */
+/** A row of such a process under the name of the services it runs, where they are known. */
 export function nameServices(rows: Connection[], services: ReadonlyMap<number, string[]>): Connection[] {
   return rows.map((c) => {
     const names = isServiceHost(c) ? services.get(c.pid) : undefined;

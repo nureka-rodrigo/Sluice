@@ -31,6 +31,8 @@ export interface Platform {
   fontName: string;
   font: string;
   privateNetwork: string;
+  /** Who a program is from, for `by` of a `Publisher`. */
+  madeBy(by: string): string;
   wifiAccess: string;
   wifiJoin: string;
   /** Said when the desktop has no place for the icon. */
@@ -63,6 +65,7 @@ export const WINDOWS: Platform = {
   fontName: "Windows",
   font: '"Segoe UI Variable Text"',
   privateNetwork: "On a network that Windows marks as private, once Sluice has learnt what is on it.",
+  madeBy: (by) => `Signed by ${by}`,
   wifiAccess: " Windows only lets an app read the Wi-Fi with location access for desktop apps.",
   wifiJoin: "Not on Wi-Fi now. Windows may ask for location access when you join.",
   noTray: "",
@@ -93,6 +96,7 @@ export const LINUX: Platform = {
   fontName: "System",
   font: "system-ui",
   privateNetwork: "On a network of your own, once Sluice has learnt what is on it.",
+  madeBy: (by) => `From ${by}`,
   wifiAccess: "",
   wifiJoin: "Not on Wi-Fi now.",
   noTray: "This desktop has no place for the icon, so closing the window quits Sluice. On GNOME, the AppIndicator extension adds one.",

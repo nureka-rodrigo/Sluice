@@ -58,7 +58,7 @@ export function followConnections(): () => ConnectionsFrame | null {
 
 const SERVICES_EVERY_MS = 10_000;
 
-/** Which services each `svchost` process among `rows` runs. Those of a process that has gone are kept, for its rows that are still fading out. */
+/** Which services each process among `rows` runs that can run some. Those of a process that has gone are kept, for its rows that are still fading out. */
 export function followServices(rows: () => Connection[]): () => ReadonlyMap<number, string[]> {
   const [services, setServices] = createSignal<ReadonlyMap<number, string[]>>(new Map());
   let asking = false;

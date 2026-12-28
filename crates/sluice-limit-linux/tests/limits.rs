@@ -11,7 +11,7 @@ use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, Once};
 use std::time::{Duration, Instant};
 
 use sluice_core::{AppId, AppInfo, AppResolver, Applied, Limiter, Lockdown, Pid};
@@ -253,7 +253,38 @@ impl AppResolver for Resolver {
     }
 }
 
+/// What the limiter warned about. It goes on without what is missing, and a
+/// test must not.
+static WARNINGS: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct Warnings;
+
+impl Write for Warnings {
+    fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
+        WARNINGS.lock().unwrap().extend(text);
+        Ok(text.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[track_caller]
+fn no_warnings() {
+    let said = std::mem::take(&mut *WARNINGS.lock().unwrap());
+    assert!(said.is_empty(), "{}", String::from_utf8_lossy(&said));
+}
+
 fn limiter() -> LinuxLimiter {
+    static LISTEN: Once = Once::new();
+    LISTEN.call_once(|| {
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
+            .with_writer(|| Warnings)
+            .init();
+    });
     LinuxLimiter::with_group(GROUP, Box::new(Resolver))
 }
 
@@ -372,6 +403,7 @@ fn a_blocked_program_is_cut_off_and_others_are_not() {
     mounted.is_online();
     assert!(!Path::new(PINS).exists(), "still loaded without a limit");
     assert!(limits.problems(true).block.is_none());
+    no_warnings();
 }
 
 /// Megabits a second that leave for the other namespace, over 5 seconds.
@@ -466,4 +498,5 @@ fn a_cap_holds_and_can_be_lifted() {
     assert!(blocked < 0.01, "a block lets {blocked:.2} Mbps through");
     limits.set_block(&app, false).unwrap();
     holds("UDP after a block", 20.0);
+    no_warnings();
 }

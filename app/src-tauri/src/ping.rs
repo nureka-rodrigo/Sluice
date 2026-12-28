@@ -32,7 +32,6 @@ const SAVE_SECS: i64 = 300;
 
 /// What is on the way to the internet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(windows), allow(dead_code))]
 pub enum Route {
     Router(Ipv4Addr),
     /// A way out with no router to ping, as on some VPNs.
@@ -339,7 +338,7 @@ fn route() -> Route {
 
 /// Nothing could be sent, which says nothing about the far end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Unsent;
+pub struct Unsent;
 
 /// The round trip to `to` in milliseconds, or `None` without an answer.
 fn ping(to: Ipv4Addr) -> Option<u32> {
@@ -445,9 +444,9 @@ fn try_ping6(to: Ipv6Addr) -> Result<Option<u32>, Unsent> {
     }
 }
 
-#[cfg(not(windows))]
-fn try_ping6(_to: Ipv6Addr) -> Result<Option<u32>, Unsent> {
-    Err(Unsent)
+#[cfg(target_os = "linux")]
+fn try_ping6(to: Ipv6Addr) -> Result<Option<u32>, Unsent> {
+    crate::ping_linux::try_ping(to.into())
 }
 
 /// The pings sent for one click.
@@ -488,14 +487,14 @@ pub async fn ping_host(ip: String) -> Result<Option<u32>, String> {
     .map_err(|Unsent| "could not send the pings".to_owned())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn route() -> Route {
-    Route::None
+    crate::ping_linux::route(INTERNET)
 }
 
-#[cfg(not(windows))]
-fn try_ping(_to: Ipv4Addr) -> Result<Option<u32>, Unsent> {
-    Err(Unsent)
+#[cfg(target_os = "linux")]
+fn try_ping(to: Ipv4Addr) -> Result<Option<u32>, Unsent> {
+    crate::ping_linux::try_ping(to.into())
 }
 
 /// What the card shows.

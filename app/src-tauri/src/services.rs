@@ -1,10 +1,11 @@
-//! Which Windows services each process runs, so that the many `svchost`
-//! processes can be told apart. Asking needs no admin rights.
+//! Which services each process runs, so that the many processes of one program
+//! can be told apart: `svchost` on Windows, and Python and the like on Linux.
+//! Asking needs no admin rights.
 
 use std::collections::BTreeMap;
 
 /// A per-user service carries its session's suffix, as in `Clipboard_4f2a1`.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn without_suffix(name: &str) -> &str {
     match name.rsplit_once('_') {
         Some((stem, end)) if end.len() >= 4 && end.bytes().all(|b| b.is_ascii_hexdigit()) => stem,
@@ -83,9 +84,34 @@ fn running() -> Option<BTreeMap<u32, Vec<String>>> {
     }
 }
 
-#[cfg(not(windows))]
+/// The systemd service in the text of `/proc/<pid>/cgroup`, without its ending.
+#[cfg(any(target_os = "linux", test))]
+fn service_in(cgroup: &str) -> Option<String> {
+    let path = cgroup.lines().find_map(|line| line.strip_prefix("0::"))?;
+    // The service itself, not one that it has below it. That of a user's
+    // session is no service of its own.
+    let unit = path
+        .split('/')
+        .rev()
+        .find_map(|part| part.strip_suffix(".service"))
+        .filter(|unit| !unit.starts_with("user@"))?;
+    // A dash within a name is written like this.
+    Some(unit.replace("\\x2d", "-"))
+}
+
+/// Every process, with the service it belongs to if there is one.
+#[cfg(target_os = "linux")]
 fn running() -> Option<BTreeMap<u32, Vec<String>>> {
-    None
+    let service = |pid: u32| {
+        let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+        Some((pid, service_in(&cgroup).into_iter().collect()))
+    };
+    let all = std::fs::read_dir("/proc").ok()?;
+    Some(
+        all.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+            .filter_map(service)
+            .collect(),
+    )
 }
 
 /// The services of each process that runs any, by name.
@@ -115,7 +141,29 @@ mod tests {
         assert_eq!(without_suffix("DHCP Client"), "DHCP Client");
     }
 
-    #[cfg(windows)]
+    #[test]
+    fn a_process_belongs_to_the_service_in_its_cgroup() {
+        for (cgroup, service) in [
+            ("0::/system.slice/fail2ban.service\n", Some("fail2ban")),
+            (
+                "1:name=systemd:/x.service\n0::/system.slice/my\\x2dtool.service/worker\n",
+                Some("my-tool"),
+            ),
+            (
+                "0::/user.slice/user-1000.slice/user@1000.service/app.slice/sync.service\n",
+                Some("sync"),
+            ),
+            (
+                "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-x-12.scope\n",
+                None,
+            ),
+            ("0::/\n", None),
+            ("", None),
+        ] {
+            assert_eq!(service_in(cgroup).as_deref(), service, "{cgroup}");
+        }
+    }
+
     #[test]
     fn this_pc_runs_services() {
         assert!(running().unwrap().values().any(|names| !names.is_empty()));
