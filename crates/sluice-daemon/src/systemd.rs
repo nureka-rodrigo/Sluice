@@ -79,7 +79,7 @@ pub fn run(command: Command) -> u8 {
         Command::Install { .. } | Command::Uninstall { .. } | Command::Setup { .. } => Err(
             anyhow::anyhow!("on Linux, install or remove the Sluice package instead"),
         ),
-        Command::Limit(_) => Err(anyhow::anyhow!("limits do not work on Linux yet")),
+        Command::Limit(limit) => crate::limitcmd::run(limit),
         Command::Console | Command::Service => return EXIT_USAGE,
     };
     match result {

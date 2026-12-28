@@ -315,7 +315,7 @@ export function capDidNothing(reply: LimitsReply | null, app: string): string | 
 }
 
 export const BLOCK_HINT = PLATFORM.blockHint;
-export const STOPPED_NOTE = "Blocked and capped apps stay limited while the service is stopped.";
+export const STOPPED_NOTE = PLATFORM.stoppedNote;
 
 /** A setting in a word, for where there is no room for more. `null` until it is known. */
 export const onOff = (on: boolean | undefined) => (on === undefined ? null : on ? "On" : "Off");

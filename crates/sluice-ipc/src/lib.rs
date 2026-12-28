@@ -37,6 +37,10 @@ pub const PIPE_NAME: &str = r"\\.\pipe\sluice";
 /// Unix socket of the daemon on Linux.
 #[cfg(unix)]
 pub const SOCKET_PATH: &str = "/run/sluice/sluiced.sock";
+/// There while everything is cut off, also with the daemon stopped. Gone after
+/// a restart of the PC, like the rules themselves, which only root may read.
+#[cfg(unix)]
+pub const LOCKDOWN_MARK: &str = "/run/sluice/lockdown";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]

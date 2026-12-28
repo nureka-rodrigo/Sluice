@@ -22,6 +22,8 @@ export interface Platform {
   restart: string;
   notNew: string;
   blockHint: string;
+  /** How long limits last without the service. */
+  stoppedNote: string;
   prompt: string;
   match: string;
   lightDark: string;
@@ -53,6 +55,7 @@ export const WINDOWS: Platform = {
   restart: "a restart of Windows",
   notNew: "come with Windows or sit on a network share",
   blockHint: "Cuts this program off. Windows still does name lookups and background downloads for it.",
+  stoppedNote: "Blocked and capped apps stay limited while the service is stopped.",
   prompt: "Windows asks before any block or cap is added or removed.",
   match: "Match Windows",
   lightDark: "light or dark as in Windows",
@@ -82,6 +85,7 @@ export const LINUX: Platform = {
   restart: "a restart of this PC",
   notNew: "come with your system",
   blockHint: "Cuts this program off. The system still does name lookups for it.",
+  stoppedNote: "Blocked and capped apps stay limited while the service is stopped, until this PC restarts.",
   prompt: "You are asked for a password before any block or cap is added or removed.",
   match: "Match the system",
   lightDark: "light or dark as in your system",

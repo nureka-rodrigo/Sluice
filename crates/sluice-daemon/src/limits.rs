@@ -56,7 +56,7 @@ const USAGE_FOR: Duration = Duration::from_secs(60);
 const USAGE_RETRY: Duration = Duration::from_secs(10);
 pub const UNAVAILABLE: &str = "limits unavailable";
 
-/// The firewall rule group of a service. One with its own data folder (a
+/// The group of rules of a service. One with its own data folder (a
 /// developer's or a test's) has its own, so it never touches the real rules.
 pub fn firewall_group(default_data: bool) -> &'static str {
     if default_data {

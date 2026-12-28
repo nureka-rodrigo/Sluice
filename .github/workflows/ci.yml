@@ -131,6 +131,10 @@ jobs:
         run: cargo test --locked -p sluice-capture-linux --test traffic -- --ignored --nocapture
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+      - name: Block real traffic (as root)
+        run: cargo test --locked -p sluice-limit-linux --test blocking -- --ignored --nocapture --test-threads 1
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
       - name: Run as a systemd service
         run: cargo build --locked -p sluice-daemon -p sluice-cli && ./scripts/linux-service-check.sh target/debug
 

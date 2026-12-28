@@ -20,7 +20,7 @@ fail() {
 }
 clean_up() {
   sudo systemctl stop sluiced 2>/dev/null || true
-  sudo rm -rf /usr/bin/sluiced /usr/bin/sluice "$unit" /var/lib/sluice
+  sudo rm -rf /usr/bin/sluiced /usr/bin/sluice "$unit" /var/lib/sluice /run/sluice /sys/fs/bpf/sluice
   sudo systemctl daemon-reload
 }
 state_is() {
@@ -28,6 +28,9 @@ state_is() {
   state=$(sluiced status)
   [ "$state" = "$1" ] || fail "the state is $state, not $1"
 }
+online() { "$@" https://github.com > /dev/null 2>&1; }
+fetch=(curl -s -m 5 -o /dev/null)
+other=(wget -q -T 5 -t 1 -O /dev/null)
 trap clean_up EXIT
 
 sudo install -m 755 "$built/sluiced" "$built/sluice" /usr/bin/
@@ -50,6 +53,26 @@ sluice history --json > /dev/null || fail "there is no history"
 warnings=$(sudo journalctl -u sluiced -o cat --no-pager | grep -E '^ *(WARN|ERROR)' || true)
 [ -z "$warnings" ] || fail "it warns: $warnings"
 [ "$(sudo stat -c '%a %U' /var/lib/sluice)" = "700 root" ] || fail "others can read the data folder"
+
+online "${fetch[@]}" && online "${other[@]}" || fail "this machine is not online"
+sudo sluiced limit block /usr/bin/curl
+if online "${fetch[@]}"; then fail "a blocked program is online"; fi
+online "${other[@]}" || fail "a block cuts off another program"
+sudo sluiced limit lockdown on
+if online "${other[@]}"; then fail "a program is online while everything is cut off"; fi
+sudo sluiced stop
+if online "${other[@]}"; then fail "stopping the service lifts a lockdown"; fi
+[ -e /run/sluice/lockdown ] || fail "the app cannot tell that everything is cut off"
+sudo sluiced limit lockdown off
+[ ! -e /run/sluice/lockdown ] || fail "the app would still say that everything is cut off"
+online "${other[@]}" || fail "a lockdown cannot be lifted without the service"
+if online "${fetch[@]}"; then fail "stopping the service lifts a block"; fi
+sudo sluiced start
+online "${other[@]}" || fail "starting the service cuts everything off again"
+if online "${fetch[@]}"; then fail "starting the service lifts a block"; fi
+sudo sluiced limit unblock /usr/bin/curl
+online "${fetch[@]}" || fail "a block cannot be lifted"
+if sudo test -e /sys/fs/bpf/sluice; then fail "something stays loaded without a limit"; fi
 
 if second=$(sudo sluiced 2>&1); then fail "a second one starts"; fi
 grep -q 'already in use' <<< "$second" || fail "a second one says: $second"

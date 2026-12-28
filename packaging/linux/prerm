@@ -7,4 +7,6 @@ if [ "$1" = remove ]; then
     systemctl stop sluiced.service || true
   fi
   systemctl disable sluiced.service || true
+  # Limits stay in force without the service, so they are lifted here.
+  rm -rf /sys/fs/bpf/sluice /run/sluice
 fi

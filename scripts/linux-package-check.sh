@@ -53,7 +53,11 @@ sudo sluiced stop
 sudo dpkg -i "$deb"
 state_is stopped "after an update while it was stopped"
 
+sudo sluiced start
+sudo sluiced limit block /usr/bin/curl
+if curl -s -m 5 -o /dev/null https://github.com; then fail "a blocked program is online"; fi
 sudo apt-get remove -y sluice
+curl -s -m 10 -o /dev/null https://github.com || fail "removing leaves a program blocked"
 [ ! -e /usr/bin/sluiced ] || fail "removing leaves the service's program"
 if systemctl is-active --quiet sluiced; then fail "removing leaves the service running"; fi
 sudo test -s /var/lib/sluice/history.db || fail "removing deletes the history"
