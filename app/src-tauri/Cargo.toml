@@ -36,7 +36,7 @@ gtk = "0.19"
 # In ping_linux.rs: a socket for pings.
 libc = "0.2"
 # In notify.rs, tray.rs and wifi.rs. The version that the single-instance plugin uses.
-zbus = "5"
+zbus = "5.19.1"
 
 [target.'cfg(windows)'.dependencies]
 # In limits.rs: what a lockdown has cut off.
