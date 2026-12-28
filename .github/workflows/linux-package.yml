@@ -10,8 +10,8 @@ name: Linux packages
 on:
   workflow_call:
     inputs:
-      ref:
-        description: The commit to build. That of the run when it is empty.
+      commit:
+        description: The commit to build, which has to be in the branch of the run. That of the run when it is empty.
         type: string
         default: ''
       version:
@@ -36,8 +36,20 @@ jobs:
           libbpf-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
+          fetch-depth: ${{ inputs.commit != '' && '0' || '1' }}
           persist-credentials: false
+      # Never code that is not in the branch, whatever is asked for.
+      - name: Go to the commit of the release
+        if: inputs.commit != ''
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if ! git merge-base --is-ancestor "$COMMIT" HEAD; then
+            echo "::error::$COMMIT is not in the branch that this runs on."
+            exit 1
+          fi
+          git checkout --detach "$COMMIT"
       - name: The app version matches the release
         if: inputs.version != ''
         env:
@@ -49,7 +61,9 @@ jobs:
             exit 1
           fi
       - uses: dtolnay/rust-toolchain@stable
+      # A release is built from nothing that an earlier run left behind.
       - uses: Swatinem/rust-cache@v2
+        if: inputs.commit == ''
       # Node first: setting pnpm up needs npm, which this image does not have.
       - uses: actions/setup-node@v7
         with:

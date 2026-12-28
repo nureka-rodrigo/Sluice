@@ -171,7 +171,7 @@ jobs:
     if: needs.release-please.outputs.release_created == 'true'
     uses: ./.github/workflows/linux-package.yml
     with:
-      ref: ${{ needs.release-please.outputs.sha }}
+      commit: ${{ needs.release-please.outputs.sha }}
       version: ${{ needs.release-please.outputs.version }}
 
   # After the Windows files, as it adds its lines to their SHA256SUMS.txt.
