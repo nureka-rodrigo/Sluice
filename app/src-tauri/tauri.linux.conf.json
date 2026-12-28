@@ -12,7 +12,8 @@
           "/usr/bin/sluiced": "../../target/release/sluiced",
           "/usr/bin/sluice": "../../target/release/sluice",
           "/usr/lib/systemd/system/sluiced.service": "../../packaging/linux/sluiced.service",
-          "/usr/share/polkit-1/actions/io.github.nureka-rodrigo.sluice.policy": "../../packaging/linux/sluice.policy"
+          "/usr/share/polkit-1/actions/io.github.nureka-rodrigo.sluice.policy": "../../packaging/linux/sluice.policy",
+          "/usr/share/doc/sluice/copyright": "../../LICENSE"
         },
         "postInstallScript": "../../packaging/linux/postinst",
         "preRemoveScript": "../../packaging/linux/prerm",
@@ -24,7 +25,8 @@
           "/usr/bin/sluiced": "../../target/release/sluiced",
           "/usr/bin/sluice": "../../target/release/sluice",
           "/usr/lib/systemd/system/sluiced.service": "../../packaging/linux/sluiced.service",
-          "/usr/share/polkit-1/actions/io.github.nureka-rodrigo.sluice.policy": "../../packaging/linux/sluice.policy"
+          "/usr/share/polkit-1/actions/io.github.nureka-rodrigo.sluice.policy": "../../packaging/linux/sluice.policy",
+          "/usr/share/licenses/sluice/LICENSE": "../../LICENSE"
         },
         "postInstallScript": "../../packaging/linux/rpm-post",
         "preRemoveScript": "../../packaging/linux/rpm-preun",

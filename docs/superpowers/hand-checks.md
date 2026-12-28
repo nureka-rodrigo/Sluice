@@ -203,3 +203,24 @@ Do these on a PC you can reach in person.
 - [x] With location access off, Settings says so and the button opens the right Windows page (2026-12-27).
 - [x] With it on, joining a secured network and then an open one of the same name (a phone hotspot will do) shows a notification once (2026-12-27).
 - [x] Note whether Windows shows the location-in-use icon at every check (2026-12-27).
+
+## Linux
+
+On a real Ubuntu or Debian PC with GNOME, at the PC itself and not over SSH. If everything stays cut off, `sudo sluiced limit lockdown off` restores the network.
+
+- [ ] The `.deb` installs, the service runs, and Sluice opens from the apps. A browser download and a video call are counted under the right apps.
+- [ ] River, Chart, Bars, Map and Table draw smoothly. Fonts, icons, and light or dark follow the desktop.
+- [ ] The tray icon shows live speeds, its menu opens **Quick look**, and closing the window keeps Sluice there. On GNOME without the AppIndicator extension, closing quits and Settings says why.
+- [ ] A notification shows, and a click on it opens the window. Sluice opens at sign-in when that is on.
+- [ ] The password prompt comes up for Stop, Start and a limit. Declining it leaves everything as it was.
+- [ ] Block a browser with a download running: it stops at once, and other apps go on. Undo brings it back.
+- [ ] Cap an upload that runs already, then lift the cap.
+- [ ] Cut everything off, restart the PC, and restore the network.
+- [ ] A profile follows the network when it is joined.
+- [ ] **Watch the connection** finds the router, and **Ping** answers.
+- [ ] Look-alike Wi-Fi knows the network that is joined.
+- [ ] A proxy set in GNOME, a DNS server set by hand and a line in `/etc/hosts` each raise an alert.
+- [ ] With **This is my own network** on, a new device raises an alert once Sluice has watched for a few hours.
+- [ ] The page of an app names its package. A program copied to the home folder is said to be from none.
+- [ ] Install a newer package with the window open, then remove Sluice: limits are lifted and the history stays. Purging deletes it.
+- [ ] `sluiced` stays under 30 MB and 1% CPU with about 50 apps.
