@@ -535,11 +535,12 @@ fn platform() -> Result<Platform> {
 
 #[cfg(target_os = "linux")]
 fn platform() -> Result<Platform> {
-    Ok((
-        Box::new(sluice_capture_linux::EbpfCapture::new()?),
-        Box::new(sluice_capture_linux::process::ProcAppResolver::default()),
-        Box::new(sluice_capture_linux::EmptyConnections),
-    ))
+    let mut capture = sluice_capture_linux::EbpfCapture::new()?;
+    let resolver = capture.resolver();
+    let source = capture
+        .connection_source()
+        .context("the capture has no connections")?;
+    Ok((Box::new(capture), Box::new(resolver), Box::new(source)))
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]

@@ -98,10 +98,12 @@ jobs:
           -NewSetup target/release/bundle/nsis/Sluice_${{ steps.versions.outputs.new }}_x64-setup.exe
 
   linux:
-    name: Linux (core + stubs)
+    name: Linux (service + CLI)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Install what builds the eBPF part
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libbpf-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -119,6 +121,36 @@ jobs:
           -p sluice-core -p sluice-store -p sluice-ipc
           -p sluice-capture-linux -p sluice-limit-linux
           -p sluice-daemon -p sluice-cli
+      - name: Count real traffic (as root)
+        run: cargo test --locked -p sluice-capture-linux --test traffic -- --ignored --nocapture
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+
+  # The service and the CLI, to try by hand on a Linux PC. Built on the oldest
+  # system that is supported, as programs do not run with an older glibc than
+  # they were built with.
+  linux-try:
+    name: Linux build to try
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - name: Install what builds it
+        run: >
+          apt-get update && apt-get install -y --no-install-recommends
+          build-essential ca-certificates clang curl git libbpf-dev
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p sluice-daemon -p sluice-cli
+      # An archive, as the upload does not keep programs executable.
+      - name: Pack
+        run: tar -czf sluice-linux.tar.gz -C target/release sluiced sluice
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sluice-linux
+          path: sluice-linux.tar.gz
+          retention-days: 14
 
   deny:
     name: Dependencies (cargo-deny)
@@ -132,7 +164,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [windows, installer, linux, deny]
+    needs: [windows, installer, linux, linux-try, deny]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed

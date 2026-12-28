@@ -63,7 +63,7 @@ v1 is what had shipped by 1.0.0, and the world map. Everything else in this docu
 | Business model | Fully open source. Revenue from signed builds, support and donations. No licence keys in code |
 | Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in Settings) |
 | Licence | GPL-3.0-only (WinDivert's LGPLv3 is compatible) |
-| Platforms | Windows 10/11 x64 first. Linux backends stay compiling stubs; real Linux work starts after Windows v1 |
+| Platforms | Windows 10/11 x64 first. Linux x64 follows after v1 in phases, and is released once it has all that Windows has (`2026-12-28-linux-design.md`) *(user decision, 2026-12-28)* |
 | v1 | What had shipped by 1.0.0: monitoring, connections, history, limiting (upload caps and block) and phases A to D as listed in section 11. The world map as well. No kernel driver *(user decisions, 2026-12-27)* |
 | After v1 | Everything else, listed in section 11. No order is decided |
 | Footprint | `sluiced` idle with ~50 active apps: under 30 MB RAM, under 1% CPU. Closing the window destroys the webview; the tray stays light |
@@ -112,28 +112,26 @@ Not planned: a custom WFP callout driver (kernel code plus EV signing cost).
 
 ### 6.2 Linux backends (after Windows v1)
 
+Designed in `2026-12-28-linux-design.md`.
+
 | Need | Approach |
 |---|---|
-| Per-process bytes | eBPF via `aya` (kprobes on TCP/UDP send/receive, or cgroup skb programs), aggregated by PID/cgroup in a BPF map. Target kernel 5.8+ (ring buffers, BTF) |
-| Fallback capture | pcap plus `/proc/net/*` socket-inode → PID mapping (the nethogs approach) |
-| PID → app | `/proc/<pid>/exe` (already implemented as `ProcAppResolver`) |
-| Connections | netlink `sock_diag` or `/proc/net/*` plus `/proc/<pid>/fd` |
-| Egress caps | cgroup v2 slice per app, packets marked by nftables socket-cgroupv2 match or eBPF, shaped by `tc` HTB (or fq with EDT) |
-| Ingress caps | IFB device plus `tc`, or ingress policing |
-| Block app | nftables rule on the app's cgroup |
-
-Privileges: root, or `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN` from the systemd unit. To verify when Linux work starts: the exact nftables/tc recipe on cgroup v2, behaviour under Wayland and containers.
+| Per-process bytes | eBPF via `aya` (fentry and fexit on TCP/UDP send/receive), summed per PID and per flow in BPF maps. Kernel 5.15+ with BTF, no fallback |
+| PID → app | `/proc/<pid>/exe` |
+| Connections | `/proc/net/*` plus `/proc/<pid>/fd` |
+| Upload caps | A rate limiter in eBPF on the root cgroup, if it proves exact enough |
+| Block app, lockdown | eBPF on the root cgroup, by program file |
 
 ### 6.3 Capability matrix
 
 | Feature | Windows | Linux |
 |---|---|---|
-| Per-app live rates | ETW (v1) | eBPF, fallback pcap + /proc (later) |
+| Per-app live rates | ETW (v1) | eBPF |
 | History and graphs | Shared | Shared |
-| Connections view | Win32 tables (v1) | sock_diag / procfs (later) |
-| Per-app upload cap | QoS (v1), WinDivert (after v1) | tc HTB (later) |
-| Per-app download cap | WinDivert (after v1) | IFB + tc (after v1) |
-| Block app | Firewall / WFP (v1) | nftables (later) |
+| Connections view | Win32 tables (v1) | procfs |
+| Per-app upload cap | QoS (v1), WinDivert (after v1) | eBPF |
+| Per-app download cap | WinDivert (after v1) | Not designed |
+| Block app | Firewall / WFP (v1) | eBPF |
 
 ### 6.4 IPC
 
@@ -142,7 +140,7 @@ Privileges: root, or `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN` from the systemd 
 - **Protocol:** the client sends `Hello { protocol, client_version }` first; the daemon answers `Hello` or a typed `VersionMismatch`. Then either request/response, or `Subscribe`, after which the daemon streams one `Snapshot` per second and the client only reads.
 - **Pipe security (Windows):** the DACL is `D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008B;;;AU)`: network logons denied, SYSTEM and Administrators full, authenticated local users read/write but not allowed to create pipe instances. Remote clients are rejected. Clients connect at identification impersonation level and must check that the pipe's owner is Administrators or SYSTEM before trusting it, so a program that grabs the name while the service is stopped cannot feed them fake data.
 - **Server limits:** at most 16 clients; `Hello` within 10 s; 60 s idle timeout in request mode; 10 s write timeout; a client that stops reading can never stall the daemon or hold its threads. Logs name only the request kind, never the content.
-- **Unix socket permissions** (a `sluice` group) are decided with the Linux work.
+- **Unix socket permissions:** every local user may connect, as on Windows. The socket is in `/run/sluice`, which only root can write, and clients check that the service runs as root.
 
 ### 6.5 Rate engine and snapshots
 
@@ -160,9 +158,9 @@ sluice/
 │  ├─ sluice-store/         # SQLite schema, rollups, retention
 │  ├─ sluice-ipc/           # protocol types, framing, transport, shared client
 │  ├─ sluice-capture-win/   # ETW capture, PID → app resolution, Win32 tables
-│  ├─ sluice-capture-linux/ # stub now; aya eBPF + procfs later
+│  ├─ sluice-capture-linux/ # eBPF capture, /proc tables and process names
 │  ├─ sluice-limit-win/     # QoS, firewall/WFP, later WinDivert
-│  ├─ sluice-limit-linux/   # stub now; tc, nftables, cgroups later
+│  ├─ sluice-limit-linux/   # stub now; eBPF on the root cgroup later
 │  ├─ sluice-daemon/        # `sluiced`: wiring, IPC server
 │  └─ sluice-cli/           # `sluice`: scriptable CLI with JSON output (`info`, `top`)
 ├─ app/                     # Tauri 2 app (src-tauri) + SolidJS front end
@@ -295,7 +293,7 @@ The service itself is built (`sluiced install | uninstall | start | stop | statu
 
 ### Linux (later)
 
-`.deb`/`.rpm` post-install enables `sluiced.service` with only the capabilities it needs; AppImage uses a first-run `pkexec` setup; the socket belongs to a `sluice` group the installer offers to add the user to.
+`.deb`/`.rpm` post-install enables `sluiced.service` with only the capabilities it needs. AppImage comes later and uses a first-run `pkexec` setup.
 
 ## 10. History and storage
 
@@ -324,7 +322,7 @@ Estimates assume part-time work.
 | C. Deeper insight | `svchost` split by service; click a spike to see the cause; countries (offline GeoIP, opt-in); ping and dropout log; per-app ping; JSON export; history in the CLI | Per item | Done. Designs `2026-12-23-service-names-design.md` and `2026-12-23-countries-design.md` |
 | D. Security watch | Unsigned program warning; DNS, proxy and hosts file change alerts; devices on the network with a new-device alert; look-alike Wi-Fi warning; marking of listed tracker and malware hosts (downloads opt-in, rule 3) | Per item | Done. Designs `2026-12-23-new-device-design.md`, `2026-12-23-blocklist-design.md` and `2026-12-23-wifi-design.md` |
 | World map | A fifth picture on Now and History: countries shaded by traffic, live lines to those connected now, a list of countries. Design `2026-12-27-world-map-design.md` | Its numbers agree with Connections and History; footprint budget holds | In progress |
-| Linux | Backends from section 6.2, packages | Linux parity with Windows monitoring | After Windows v1 |
+| Linux | Backends from section 6.2, packages, in eight phases. Design `2026-12-28-linux-design.md` | Everything Windows has works on Linux. No release for any system before that | In progress, after v1 |
 
 **v1 is the phases marked Done above and the world map.** The rest comes after it, and none of it is needed to call v1 complete:
 
@@ -350,7 +348,7 @@ Estimates assume part-time work.
 | SmartScreen / antivirus warnings | Medium | Code signing (SignPath Foundation or Azure Trusted Signing), checksums, attestations, README guidance |
 | WebView performance | Medium | Canvas charts, ≤1 Hz table updates, webview destroyed on close |
 | Scope creep | Medium | Hold the non-goals; ship monitoring first |
-| Linux: eBPF/BTF availability | Medium (later) | procfs/pcap fallback; documented minimum kernel |
+| Linux: eBPF/BTF availability | Medium | Documented minimum kernel, and a clear reason when the service cannot measure |
 
 ## 13. Testing
 
@@ -359,7 +357,7 @@ Estimates assume part-time work.
 - **Footprint:** RAM and CPU of `sluiced` at idle with ~50 apps, recorded before each feature PR that touches the daemon merges.
 - **Limiter:** measured throughput against the configured cap at several rates.
 - **Windows matrix:** Windows 10 22H2 and Windows 11, with Defender on.
-- **CI (GitHub Actions):** Windows job (fmt, clippy `-D warnings`, tests, ETW smoke test, front-end build and tests), Linux job (core, IPC and stubs), `cargo-deny`. Runs on every pull request.
+- **CI (GitHub Actions):** Windows job (fmt, clippy `-D warnings`, tests, ETW smoke test, front-end build and tests), Linux job (service, CLI and capture, with real traffic as root), `cargo-deny`. Runs on every pull request.
 
 ## 14. Repository, contributions and releases
 

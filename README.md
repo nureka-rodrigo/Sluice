@@ -187,7 +187,7 @@ crates/sluice-store         SQLite history and rollups
 crates/sluice-ipc           daemon <-> client protocol
 crates/sluice-capture-win   ETW + Win32 connection tables
 crates/sluice-limit-win     blocking with Windows Firewall, upload caps with Windows QoS
-crates/sluice-*-linux       Linux backends (stubs for now)
+crates/sluice-*-linux       Linux backends (in progress, not released)
 crates/sluice-daemon        sluiced, the privileged service
 crates/sluice-cli           sluice, scriptable CLI with JSON output
 app/                        Tauri 2 + SolidJS desktop app
