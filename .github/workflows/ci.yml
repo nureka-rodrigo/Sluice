@@ -150,44 +150,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Built on the oldest system that is supported, as programs do not run with
-  # an older glibc than they were built with. The package is attached to the
-  # run, to try by hand.
+  # The packages are attached to the run, to try by hand.
   linux-package:
-    name: Linux package (build)
-    runs-on: ubuntu-latest
-    container: ubuntu:22.04
-    timeout-minutes: 45
-    steps:
-      - name: Install what builds it
-        run: >
-          apt-get update && apt-get install -y --no-install-recommends
-          build-essential ca-certificates clang curl file git libayatana-appindicator3-dev
-          libbpf-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      # Node first: setting pnpm up needs npm, which this image does not have.
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - uses: pnpm/action-setup@v6
-      - name: Build the service and the CLI
-        run: cargo build --release --locked -p sluice-daemon -p sluice-cli
-      - name: Build the package
-        run: pnpm install --frozen-lockfile && pnpm --filter sluice-app tauri build
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sluice-linux-deb
-          path: target/release/bundle/deb/*.deb
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sluice-linux-rpm
-          path: target/release/bundle/rpm/*.rpm
-          if-no-files-found: error
-          retention-days: 14
+    name: Linux package
+    uses: ./.github/workflows/linux-package.yml
 
   linux-install:
     name: Linux package (install, update, remove)

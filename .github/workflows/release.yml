@@ -7,8 +7,8 @@ name: Release
 # Conventional Commits on main. Merging that PR and running this workflow
 # again creates a DRAFT GitHub Release (a draft has no tag yet, and the run
 # that creates it opens no release PR), builds the
-# installer, the portable ZIP and SHA256SUMS.txt from the release commit, and
-# attaches them to the draft. A person checks them and publishes the draft,
+# installer, the portable ZIP, the Linux packages and SHA256SUMS.txt from the
+# release commit, and attaches them to the draft. A person checks them and publishes the draft,
 # and publishing creates the vX.Y.Z tag.
 #
 # An unpublished draft blocks the next run: a draft has no tag, so
@@ -107,7 +107,7 @@ jobs:
           git push
 
   build-windows:
-    name: Build and attach the release files
+    name: Build and attach the Windows files
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: windows-latest
@@ -164,3 +164,61 @@ jobs:
           $files = Get-ChildItem target/release/dist -File | ForEach-Object { $_.FullName }
           gh release upload $env:TAG @files --clobber
           if ($LASTEXITCODE -ne 0) { throw "Uploading to the draft release failed." }
+
+  build-linux:
+    name: Build the Linux packages
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/linux-package.yml
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
+      version: ${{ needs.release-please.outputs.version }}
+
+  # After the Windows files, as it adds its lines to their SHA256SUMS.txt.
+  attach-linux:
+    name: Attach the Linux packages
+    needs: [release-please, build-windows, build-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      VERSION: ${{ needs.release-please.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sluice-linux-*
+          merge-multiple: true
+          path: dist
+
+      - name: Both packages are of this version
+        working-directory: dist
+        run: |
+          ls -l
+          [ "$(ls | wc -l)" = 2 ]
+          [ "$(dpkg-deb --field ./*.deb Version)" = "$VERSION" ]
+          [ -s "Sluice-$VERSION-1.x86_64.rpm" ]
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/*.deb
+            dist/*.rpm
+
+      # Run again after a failure, it replaces its own lines and files.
+      - name: Attach the packages and their checksums to the draft release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS.txt --dir ..
+          grep -vE '\.(deb|rpm)$' ../SHA256SUMS.txt > SHA256SUMS.txt
+          [ "$(wc -l < SHA256SUMS.txt)" = 2 ]
+          sha256sum -- *.deb *.rpm >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" ./*.deb ./*.rpm SHA256SUMS.txt --clobber
