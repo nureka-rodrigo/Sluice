@@ -33,14 +33,14 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 
 ## Releasing
 
-**The release PR is the gate, and a person always merges it.** Sluice installs a service that runs as LocalSystem, the installers are unsigned, and the `v*` tag ruleset makes a bad tag permanent. So nothing auto-merges the release PR and nothing publishes without that one click. Everything else is automatic.
+**The release PR is the gate, and a person always merges it.** Sluice installs a service that runs as LocalSystem (as root on Linux), the installers and packages are unsigned, and the `v*` tag ruleset makes a bad tag permanent. So nothing auto-merges the release PR and nothing publishes without that one click. Everything else is automatic.
 
 **First release (`v0.1.0`), by hand.** The Release workflow runs only when started manually, so no release PR sits open to be merged by mistake. `v0.1.0` is **unsigned**: the README tells people to check the hash and the attestation. So is every release since.
 
 1. Merge PRs with Conventional Commit titles into `main`.
 2. Run **Actions > Release > Run workflow**. release-please opens or updates a PR named `chore: release X.Y.Z`. It bumps `version.txt`, `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`, syncs `Cargo.lock`, and writes `CHANGELOG.md`.
 3. When ready, review and squash-merge that PR.
-4. Run **Release** again. release-please creates a **draft** GitHub Release (there is no tag yet). The run that creates the draft opens no release PR, so a "release 0.1.0" PR must not appear after it. Then the Windows job builds from the release commit and attaches `Sluice_<version>_x64-setup.exe`, `Sluice_<version>_x64-portable.zip` and `SHA256SUMS.txt`, with build provenance attestations. If the release shows up as published and not as a draft, stop and tell the maintainer, because the `draft` setting did not take.
+4. Run **Release** again. release-please creates a **draft** GitHub Release (there is no tag yet). The run that creates the draft opens no release PR, so a "release 0.1.0" PR must not appear after it. Then the Windows job builds from the release commit and attaches `Sluice_<version>_x64-setup.exe`, `Sluice_<version>_x64-portable.zip` and `SHA256SUMS.txt`, with build provenance attestations. The Linux packages are built at the same time, and once the Windows files are there `Sluice_<version>_amd64.deb` and `Sluice-<version>-1.x86_64.rpm` are attached and added to `SHA256SUMS.txt`, which then has four lines. If the release shows up as published and not as a draft, stop and tell the maintainer, because the `draft` setting did not take.
 5. Run the checklist below on the draft's own files, then **publish the draft**. Publishing creates the `vX.Y.Z` tag, which can never be moved or deleted afterwards.
 
 **An unpublished draft blocks the next Release run.** A draft has no tag, so release-please could not see it as the last release and would build the next release PR from the wrong base. The workflow fails at the start with a clear message. Publish the draft or delete it first.
@@ -51,9 +51,10 @@ gh api -X POST repos/nureka-rodrigo/Sluice/rulesets --input .github/rulesets/rel
 - Run an interactive upgrade over an older install and check that history and "Open Sluice when I sign in" survive.
 - Uninstall with the history box unticked, then again with it ticked.
 - Unpack the portable ZIP on a machine that has no service and check that the window offers Set up.
+- Install the `.deb` on a real Ubuntu or Debian PC, over the version before as well, and check that the service is running, the app shows live data and history survives. Then remove it. CI does this on virtual machines, and for the `.rpm` on Fedora in a container, which has neither Fedora's own kernel nor SELinux.
 
 **If a release run fails**
-- Build failed and the code is fine: **Re-run failed jobs**. release-please's outputs are kept and only the build repeats. (Do not use "Re-run all jobs", because the guard sees the draft and stops.)
+- Build failed and the code is fine: **Re-run failed jobs**. release-please's outputs are kept and only the build repeats. If only the Linux part failed, the Windows files stay as they are. (Do not use "Re-run all jobs", because the guard sees the draft and stops.)
 - The release-please job itself failed after it created the draft, so the build never ran, and the code is fine: delete the draft (no tag exists, so nothing permanent is lost), remove the `autorelease: tagged` label from the merged release PR and add `autorelease: pending`, then run Release again. release-please creates the release again.
 - The build fails for a reason in the code: delete the draft, then land the fix on `main` in a commit whose body has `Release-As: X.Y.Z` with the version you want. Without it release-please cannot see the deleted draft, falls back to `initial-version` with the whole history, and proposes a wrong version. Read the new release PR's changelog by hand before merging it.
 

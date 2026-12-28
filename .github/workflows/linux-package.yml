@@ -1,0 +1,87 @@
+name: Linux packages
+
+# Builds the .deb and the .rpm and attaches them to the run. CI and Release
+# both call it, so that what is released is built as what is checked.
+#
+# Built on the oldest system that is supported, as programs do not run with an
+# older glibc than they were built with. Nothing here gets a token that can
+# write.
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: The commit to build, which has to be in the branch of the run. That of the run when it is empty.
+        type: string
+        default: ''
+      version:
+        description: Fail unless the app is at this version. Not checked when it is empty.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 45
+    steps:
+      - name: Install what builds it
+        run: >
+          apt-get update && apt-get install -y --no-install-recommends
+          build-essential ca-certificates clang curl file git jq libayatana-appindicator3-dev
+          libbpf-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ inputs.commit != '' && '0' || '1' }}
+          persist-credentials: false
+      # Never code that is not in the branch, whatever is asked for.
+      - name: Go to the commit of the release
+        if: inputs.commit != ''
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if ! git merge-base --is-ancestor "$COMMIT" HEAD; then
+            echo "::error::$COMMIT is not in the branch that this runs on."
+            exit 1
+          fi
+          git checkout --detach "$COMMIT"
+      - name: The app version matches the release
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          found=$(jq -r .version app/src-tauri/tauri.conf.json)
+          if [ "$found" != "$VERSION" ]; then
+            echo "::error::tauri.conf.json is at $found but the release is $VERSION."
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+      # A release is built from nothing that an earlier run left behind.
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.commit == ''
+      # Node first: setting pnpm up needs npm, which this image does not have.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v6
+      - name: Build the service and the CLI
+        run: cargo build --release --locked -p sluice-daemon -p sluice-cli
+      - name: Build the packages
+        run: pnpm install --frozen-lockfile && pnpm --filter sluice-app tauri build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sluice-linux-deb
+          path: target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sluice-linux-rpm
+          path: target/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+          retention-days: 14
