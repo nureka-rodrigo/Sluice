@@ -80,36 +80,40 @@ fn period_word(period: Period) -> &'static str {
     }
 }
 
-/// The words of `sluiced limit set` for a valid limit.
-fn limit_words(limit: &Limit) -> String {
-    if limit.is_none() {
-        return "off".to_owned();
-    }
-    let words = [
-        limit.blocked.then(|| "block".to_owned()),
-        limit.up_bps.map(|rate| format!("cap {rate}")),
-        limit
-            .schedule
-            .map(|s| format!("between {} {} {}", s.from, s.to, s.days)),
-        limit
-            .quota
-            .map(|q| format!("after {} {}", q.bytes, period_word(q.period))),
-    ];
-    words.into_iter().flatten().collect::<Vec<_>>().join(" ")
+/// A list of arguments, from words and numbers.
+macro_rules! args {
+    ($($arg:expr),* $(,)?) => { vec![$($arg.to_string()),*] };
 }
 
-/// The elevated command line for a change. An app path from the page goes in
-/// only if it is one Sluice would limit: such a path has no quote or control
-/// character and does not end in a backslash, so in quotes it stays one
-/// argument. `None` otherwise.
-fn arguments(change: &Change) -> Option<String> {
-    let path = |verb: &str, app: &str| {
-        limitable(&AppId(app.to_owned())).then(|| format!("limit {verb} \"{app}\""))
+/// The words of `sluiced limit set` for a valid limit.
+fn limit_words(limit: &Limit) -> Vec<String> {
+    if limit.is_none() {
+        return args!["off"];
+    }
+    let words = [
+        limit.blocked.then(|| args!["block"]),
+        limit.up_bps.map(|rate| args!["cap", rate]),
+        limit
+            .schedule
+            .map(|s| args!["between", s.from, s.to, s.days]),
+        limit
+            .quota
+            .map(|q| args!["after", q.bytes, period_word(q.period)]),
+    ];
+    words.into_iter().flatten().flatten().collect()
+}
+
+/// The arguments of the elevated run for a change. An app path from the page
+/// goes in only if it is one Sluice would limit: such a path has no quote or
+/// control character and does not end in a backslash, so it stays one argument
+/// on a Windows command line too. `None` otherwise.
+fn arguments(change: &Change) -> Option<Vec<String>> {
+    let path = |verb: &str, app: &str, rest: Vec<String>| {
+        limitable(&AppId(app.to_owned())).then(|| [args!["limit", verb, app], rest].concat())
     };
-    // A good name has no quote and no backslash, so in quotes it stays one
-    // argument too.
+    // A good name has no quote and no backslash, so it stays one argument too.
     let profile = |verb: &str, name: &str| {
-        profile_name_ok(name).then(|| format!("limit profile {verb} \"{name}\""))
+        profile_name_ok(name).then(|| args!["limit", "profile", verb, name])
     };
     match change {
         Change::ProfileSave { name } => profile("save", name),
@@ -117,49 +121,47 @@ fn arguments(change: &Change) -> Option<String> {
         Change::ProfileDelete { name } => profile("delete", name),
         Change::ProfileHere { name } => profile("here", name),
         Change::ProfileAway { name } => profile("away", name),
-        Change::Block { app } => path("block", app),
-        Change::Unblock { app } => path("unblock", app),
+        Change::Block { app } => path("block", app, vec![]),
+        Change::Unblock { app } => path("unblock", app, vec![]),
         Change::Cap { app, up_bps } => (MIN_CAP_BPS..=MAX_CAP_BPS)
             .contains(up_bps)
-            .then(|| path("cap", app))
-            .flatten()
-            .map(|command| format!("{command} {up_bps}")),
-        Change::Uncap { app } => path("uncap", app),
+            .then(|| path("cap", app, args![up_bps]))
+            .flatten(),
+        Change::Uncap { app } => path("uncap", app, vec![]),
         Change::Schedule {
             app,
             schedule: None,
-        } => path("schedule", app).map(|command| format!("{command} off")),
+        } => path("schedule", app, args!["off"]),
         Change::Schedule {
             app,
             schedule: Some(s),
         } => s
             .valid()
-            .then(|| path("schedule", app))
-            .flatten()
-            .map(|command| format!("{command} {} {} {}", s.from, s.to, s.days)),
-        Change::Quota { app, quota: None } => {
-            path("quota", app).map(|command| format!("{command} off"))
-        }
+            .then(|| path("schedule", app, args![s.from, s.to, s.days]))
+            .flatten(),
+        Change::Quota { app, quota: None } => path("quota", app, args!["off"]),
         Change::Quota {
             app,
             quota: Some(q),
         } => q
             .valid()
-            .then(|| path("quota", app))
-            .flatten()
-            .map(|command| format!("{command} {} {}", q.bytes, period_word(q.period))),
+            .then(|| path("quota", app, args![q.bytes, period_word(q.period)]))
+            .flatten(),
         Change::Set { app, limit } => limit
             .valid()
-            .then(|| path("set", app))
-            .flatten()
-            .map(|command| format!("{command} {}", limit_words(limit))),
-        Change::Lockdown { on } => {
-            Some(format!("limit lockdown {}", if *on { "on" } else { "off" }))
-        }
-        Change::BlockNew { on } => {
-            Some(format!("limit new {}", if *on { "block" } else { "allow" }))
-        }
-        Change::Prompt { on } => Some(format!("limit prompt {}", if *on { "on" } else { "off" })),
+            .then(|| path("set", app, limit_words(limit)))
+            .flatten(),
+        Change::Lockdown { on } => Some(args!["limit", "lockdown", on_off(*on)]),
+        Change::BlockNew { on } => Some(args!["limit", "new", if *on { "block" } else { "allow" }]),
+        Change::Prompt { on } => Some(args!["limit", "prompt", on_off(*on)]),
+    }
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on {
+        "on"
+    } else {
+        "off"
     }
 }
 
@@ -212,7 +214,7 @@ fn unelevated_request(change: &Change) -> Option<Request> {
     }
 }
 
-/// The `sluiced.exe` to run elevated: the installed service's, or else the one
+/// The `sluiced` to run elevated: the installed service's, or else the one
 /// beside the app, as Set up does. A dev build takes its own first, because the
 /// installed copy may be older than the daemon it talks to.
 fn elevation_exe(
@@ -245,7 +247,7 @@ pub async fn lockdown_state() -> Result<Lockdown, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// Make one change, with one UAC prompt while the service asks for approval.
+/// Make one change, with one prompt while the service asks for approval.
 #[tauri::command]
 pub async fn limits_change(app: tauri::AppHandle, change: Change) -> Elevated {
     let Some(args) = arguments(&change) else {
@@ -286,10 +288,24 @@ pub async fn limits_change(app: tauri::AppHandle, change: Change) -> Elevated {
 mod tests {
     use super::*;
 
+    /// As it runs on Windows, where the arguments have to survive in one line.
+    fn line(change: &Change) -> Option<String> {
+        arguments(change).map(|args| elevate::command_line(&args).unwrap())
+    }
+
+    #[test]
+    fn an_argument_is_not_quoted_where_they_are_passed_one_by_one() {
+        let name = "Phone hotspot".to_owned();
+        assert_eq!(
+            arguments(&Change::ProfileSave { name }).unwrap(),
+            ["limit", "profile", "save", "Phone hotspot"]
+        );
+    }
+
     #[test]
     fn a_profile_name_stays_one_argument() {
         let save = |name: &str| {
-            arguments(&Change::ProfileSave {
+            line(&Change::ProfileSave {
                 name: name.to_owned(),
             })
         };
@@ -304,7 +320,7 @@ mod tests {
 
     #[test]
     fn the_elevated_command_line_is_built_only_from_checked_values() {
-        let block = |app: &str| arguments(&Change::Block { app: app.into() });
+        let block = |app: &str| line(&Change::Block { app: app.into() });
         assert_eq!(
             block(r"c:\program files\a b.exe").unwrap(),
             r#"limit block "c:\program files\a b.exe""#
@@ -316,29 +332,29 @@ mod tests {
             "c:\\a\r\n.exe",
         ] {
             assert_eq!(block(bad), None, "{bad:?}");
-            assert_eq!(arguments(&Change::Unblock { app: bad.into() }), None);
+            assert_eq!(line(&Change::Unblock { app: bad.into() }), None);
         }
         assert_eq!(
-            arguments(&Change::Unblock {
+            line(&Change::Unblock {
                 app: r"c:\a.exe".into()
             })
             .unwrap(),
             r#"limit unblock "c:\a.exe""#
         );
         assert_eq!(
-            arguments(&Change::Prompt { on: false }).unwrap(),
+            line(&Change::Prompt { on: false }).unwrap(),
             "limit prompt off"
         );
         assert_eq!(
-            arguments(&Change::Lockdown { on: true }).unwrap(),
+            line(&Change::Lockdown { on: true }).unwrap(),
             "limit lockdown on"
         );
         assert_eq!(
-            arguments(&Change::BlockNew { on: true }).unwrap(),
+            line(&Change::BlockNew { on: true }).unwrap(),
             "limit new block"
         );
         assert_eq!(
-            arguments(&Change::Prompt { on: true }).unwrap(),
+            line(&Change::Prompt { on: true }).unwrap(),
             "limit prompt on"
         );
     }
@@ -346,7 +362,7 @@ mod tests {
     #[test]
     fn a_cap_reaches_the_command_line_only_in_range() {
         let cap = |app: &str, up_bps| {
-            arguments(&Change::Cap {
+            line(&Change::Cap {
                 app: app.into(),
                 up_bps,
             })
@@ -362,13 +378,13 @@ mod tests {
             "c:\\a\r\n.exe",
         ] {
             assert_eq!(cap(bad, 125_000), None, "{bad:?}");
-            assert_eq!(arguments(&Change::Uncap { app: bad.into() }), None);
+            assert_eq!(line(&Change::Uncap { app: bad.into() }), None);
         }
         for rate in [0, 7_999, 1_250_000_001, u64::MAX] {
             assert_eq!(cap(r"c:\a.exe", rate), None, "{rate}");
         }
         assert_eq!(
-            arguments(&Change::Uncap {
+            line(&Change::Uncap {
                 app: r"c:\a.exe".into()
             })
             .unwrap(),
@@ -379,7 +395,7 @@ mod tests {
     #[test]
     fn a_schedule_reaches_the_command_line_only_when_valid() {
         let of = |app: &str, schedule| {
-            arguments(&Change::Schedule {
+            line(&Change::Schedule {
                 app: app.into(),
                 schedule,
             })
@@ -405,7 +421,7 @@ mod tests {
     #[test]
     fn a_quota_reaches_the_command_line_only_when_valid() {
         let of = |quota| {
-            arguments(&Change::Quota {
+            line(&Change::Quota {
                 app: r"c:\a b.exe".into(),
                 quota,
             })
@@ -425,7 +441,7 @@ mod tests {
     #[test]
     fn a_whole_limit_reaches_the_command_line_only_when_valid() {
         let of = |app: &str, limit| {
-            arguments(&Change::Set {
+            line(&Change::Set {
                 app: app.into(),
                 limit,
             })

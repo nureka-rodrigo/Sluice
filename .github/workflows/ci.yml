@@ -98,29 +98,35 @@ jobs:
           -NewSetup target/release/bundle/nsis/Sluice_${{ steps.versions.outputs.new }}_x64-setup.exe
 
   linux:
-    name: Linux (service + CLI)
+    name: Linux (full workspace + GUI)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install what builds the eBPF part
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libbpf-dev
+      - name: Install what builds the eBPF part and the GUI
+        run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          clang libbpf-dev libayatana-appindicator3-dev librsvg2-dev
+          libwebkit2gtk-4.1-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Build front end
+        run: pnpm install --frozen-lockfile && pnpm --filter sluice-app build
       - name: Clippy
         run: >
-          cargo clippy --all-targets --locked
-          -p sluice-core -p sluice-store -p sluice-ipc
-          -p sluice-capture-linux -p sluice-limit-linux
-          -p sluice-daemon -p sluice-cli
+          cargo clippy --workspace --all-targets --locked
+          --exclude sluice-capture-win --exclude sluice-limit-win
           -- -D warnings
       - name: Test
         run: >
-          cargo test --locked
-          -p sluice-core -p sluice-store -p sluice-ipc
-          -p sluice-capture-linux -p sluice-limit-linux
-          -p sluice-daemon -p sluice-cli
+          cargo test --workspace --locked
+          --exclude sluice-capture-win --exclude sluice-limit-win
       - name: Count real traffic (as root)
         run: cargo test --locked -p sluice-capture-linux --test traffic -- --ignored --nocapture
         env:
@@ -128,31 +134,54 @@ jobs:
       - name: Run as a systemd service
         run: cargo build --locked -p sluice-daemon -p sluice-cli && ./scripts/linux-service-check.sh target/debug
 
-  # The service and the CLI, to try by hand on a Linux PC. Built on the oldest
-  # system that is supported, as programs do not run with an older glibc than
-  # they were built with.
-  linux-try:
-    name: Linux build to try
+  # Built on the oldest system that is supported, as programs do not run with
+  # an older glibc than they were built with. The package is attached to the
+  # run, to try by hand.
+  linux-package:
+    name: Linux package (build)
     runs-on: ubuntu-latest
     container: ubuntu:22.04
+    timeout-minutes: 45
     steps:
       - name: Install what builds it
         run: >
           apt-get update && apt-get install -y --no-install-recommends
-          build-essential ca-certificates clang curl git libbpf-dev
+          build-essential ca-certificates clang curl file git libayatana-appindicator3-dev
+          libbpf-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build
+      # Node first: setting pnpm up needs npm, which this image does not have.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v6
+      - name: Build the service and the CLI
         run: cargo build --release --locked -p sluice-daemon -p sluice-cli
-      # An archive, as the upload does not keep programs executable.
-      - name: Pack
-        run: tar -czf sluice-linux.tar.gz -C target/release sluiced sluice -C ../../packaging/linux sluiced.service
+      - name: Build the package
+        run: pnpm install --frozen-lockfile && pnpm --filter sluice-app tauri build
       - uses: actions/upload-artifact@v7
         with:
-          name: sluice-linux
-          path: sluice-linux.tar.gz
+          name: sluice-linux-deb
+          path: target/release/bundle/deb/*.deb
+          if-no-files-found: error
           retention-days: 14
+
+  linux-install:
+    name: Linux package (install, update, remove)
+    needs: linux-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: sluice-linux-deb
+          path: package
+      - name: Install a screen to open the window on
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus xvfb xauth
+      - name: Install, update and remove
+        run: ./scripts/linux-package-check.sh package/*.deb
 
   deny:
     name: Dependencies (cargo-deny)
@@ -166,7 +195,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [windows, installer, linux, linux-try, deny]
+    needs: [windows, installer, linux, linux-package, linux-install, deny]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed

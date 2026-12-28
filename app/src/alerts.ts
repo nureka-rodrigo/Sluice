@@ -1,5 +1,6 @@
 // The words of an alert. No Tauri here, so tests can load it.
 import { formatBytes, formatClock } from "./format.ts";
+import { PLATFORM } from "./platform.ts";
 import type { Alert } from "./types";
 
 const TITLES: Record<Alert["kind"], string> = {
@@ -23,7 +24,7 @@ export function alertText(a: Alert, held = false): string {
     return a.bytes ? `${a.bytes} new DNS servers were set.` : `A new DNS server was set: ${a.name}.`;
   }
   // A proxy is one user's, and every user reads the alerts, so its value is not sent.
-  if (a.kind === "proxy_changed") return "A user's proxy settings changed. Check them in Windows Settings.";
+  if (a.kind === "proxy_changed") return PLATFORM.proxyChanged;
   if (a.kind === "hosts_changed") {
     if (a.bytes) return `${a.bytes} lines were added to the hosts file.`;
     return a.name ? `A line was added to the hosts file: ${a.name}.` : "The hosts file changed.";

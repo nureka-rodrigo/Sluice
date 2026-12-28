@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+  # $2 is the version before, which there is none of the first time. An update
+  # leaves a service that the user switched off as it is.
+  if [ -z "$2" ]; then
+    systemctl enable sluiced.service || true
+  fi
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    if [ -z "$2" ]; then
+      systemctl start sluiced.service || echo "Sluice: the service did not start. See: journalctl -u sluiced" >&2
+    else
+      systemctl try-restart sluiced.service || true
+    fi
+  fi
+fi

@@ -1,5 +1,6 @@
 // What the service banner says and offers. No Solid or Tauri imports, so
 // Node's type stripping can run the tests without a bundler.
+import { PLATFORM, type Platform } from "./platform.ts";
 import type { DaemonStatus, Elevated, ServiceState } from "./types";
 
 /** What a button can ask for: install the service, or start the installed one. */
@@ -40,24 +41,20 @@ function offer(words: Words, busy: Action | null): Banner["action"] {
 }
 
 /** The banner for the daemon and service state, or `null` when there is nothing to say. */
-export function bannerFor(i: BannerInput): Banner | null {
+export function bannerFor(i: BannerInput, os = PLATFORM): Banner | null {
   const { status } = i;
   if (status === null || status.state === "connected") return null;
   if (status.state === "version_mismatch") {
     if (status.daemon_protocol < status.client_protocol) {
-      return withLast(i, UPDATE, "The service is older than this version of Sluice. Update it to see your traffic.");
+      return os.packaged ? { text: os.older, action: null } : withLast(i, UPDATE, os.older, os);
     }
     return { text: "This window is older than the service. Quit Sluice and open it again, or install the newest version.", action: null };
   }
   switch (i.service) {
     case "not_installed":
-      return withLast(
-        i,
-        SETUP,
-        "Sluice counts what each app sends and receives with a small service in the background. Windows asks for administrator rights once, to install it.",
-      );
+      return os.packaged ? { text: os.notInstalled, action: null } : withLast(i, SETUP, os.notInstalled, os);
     case "stopped":
-      return withLast(i, START, "Nothing is measured while the service is stopped.");
+      return withLast(i, START, "Nothing is measured while the service is stopped.", os);
     case "starting":
       return { text: "The service is starting.", action: null };
     case "stopping":
@@ -70,10 +67,11 @@ export function bannerFor(i: BannerInput): Banner | null {
 }
 
 /** The banner for an offered action, with how that action's last run ended in place of the usual text. */
-function withLast(i: BannerInput, words: Words, text: string): Banner {
+function withLast(i: BannerInput, words: Words, text: string, os: Platform): Banner {
   const { kind, name } = words;
   const last = i.last?.action === kind ? i.last.result : null;
   if (last?.result === "no_daemon_exe") {
+    if (os.packaged) return { text: os.noDaemon, action: null };
     // Set up looks for sluiced.exe next to the app: nothing to press if it is not there.
     if (kind === "setup") return { text: "Sluice cannot find sluiced.exe next to the app.", action: null };
     // Start runs the installed copy. When that is gone, Set up puts a new one in place.
@@ -84,7 +82,7 @@ function withLast(i: BannerInput, words: Words, text: string): Banner {
   }
   if (last?.result === "failed") {
     return {
-      text: `${name} failed (code ${last.code}). Run sluiced ${kind} from an administrator terminal to see why.`,
+      text: `${name} failed (code ${last.code}). ${os.byHand(kind)}`,
       action: offer(words, i.busy),
     };
   }

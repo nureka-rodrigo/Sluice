@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+# Not for an update: that restarts the service when the new files are in place.
+if [ "$1" = remove ]; then
+  if [ -d /run/systemd/system ]; then
+    systemctl stop sluiced.service || true
+  fi
+  systemctl disable sluiced.service || true
+fi

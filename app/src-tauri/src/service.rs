@@ -1,12 +1,16 @@
 //! The Sluice service as the GUI sees it: where it is, read from the Windows
-//! Service Control Manager with query rights only, so it needs no admin.
+//! Service Control Manager with query rights only, or from systemd, so it needs
+//! no admin.
 
 use std::path::PathBuf;
 
 use serde::Serialize;
 
-/// The service's name in the Service Control Manager.
+/// The service's name in the Service Control Manager, or its systemd unit.
+#[cfg(windows)]
 const SERVICE_NAME: &str = "Sluice";
+#[cfg(not(windows))]
+const SERVICE_NAME: &str = "sluiced.service";
 
 /// Where the service is, as far as the banner cares.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +27,7 @@ pub enum ServiceState {
 
 /// The state for a `dwCurrentState` value from the Service Control Manager.
 /// A paused service is alive, so it counts as running.
+#[cfg(any(windows, test))]
 pub fn state_from_raw(current_state: u32) -> ServiceState {
     match current_state {
         1 => ServiceState::Stopped,
@@ -171,13 +176,49 @@ mod scm {
 }
 
 #[cfg(not(windows))]
-fn query_state(_name: &str) -> ServiceState {
-    ServiceState::Unknown
+fn query_state(name: &str) -> ServiceState {
+    use std::process::{Command, Stdio};
+
+    let shown = Command::new("systemctl")
+        .args(["show", name, "--property=LoadState,ActiveState"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    match shown {
+        Ok(out) if out.status.success() => {
+            state_from_systemd(&String::from_utf8_lossy(&out.stdout))
+        }
+        _ => ServiceState::Unknown,
+    }
 }
 
+/// The state in what `systemctl show` prints, one `Name=value` a line.
+#[cfg(any(not(windows), test))]
+fn state_from_systemd(shown: &str) -> ServiceState {
+    let value = |name: &str| {
+        shown
+            .lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+            .unwrap_or_default()
+    };
+    match (value("LoadState"), value("ActiveState")) {
+        ("not-found", _) => ServiceState::NotInstalled,
+        (_, "active" | "reloading") => ServiceState::Running,
+        (_, "activating") => ServiceState::Starting,
+        (_, "deactivating") => ServiceState::Stopping,
+        (_, "inactive" | "failed") => ServiceState::Stopped,
+        _ => ServiceState::Unknown,
+    }
+}
+
+/// The program that the package puts in place, whatever the unit was changed
+/// to: it is run as root.
 #[cfg(not(windows))]
 fn registered_command_line(_name: &str) -> Option<String> {
-    None
+    const INSTALLED: &str = "/usr/bin/sluiced";
+    std::path::Path::new(INSTALLED)
+        .is_file()
+        .then(|| INSTALLED.to_owned())
 }
 
 #[cfg(test)]
@@ -200,6 +241,23 @@ mod tests {
         for (raw, state) in want {
             assert_eq!(state_from_raw(raw), state, "raw {raw}");
         }
+    }
+
+    #[test]
+    fn systemd_states_are_read() {
+        for (load, active, state) in [
+            ("loaded", "active", ServiceState::Running),
+            ("loaded", "activating", ServiceState::Starting),
+            ("loaded", "deactivating", ServiceState::Stopping),
+            ("loaded", "inactive", ServiceState::Stopped),
+            ("loaded", "failed", ServiceState::Stopped),
+            ("not-found", "inactive", ServiceState::NotInstalled),
+            ("loaded", "new to us", ServiceState::Unknown),
+        ] {
+            let shown = format!("LoadState={load}\nActiveState={active}\n");
+            assert_eq!(state_from_systemd(&shown), state, "{shown}");
+        }
+        assert_eq!(state_from_systemd(""), ServiceState::Unknown);
     }
 
     #[test]

@@ -84,6 +84,7 @@ pub fn is_allowed_path(path: &str) -> bool {
 
 /// BGRA (as GDI returns it) to a PNG data URL. If every alpha byte is 0
 /// (an icon without an alpha channel) the image is made opaque.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn encode_png_data_url(width: u32, height: u32, bgra: &[u8]) -> Result<String, String> {
     let expected = (width as usize)
         .checked_mul(height as usize)

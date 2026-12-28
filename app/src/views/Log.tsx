@@ -15,6 +15,7 @@ import { limits } from "../limitsStore";
 import { byDay, kindCounts, LOG_KINDS, logTitle, pickAlerts, wordsOf, type LogKind } from "../logDays";
 import Picks from "../Picks";
 import { openApp, query, setQuery, showSetting } from "../place";
+import { PLATFORM } from "../platform";
 import Question from "../Question";
 import { createReach } from "../reach";
 import Split, { Pane, Sign } from "../Split";
@@ -99,9 +100,9 @@ export default function Log() {
           </Show>
           <Pane>
             <Sign icon={MoreIcon} name="More" />
-            <p class="note">Alerts stay here for 31 days, whether or not Windows shows them.</p>
+            <p class="note">Alerts stay here for 31 days, whether or not {PLATFORM.desktop} shows them.</p>
             <button type="button" class="link" onClick={() => showSetting("notifications")}>
-              Choose what Windows shows
+              Choose what {PLATFORM.desktop} shows
             </button>
             <Show when={alerts().length > 0}>
               <button type="button" class="do" aria-haspopup="dialog" onClick={() => setAsk(true)}>

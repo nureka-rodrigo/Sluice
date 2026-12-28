@@ -1,6 +1,6 @@
-//! Running `sluiced.exe` elevated for the banner, the Settings screen and the
-//! block switches (limits.rs): one UAC prompt, started by a click, never by
-//! the app on its own.
+//! Running `sluiced` elevated for the banner, the Settings screen and the
+//! block switches (limits.rs): one UAC prompt, or the desktop's password
+//! prompt on Linux, started by a click, never by the app on its own.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,24 +12,19 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum Elevated {
     Done,
-    /// The user said no at the UAC prompt. Not an error.
+    /// The user said no at the prompt. Not an error.
     Cancelled,
     /// Setup or Start ran and failed, or could not be run: the exit code, or
-    /// the Win32 error.
+    /// the system's error.
     Failed {
         code: u32,
     },
-    /// `sluiced.exe` is not where it should be, so nothing was run.
+    /// `sluiced` is not where it should be, so nothing was run.
     NoDaemonExe,
 }
 
 /// `ERROR_CANCELLED`: what the shell reports when UAC is declined.
 const CANCELLED: u32 = 1223;
-/// `WAIT_TIMEOUT`, reported as the error when the run takes too long.
-const TIMED_OUT: u32 = 258;
-/// How long Set up may take: stopping, copying, installing and starting,
-/// with room to spare.
-const RUN_LIMIT_MS: u32 = 120_000;
 
 /// Counts the elevated runs under way. The prompt of each takes the focus from
 /// whatever window asked for it.
@@ -68,16 +63,16 @@ pub fn classify(launch: Result<u32, u32>) -> Elevated {
     }
 }
 
-/// `sluiced.exe` in the folder of the app's own exe.
+/// `sluiced` in the folder of the app's own exe.
 pub fn daemon_next_to(app_exe: &Path) -> PathBuf {
-    app_exe.with_file_name("sluiced.exe")
+    app_exe.with_file_name(format!("sluiced{}", std::env::consts::EXE_SUFFIX))
 }
 
 /// Run `exe` with `args` through `launch`, unless the file is not there.
 pub(crate) fn run(
     exe: &Path,
-    args: &str,
-    launch: impl FnOnce(&Path, &str) -> Result<u32, u32>,
+    args: &[String],
+    launch: impl FnOnce(&Path, &[String]) -> Result<u32, u32>,
 ) -> Elevated {
     if !exe.is_file() {
         return Elevated::NoDaemonExe;
@@ -103,15 +98,16 @@ pub enum Action {
 }
 
 impl Action {
-    /// The arguments `sluiced.exe` is run with.
-    pub fn arguments(self) -> &'static str {
-        match self {
-            Action::Setup => "setup",
-            Action::Start => "start",
-            Action::Stop => "stop",
-            Action::Uninstall => "uninstall",
-            Action::UninstallPurge => "uninstall --purge-data",
-        }
+    /// The arguments `sluiced` is run with.
+    pub fn arguments(self) -> Vec<String> {
+        let words: &[&str] = match self {
+            Action::Setup => &["setup"],
+            Action::Start => &["start"],
+            Action::Stop => &["stop"],
+            Action::Uninstall => &["uninstall"],
+            Action::UninstallPurge => &["uninstall", "--purge-data"],
+        };
+        words.iter().map(|word| (*word).to_owned()).collect()
     }
 
     /// Setup copies the exe that sits next to the app, so it runs that one.
@@ -121,7 +117,7 @@ impl Action {
     }
 }
 
-/// Run a service action with one UAC prompt. Set up and Repair install the
+/// Run a service action with one prompt. Set up and Repair install the
 /// exe next to the app, copying it to Program Files first if it is not
 /// already somewhere safe. The rest run the installed exe.
 #[tauri::command]
@@ -136,7 +132,7 @@ pub async fn run_service_action(app: tauri::AppHandle, action: Action) -> Elevat
             crate::service::registered_exe()
         };
         match exe {
-            Some(exe) => run(&exe, action.arguments(), launch_elevated),
+            Some(exe) => run(&exe, &action.arguments(), launch_elevated),
             None => Elevated::NoDaemonExe,
         }
     })
@@ -146,9 +142,29 @@ pub async fn run_service_action(app: tauri::AppHandle, action: Action) -> Elevat
     result
 }
 
+/// The arguments as one Windows command line. Anything but a plain word goes
+/// in quotes. `None` for one that the quotes would not hold together: what is
+/// run elevated is checked before it gets here, so there is no such argument.
+#[cfg(any(windows, test))]
+pub(crate) fn command_line(args: &[String]) -> Option<String> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    let mut line = Vec::new();
+    for arg in args {
+        if arg.contains('"') || arg.ends_with('\\') {
+            return None;
+        }
+        line.push(if !arg.is_empty() && arg.chars().all(plain) {
+            arg.clone()
+        } else {
+            format!("\"{arg}\"")
+        });
+    }
+    Some(line.join(" "))
+}
+
 /// Run `exe` with `args` under the `runas` verb, hidden, and wait for it.
 #[cfg(windows)]
-pub(crate) fn launch_elevated(exe: &Path, args: &str) -> Result<u32, u32> {
+pub(crate) fn launch_elevated(exe: &Path, args: &[String]) -> Result<u32, u32> {
     use std::os::windows::ffi::OsStrExt;
 
     use windows_sys::Win32::Foundation::CloseHandle;
@@ -158,6 +174,15 @@ pub(crate) fn launch_elevated(exe: &Path, args: &str) -> Result<u32, u32> {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
+    /// `ERROR_INVALID_PARAMETER`.
+    const BAD_ARGUMENT: u32 = 87;
+    /// `WAIT_TIMEOUT`, reported as the error when the run takes too long.
+    const TIMED_OUT: u32 = 258;
+    /// How long Set up may take: stopping, copying, installing and starting,
+    /// with room to spare.
+    const RUN_LIMIT_MS: u32 = 120_000;
+
+    let args = command_line(args).ok_or(BAD_ARGUMENT)?;
     let wide = |s: &std::ffi::OsStr| -> Vec<u16> { s.encode_wide().chain(Some(0)).collect() };
     let verb = wide("runas".as_ref());
     let file = wide(exe.as_os_str());
@@ -198,9 +223,30 @@ pub(crate) fn launch_elevated(exe: &Path, args: &str) -> Result<u32, u32> {
     result
 }
 
+/// Run `exe` with `args` as root, after the desktop has asked for a password,
+/// and wait for it. There is no limit on the wait: it includes the typing.
 #[cfg(not(windows))]
-pub(crate) fn launch_elevated(_exe: &Path, _args: &str) -> Result<u32, u32> {
-    Err(1)
+pub(crate) fn launch_elevated(exe: &Path, args: &[String]) -> Result<u32, u32> {
+    use std::process::{Command, Stdio};
+
+    let ended = Command::new("pkexec")
+        .arg(exe)
+        .args(args)
+        .stdin(Stdio::null())
+        .status()
+        .map_err(|e| e.raw_os_error().unwrap_or(0) as u32)?;
+    pkexec_result(ended.code())
+}
+
+/// `pkexec` ends with the program's own code, or with 126 when the prompt was
+/// dismissed. No code means that a signal ended it.
+#[cfg(any(not(windows), test))]
+fn pkexec_result(code: Option<i32>) -> Result<u32, u32> {
+    match code {
+        Some(126) => Err(CANCELLED),
+        Some(code) => Ok(code as u32),
+        None => Err(0),
+    }
 }
 
 #[cfg(test)]
@@ -225,16 +271,47 @@ mod tests {
 
     #[test]
     fn daemon_is_found_next_to_the_app() {
+        let name = if cfg!(windows) {
+            "sluiced.exe"
+        } else {
+            "sluiced"
+        };
+        let folder = Path::new("Apps").join("Sluice");
         assert_eq!(
-            daemon_next_to(Path::new(r"C:\Apps\Sluice\sluice-app.exe")),
-            Path::new(r"C:\Apps\Sluice").join("sluiced.exe")
+            daemon_next_to(&folder.join("sluice-app")),
+            folder.join(name)
         );
+    }
+
+    #[test]
+    fn a_dismissed_password_prompt_is_not_a_failure() {
+        assert_eq!(classify(pkexec_result(Some(126))), Elevated::Cancelled);
+        assert_eq!(classify(pkexec_result(Some(0))), Elevated::Done);
+        let failed = |code| Elevated::Failed { code };
+        assert_eq!(classify(pkexec_result(Some(1))), failed(1));
+        assert_eq!(classify(pkexec_result(Some(127))), failed(127));
+        assert_eq!(classify(pkexec_result(None)), failed(0));
+    }
+
+    #[test]
+    fn a_command_line_keeps_each_argument_whole() {
+        let line = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+            command_line(&args)
+        };
+        assert_eq!(
+            line(&["limit", "cap", r"c:\a b.exe", "8000"]).unwrap(),
+            r#"limit cap "c:\a b.exe" 8000"#
+        );
+        assert_eq!(line(&["a", ""]).unwrap(), r#"a """#);
+        assert_eq!(line(&["a\" b"]), None);
+        assert_eq!(line(&[r"c:\dir\"]), None);
     }
 
     #[test]
     fn a_missing_daemon_is_reported_without_prompting() {
         let missing = Path::new(r"C:\no\such\folder\sluiced.exe");
-        let result = run(missing, "setup", |_, _| {
+        let result = run(missing, &Action::Setup.arguments(), |_, _| {
             panic!("the shell must not be asked to run a file that is not there")
         });
         assert_eq!(result, Elevated::NoDaemonExe);
@@ -244,12 +321,12 @@ mod tests {
     fn a_present_daemon_is_launched_with_the_fixed_argument() {
         let here = std::env::current_exe().unwrap();
         let seen = std::cell::RefCell::new(None);
-        let result = run(&here, "start", |exe, args| {
-            *seen.borrow_mut() = Some((exe.to_path_buf(), args.to_string()));
+        let result = run(&here, &Action::Start.arguments(), |exe, args| {
+            *seen.borrow_mut() = Some((exe.to_path_buf(), args.to_vec()));
             Ok(0)
         });
         assert_eq!(result, Elevated::Done);
-        assert_eq!(seen.into_inner(), Some((here, "start".to_string())));
+        assert_eq!(seen.into_inner(), Some((here, vec!["start".to_owned()])));
     }
 
     #[test]
@@ -274,7 +351,7 @@ mod tests {
             (Action::UninstallPurge, "uninstall --purge-data"),
         ];
         for (action, args) in want {
-            assert_eq!(action.arguments(), args);
+            assert_eq!(action.arguments().join(" "), args);
         }
     }
 

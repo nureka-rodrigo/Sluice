@@ -2,6 +2,7 @@
 // No Solid or Tauri imports, so Node's type stripping can run the tests.
 import { alertWhen } from "./alerts.ts";
 import type { RateUnit } from "./format.ts";
+import { PLATFORM } from "./platform.ts";
 import type { AppStat, Elevated, LimitStatus, LimitsReply, LockdownRules, Profile } from "./types";
 
 /** As `limitable` in sluice-core. The service decides: this only hides switches. */
@@ -20,7 +21,7 @@ export function limitable(app: string): boolean {
 export function whyNever(app: string): string | null {
   if (limitable(app)) return null;
   const exe = app.slice(app.lastIndexOf("\\") + 1).toLowerCase();
-  if (app === "system") return "This is Windows itself, so Sluice does not limit it.";
+  if (app === "system") return PLATFORM.itself;
   if (app === "unknown") return "This program had closed before Sluice could tell which program it was, so there is nothing to limit.";
   if (exe === "svchost.exe") return "Windows needs the services that share this program, so Sluice does not limit it.";
   if (NEVER.includes(exe)) return "This is Sluice itself, so there is no limit to set.";
@@ -155,7 +156,7 @@ export function sliderFromCap(bps: number): number {
   return Math.min(SLIDER_STEPS, Math.max(0, pos || 0));
 }
 
-const NO_DAEMON = "Sluice cannot find sluiced.exe.";
+const NO_DAEMON = PLATFORM.noDaemon;
 
 const FAILED_WORDS = {
   set: { done: "The change", undone: "change the limits of" },
@@ -273,7 +274,7 @@ export function lockdownText({ chosen, rules, problem }: LockdownView): string |
  * the first day after installing. */
 export function blockNewHelper(from: number | null | undefined, now = new Date()): string {
   const what =
-    "A program that goes online for the first time is blocked within a minute, until you unblock it here or in the log. Programs that come with Windows or sit on a network share are not blocked. An update installed in a new folder can count as new.";
+    `A program that goes online for the first time is blocked within a minute, until you unblock it here or in the log. Programs that ${PLATFORM.notNew} are not blocked. An update installed in a new folder can count as new.`;
   if (!from) return what;
   return `${what} Starts ${alertWhen(from, now)}. Programs seen before then are allowed.`;
 }
@@ -292,7 +293,7 @@ export function capDidNothing(reply: LimitsReply | null, app: string): string | 
   return reply?.cap_problem ?? "Cap is not in effect.";
 }
 
-export const BLOCK_HINT = "Cuts this program off. Windows still does name lookups and background downloads for it.";
+export const BLOCK_HINT = PLATFORM.blockHint;
 export const STOPPED_NOTE = "Blocked and capped apps stay limited while the service is stopped.";
 
 /** A setting in a word, for where there is no room for more. `null` until it is known. */
@@ -300,6 +301,6 @@ export const onOff = (on: boolean | undefined) => (on === undefined ? null : on 
 
 export function promptHelper(on: boolean): string {
   return on
-    ? "Windows asks before any block or cap is added or removed."
+    ? PLATFORM.prompt
     : "Any program you run can change blocks and caps.";
 }

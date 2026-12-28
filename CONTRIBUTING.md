@@ -30,7 +30,7 @@ Thanks for helping. Sluice is licensed under GPL-3.0; by contributing you agree 
 
 `pnpm --filter sluice-app dev` shows the GUI in a browser at `http://localhost:1420`, with a made-up PC and no service. `?demo=stopped` and others in the address pick a state to look at. They are listed at the top of `app/src/demo/start.ts`.
 
-Linux support is being built in phases (`docs/superpowers/specs/2026-12-28-linux-design.md`). The service and the CLI build there with `clang` and the headers of libbpf installed (`libbpf-dev` on Debian and Ubuntu, `libbpf-devel` on Fedora). Run `sluiced` as root. Limits and the GUI do not work on Linux yet.
+Linux support is being built in phases (`docs/superpowers/specs/2026-12-28-linux-design.md`). It builds there with `clang`, the headers of libbpf (`libbpf-dev` on Debian and Ubuntu, `libbpf-devel` on Fedora) and [what Tauri needs](https://v2.tauri.app/start/prerequisites/#linux). Run `sluiced` as root. The GUI opens, but limits, the tray, app icons and some of its checks do not work on Linux yet.
 
 ## Workflow
 

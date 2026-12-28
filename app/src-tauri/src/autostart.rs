@@ -1,20 +1,61 @@
-//! "Open Sluice when I sign in": one value in the current user's Run key. It
-//! needs no administrator rights and affects only this user.
+//! "Open Sluice when I sign in": one value in the current user's Run key, or on
+//! Linux one file in their autostart folder. It needs no administrator rights
+//! and affects only this user.
 
 use std::path::Path;
 
 use crate::prefs::PrefsState;
 
 /// The Run key: programs listed here start when this user signs in.
+#[cfg(windows)]
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// The value's name.
+#[cfg(windows)]
 const VALUE: &str = "Sluice";
+
+/// Where the entry of this user goes.
+#[cfg(windows)]
+fn own_key() -> Option<String> {
+    Some(RUN_KEY.to_owned())
+}
+
+/// The folder whose `.desktop` files are started when this user signs in.
+#[cfg(not(windows))]
+fn own_key() -> Option<String> {
+    let config = std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|dir| dir.starts_with('/'))
+        .or_else(|| Some(format!("{}/.config", std::env::var("HOME").ok()?)))?;
+    Some(format!("{config}/autostart"))
+}
 
 /// The text stored for `exe`: its path in double quotes, so a path with
 /// spaces is not split into a program and arguments.
 fn quoted(exe: &Path) -> String {
-    format!("\"{}\"", exe.display())
+    let path = exe.display().to_string();
+    if cfg!(windows) {
+        format!("\"{path}\"")
+    } else {
+        format!("\"{}\"", for_exec(&path))
+    }
 }
+
+/// A path between the quotes of an `Exec` line: some characters mean something
+/// there, and a backslash is escaped once as a string and once in the quotes.
+fn for_exec(path: &str) -> String {
+    let mut text = String::with_capacity(path.len());
+    for c in path.chars() {
+        match c {
+            '\\' => text.push_str(r"\\\\"),
+            '"' | '`' | '$' => text.extend([r"\\", c.encode_utf8(&mut [0; 4])]),
+            '%' => text.push_str("%%"),
+            c => text.push(c),
+        }
+    }
+    text
+}
+
+const NO_HOME: &str = "could not find your settings folder";
 
 /// Starts Sluice next to the clock, with no window.
 pub const TRAY_ARG: &str = "--tray";
@@ -64,7 +105,7 @@ pub fn refresh(key: &str, exe: &Path, tray: bool) -> Result<(), String> {
 pub fn refresh_own(tray: bool) {
     if let Err(e) = std::env::current_exe()
         .map_err(|e| e.to_string())
-        .and_then(|exe| refresh(RUN_KEY, &exe, tray))
+        .and_then(|exe| refresh(&own_key().ok_or(NO_HOME)?, &exe, tray))
     {
         eprintln!("could not update the sign-in entry: {e}");
     }
@@ -73,15 +114,16 @@ pub fn refresh_own(tray: bool) {
 /// Whether Sluice opens at sign-in, for this app's own exe.
 #[tauri::command]
 pub fn autostart_state() -> bool {
-    std::env::current_exe().is_ok_and(|exe| is_on(RUN_KEY, &exe))
+    own_key().is_some_and(|key| std::env::current_exe().is_ok_and(|exe| is_on(&key, &exe)))
 }
 
 /// Turn the entry on or off, and report what is stored afterwards.
 #[tauri::command]
 pub fn autostart_set(prefs: tauri::State<'_, PrefsState>, on: bool) -> Result<bool, String> {
     let exe = std::env::current_exe().map_err(|e| format!("could not find the app: {e}"))?;
-    set(RUN_KEY, &exe, on, prefs.get().keep_in_tray)?;
-    Ok(is_on(RUN_KEY, &exe))
+    let key = own_key().ok_or(NO_HOME)?;
+    set(&key, &exe, on, prefs.get().keep_in_tray)?;
+    Ok(is_on(&key, &exe))
 }
 
 #[cfg(windows)]
@@ -249,22 +291,72 @@ mod registry {
 }
 
 #[cfg(not(windows))]
-fn read_value(_key: &str) -> Option<String> {
-    None
-}
-
-#[cfg(not(windows))]
-fn write_value(_key: &str, _text: &str) -> Result<(), String> {
-    Err("Open at sign-in works on Windows only".to_string())
-}
-
-#[cfg(not(windows))]
-fn remove_value(_key: &str) -> Result<(), String> {
-    Ok(())
-}
+use folder::{read_value, remove_value, write_value};
 
 #[cfg(all(not(windows), test))]
-fn delete_key(_key: &str) {}
+use folder::delete_key;
+
+/// The same as in the registry, with a folder for the key.
+#[cfg(not(windows))]
+mod folder {
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::path::{Path, PathBuf};
+
+    fn file(folder: &str) -> PathBuf {
+        Path::new(folder).join("Sluice.desktop")
+    }
+
+    /// What the entry starts, unless it is there but switched off, as the
+    /// settings of some desktops do.
+    pub fn read_value(folder: &str) -> Option<String> {
+        super::exec_of(&fs::read_to_string(file(folder)).ok()?)
+    }
+
+    pub fn write_value(folder: &str, text: &str) -> Result<(), String> {
+        fs::create_dir_all(folder)
+            .and_then(|()| fs::write(file(folder), super::entry_file(text)))
+            .map_err(|e| format!("could not save the setting: {e}"))
+    }
+
+    pub fn remove_value(folder: &str) -> Result<(), String> {
+        match fs::remove_file(file(folder)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                Err(format!("could not remove the setting: {e}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Delete a whole folder, for tests.
+    #[cfg(test)]
+    pub fn delete_key(folder: &str) {
+        let _ = fs::remove_dir_all(folder);
+    }
+}
+
+/// The `.desktop` file that starts `exec`.
+#[cfg(any(not(windows), test))]
+fn entry_file(exec: &str) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Sluice\nIcon=sluice-app\nExec={exec}\n\
+         X-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+/// What a `.desktop` file starts, or `None` when it is switched off.
+#[cfg(any(not(windows), test))]
+fn exec_of(text: &str) -> Option<String> {
+    let mut exec = None;
+    for line in text.lines() {
+        match line.split_once('=') {
+            Some(("Exec", value)) => exec = Some(value.to_owned()),
+            Some(("Hidden", "true")) | Some(("X-GNOME-Autostart-enabled", "false")) => return None,
+            _ => {}
+        }
+    }
+    exec
+}
 
 #[cfg(test)]
 mod tests {
@@ -277,10 +369,12 @@ mod tests {
 
     impl TestKey {
         fn new(label: &str) -> Self {
-            Self(format!(
-                r"Software\Sluice-Test-{label}-{}",
-                std::process::id()
-            ))
+            let name = format!("Sluice-Test-{label}-{}", std::process::id());
+            Self(if cfg!(windows) {
+                format!(r"Software\{name}")
+            } else {
+                std::env::temp_dir().join(name).display().to_string()
+            })
         }
     }
 
@@ -331,6 +425,30 @@ mod tests {
     }
 
     #[test]
+    fn a_desktop_entry_is_read_back_unless_it_is_switched_off() {
+        let file = entry_file(r#""/usr/bin/sluice-app" --tray"#);
+        assert_eq!(
+            exec_of(&file).as_deref(),
+            Some(r#""/usr/bin/sluice-app" --tray"#)
+        );
+        assert_eq!(
+            exec_of(&file.replace("enabled=true", "enabled=false")),
+            None
+        );
+        assert_eq!(exec_of(&format!("{file}Hidden=true\n")), None);
+        assert_eq!(exec_of(""), None);
+    }
+
+    #[test]
+    fn a_path_in_a_desktop_entry_is_escaped() {
+        assert_eq!(for_exec("/opt/My Apps/a"), "/opt/My Apps/a");
+        assert_eq!(for_exec(r#"/a"b$c`d%e"#), r#"/a\\"b\\$c\\`d%%e"#);
+        assert_eq!(for_exec(r"/a\b"), r"/a\\\\b");
+    }
+
+    /// The paths in these are written as Windows keeps them.
+    #[cfg(windows)]
+    #[test]
     fn a_path_with_spaces_is_quoted() {
         let key = TestKey::new("quoted");
         set(
@@ -346,6 +464,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn an_old_entry_reads_as_on_and_gains_the_argument() {
         let key = TestKey::new("upgrade");
@@ -365,6 +484,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn refresh_never_switches_the_entry_on_or_takes_another_exe() {
         let key = TestKey::new("refresh-off");

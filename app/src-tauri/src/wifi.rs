@@ -34,6 +34,7 @@ impl Joined {
 /// What a look at the Wi-Fi gave.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum Access {
     /// Not looked yet, or it could not be read this time.
     #[default]
@@ -388,6 +389,7 @@ fn read() -> (Access, Vec<Joined>) {
 
 /// Whether both sides had to prove something: not open, not the old shared
 /// key, and not encryption with no proof (OWE).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn secured(enabled: bool, auth: i32) -> bool {
     // DOT11_AUTH_ALGORITHM: 1 open, 2 shared key, 10 OWE, and WPA from 3.
     enabled && auth >= 3 && auth != 10

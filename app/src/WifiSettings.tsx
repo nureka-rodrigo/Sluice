@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { giveFocus } from "./focus";
 import Matter, { Item } from "./Matter";
+import { PLATFORM } from "./platform";
 import Toggle from "./Toggle";
 
 interface WifiView {
@@ -16,7 +17,7 @@ const EVERY_MS = 10_000;
 /** What the last look found, where there is something to say. */
 function found(view: WifiView | null): string | null {
   if (!view?.on || view.warned.length > 0) return null;
-  if (view.access === "not_connected") return "Not on Wi-Fi now. Windows may ask for location access when you join.";
+  if (view.access === "not_connected") return PLATFORM.wifiJoin;
   if (view.access === "no_wifi") return "This PC has no Wi-Fi switched on.";
   return null;
 }
@@ -55,8 +56,8 @@ export default function WifiSettings() {
           label="Warn about look-alike Wi-Fi"
           note={
             <>
-              Tells you when a network you know by name turns up without its security. It looks every 30 seconds. Windows only lets
-              an app read the Wi-Fi with location access for desktop apps. The names of networks stay on this PC, and turning this
+              Tells you when a network you know by name turns up without its security. It looks every 30 seconds.
+              {PLATFORM.wifiAccess} The names of networks stay on this PC, and turning this
               off forgets them. {found(view())}
             </>
           }

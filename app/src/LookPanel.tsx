@@ -9,12 +9,13 @@ import { ownPalette } from "./look/own";
 import { THEMES, type Palette } from "./look/themes";
 import PcFont from "./PcFont";
 import { setLookOpen } from "./place";
+import { PLATFORM } from "./platform";
 import { chooseRateUnit, rateUnit } from "./rateUnitStore";
 import type { SettingId } from "./settingList";
 import ThemePicture from "./ThemePicture";
 
 const MODES: { value: ModeChoice; label: string }[] = [
-  { value: "windows", label: "Match Windows" },
+  { value: "windows", label: PLATFORM.match },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
@@ -27,13 +28,13 @@ const SPACINGS: { value: Spacing; label: string }[] = [
   { value: "compact", label: "Compact" },
 ];
 const MOTIONS: { value: MotionChoice; label: string }[] = [
-  { value: "windows", label: "Match Windows" },
+  { value: "windows", label: PLATFORM.match },
   { value: "full", label: "Full" },
   { value: "calm", label: "Calm" },
   { value: "still", label: "Still" },
 ];
 const MOTION_NOTES: Record<MotionChoice, string> = {
-  windows: "Full, or still when animations are off in Windows.",
+  windows: PLATFORM.still,
   full: "The river flows.",
   calm: "The river flows without the lines on it.",
   still: "The picture changes once a second and nothing glides.",

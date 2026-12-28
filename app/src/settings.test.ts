@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
   actionLabel,
   clearsResult,
-  DATA_FOLDER_TEXT,
   elevatedAction,
   resultText,
   RETENTION_TEXT,
@@ -13,6 +12,7 @@ import {
   uninstallText,
   type ServiceAction,
 } from "./settings.ts";
+import { LINUX } from "./platform.ts";
 import type { Elevated, ServiceState } from "./types";
 
 test("a missing service offers only Set up", () => {
@@ -82,9 +82,15 @@ test("a missing sluiced.exe is said plainly for every action", () => {
   }
 });
 
+test("where a package brings the service, the app only starts and stops it", () => {
+  assert.deepEqual(serviceCard("running", LINUX), { label: "Running", actions: ["stop"] });
+  assert.deepEqual(serviceCard("stopped", LINUX), { label: "Stopped", actions: ["start"] });
+  assert.deepEqual(serviceCard("not_installed", LINUX), { label: "Not installed", actions: [] });
+  assert.equal(resultText("stop", { result: "failed", code: 1 }, LINUX), "Stop failed (code 1). Run sudo sluiced stop in a terminal to see why.");
+});
+
 test("the pinned texts", () => {
   assert.equal(RETENTION_TEXT, "Sluice keeps the last day by the minute, the last 31 days by the hour and the last 2 years by the day.");
-  assert.equal(DATA_FOLDER_TEXT, "%ProgramData%\\Sluice");
   assert.equal(startupNote(true), "Sluice starts next to the clock, with no window.");
   assert.equal(startupNote(false), "The window opens when you sign in.");
   assert.equal(TRAY_HELPER, "Sluice stays next to the clock when you close the window. Turn this off and closing quits.");
@@ -94,7 +100,7 @@ test("no Settings text contains a semicolon", () => {
   const states: (ServiceState | null)[] = ["not_installed", "stopped", "starting", "running", "stopping", "unknown", null];
   const actions: ServiceAction[] = ["setup", "start", "stop", "repair", "uninstall"];
   const results: Elevated[] = [{ result: "done" }, { result: "cancelled" }, { result: "failed", code: 1223 }, { result: "no_daemon_exe" }];
-  const texts = [RETENTION_TEXT, DATA_FOLDER_TEXT, startupNote(true), startupNote(false), TRAY_HELPER];
+  const texts = [RETENTION_TEXT, startupNote(true), startupNote(false), TRAY_HELPER];
   for (const s of states) texts.push(serviceCard(s).label);
   for (const a of actions) {
     texts.push(actionLabel(a));

@@ -4,6 +4,7 @@ import { BlockIcon } from "./icons";
 import { lockdownText } from "./limits";
 import { changeLimit, confirmLockdown, limits, lockdown, pending, setConfirmLockdown } from "./limitsStore";
 import { covered, iconsOnly } from "./place";
+import { PLATFORM } from "./platform";
 import Question from "./Question";
 import { service } from "./serviceStore";
 
@@ -98,8 +99,8 @@ export function CutOffQuestion() {
       onClose={() => setConfirmLockdown(false)}
     >
       <p>
-        Every program loses the network, remote desktop included, until you restore it here. It stays cut off after a
-        restart of Windows. Sluice keeps working.
+        Every program loses the network, remote desktop included, until you restore it here. It stays cut off after{" "}
+        {PLATFORM.restart}. Sluice keeps working.
       </p>
     </Question>
   );
