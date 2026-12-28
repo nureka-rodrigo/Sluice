@@ -1,6 +1,6 @@
 [package]
 name = "sluice-capture-linux"
-description = "Linux capture backend (eBPF via aya). Not finished"
+description = "Linux capture backend (eBPF via aya, /proc)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,13 @@ publish.workspace = true
 
 [dependencies]
 sluice-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Loading the kernel part. 0.15 and later need a newer Rust than the workspace does.
+aya = "0.14"
+# Waiting for its events.
+libc = "0.2"
+tracing.workspace = true
 
 [lints]
 workspace = true

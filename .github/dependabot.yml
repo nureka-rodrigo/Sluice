@@ -16,6 +16,9 @@ updates:
         versions: [">=0.63"]
       - dependency-name: windows-core
         versions: [">=0.63"]
+      # Needs Rust 1.98. Remove when the workspace's minimum is there.
+      - dependency-name: aya
+        versions: [">=0.15"]
 
   - package-ecosystem: npm
     directory: /
