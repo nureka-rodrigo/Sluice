@@ -91,9 +91,31 @@ fn read_process() -> Option<(u64, Duration)> {
     ))
 }
 
-#[cfg(not(windows))]
+/// `(resident bytes, kernel + user CPU time)` of this process.
+#[cfg(unix)]
 fn read_process() -> Option<(u64, Duration)> {
-    None
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    // SAFETY: the structure is plain numbers, so all-zero is valid.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: `usage` is valid and writable.
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 {
+        return None;
+    }
+    let time = |t: libc::timeval| {
+        Duration::from_secs(t.tv_sec as u64) + Duration::from_micros(t.tv_usec as u64)
+    };
+    Some((
+        resident_bytes(&status)?,
+        time(usage.ru_utime) + time(usage.ru_stime),
+    ))
+}
+
+/// From the line `VmRSS:     5120 kB` of `/proc/<pid>/status`.
+#[cfg(unix)]
+fn resident_bytes(status: &str) -> Option<u64> {
+    let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?;
+    let kib: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+    kib.checked_mul(1024)
 }
 
 #[cfg(test)]
@@ -101,6 +123,14 @@ mod tests {
     use super::*;
 
     const SEC: Duration = Duration::from_secs(1);
+
+    #[cfg(unix)]
+    #[test]
+    fn resident_memory_is_read_in_bytes() {
+        let status = "Name:\tsluiced\nVmRSS:\t    5120 kB\nThreads:\t4\n";
+        assert_eq!(resident_bytes(status), Some(5120 * 1024));
+        assert_eq!(resident_bytes("Name:\ta\n"), None);
+    }
 
     #[test]
     fn cpu_pct_is_share_of_all_cpus() {

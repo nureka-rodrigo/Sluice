@@ -2,14 +2,12 @@
 
 use sluice_ipc::{Peak, PeakToday};
 
-/// Opaque local calendar day: `y*10000 + m*100 + d` on Windows (local time),
-/// days since the Unix epoch (UTC) elsewhere.
+/// Opaque local calendar day: `y*10000 + m*100 + d`.
 pub type Day = u32;
 
-/// The current local day. On Windows this reads the local clock and ignores
-/// `unix_ms`; elsewhere it derives the day from `unix_ms`.
+/// The current local day.
 #[cfg(windows)]
-pub fn today(_unix_ms: u64) -> Day {
+pub fn today() -> Day {
     use windows_sys::Win32::Foundation::SYSTEMTIME;
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
@@ -29,10 +27,12 @@ pub fn today(_unix_ms: u64) -> Day {
     u32::from(now.wYear) * 10_000 + u32::from(now.wMonth) * 100 + u32::from(now.wDay)
 }
 
-#[cfg(not(windows))]
-pub fn today(unix_ms: u64) -> Day {
-    // Saturate rather than wrap: a day count past u32::MAX is ~11 million years out.
-    u32::try_from(unix_ms / 86_400_000).unwrap_or(u32::MAX)
+#[cfg(unix)]
+pub fn today() -> Day {
+    let now = crate::localtime::now();
+    // Years count from 1900 and months from 0.
+    let day = (now.tm_year + 1_900) * 10_000 + (now.tm_mon + 1) * 100 + now.tm_mday;
+    u32::try_from(day).unwrap_or(0)
 }
 
 /// Tracks each direction's peak rate for the current day.
@@ -127,18 +127,11 @@ mod tests {
         assert_eq!(p.up, peak(1, 50));
     }
 
-    #[cfg(windows)]
     #[test]
     fn today_is_a_plausible_local_date() {
-        let d = today(0);
+        let d = today();
         assert!((20_000_101..=21_001_231).contains(&d), "{d}");
         assert!((1..=12).contains(&(d / 100 % 100)), "{d}");
         assert!((1..=31).contains(&(d % 100)), "{d}");
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn today_counts_utc_days_since_epoch() {
-        assert_eq!(today(86_400_000 * 3 + 1), 3);
     }
 }

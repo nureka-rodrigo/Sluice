@@ -1,8 +1,8 @@
 //! The data folder: the history database and the logs. It belongs to the
-//! daemon, so on Windows it is locked to SYSTEM and Administrators. The GUI
+//! daemon, so it is locked to SYSTEM and Administrators, or to root. The GUI
 //! reads history through IPC and never opens these files.
 
-// Windows-only callers: the service commands and service mode.
+// Windows-only callers: the service commands and the log file.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::ffi::OsString;
@@ -59,10 +59,10 @@ fn log_path_in(dir: &Path) -> PathBuf {
     dir.join("logs").join("sluiced.log")
 }
 
-/// Create `dir` if needed and lock it down (Windows), so only SYSTEM and
-/// Administrators can use it.
+/// Create `dir` if needed and lock it down, so only root can use it, or
+/// SYSTEM and Administrators.
 ///
-/// `ProgramData` lets any user create folders, so a user could make
+/// On Windows, `ProgramData` lets any user create folders, so a user could make
 /// `Sluice` first and keep owning it, then read the history or steer what
 /// the SYSTEM service writes there. So an existing folder is trusted only if
 /// it is a real folder owned by SYSTEM or Administrators; anything else is
@@ -90,8 +90,26 @@ pub fn secure(dir: &Path) -> io::Result<()> {
             }
         }
     }
-    #[cfg(not(windows))]
-    std::fs::create_dir_all(dir)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+
+        if let Some(parent) = dir.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            other => return other,
+        }
+        // Only root can put anything in /var/lib, so nothing is moved aside
+        // here. Something odd is left alone, and not used.
+        let there = std::fs::symlink_metadata(dir)?;
+        // SAFETY: no arguments, and it cannot fail.
+        if !there.is_dir() || there.uid() != unsafe { libc::geteuid() } {
+            return Err(io::Error::other("it is not a folder of this user"));
+        }
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+    }
 }
 
 /// Make `dir` ready to use: locked down when it is the standard folder
@@ -379,6 +397,28 @@ mod tests {
         assert!(nested.is_dir());
         // Doing it again is fine.
         prepare(&nested, false).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn secure_leaves_only_the_owner() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let dir = TempDir::new("secure");
+        let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
+        let fresh = dir.path().join("a").join("sluice");
+        secure(&fresh).unwrap();
+        assert_eq!(mode(&fresh), 0o700);
+
+        let open = dir.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+        secure(&open).unwrap();
+        assert_eq!(mode(&open), 0o700);
+
+        let link = dir.path().join("link");
+        symlink(&open, &link).unwrap();
+        secure(&link).unwrap_err();
     }
 
     #[test]

@@ -1,0 +1,36 @@
+[Unit]
+Description=Sluice network monitor
+Documentation=https://github.com/nureka-rodrigo/Sluice
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/sluiced service
+Restart=on-failure
+RestartSec=5
+StateDirectory=sluice
+StateDirectoryMode=0700
+RuntimeDirectory=sluice
+RuntimeDirectoryMode=0755
+
+# Root, but only with what it uses: loading and attaching eBPF programs, and
+# reading which program and which sockets each process has.
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

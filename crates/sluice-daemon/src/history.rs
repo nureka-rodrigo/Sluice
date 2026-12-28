@@ -614,9 +614,9 @@ pub fn local_offset_secs() -> i64 {
     -i64::from(tz.Bias + extra) * 60
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 pub fn local_offset_secs() -> i64 {
-    0
+    crate::localtime::now().tm_gmtoff
 }
 
 #[cfg(test)]

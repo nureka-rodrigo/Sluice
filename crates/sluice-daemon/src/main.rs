@@ -4,8 +4,8 @@
 //! Current state: captures per-process traffic, groups it into apps once a
 //! second, serves the snapshots over the IPC endpoint, keeps a per-minute
 //! usage history on disk and blocks apps the user chose (`limits.rs`). It
-//! runs in a console or as a Windows service (see `service.rs`). Upload caps
-//! come later.
+//! runs in a console, as a Windows service (`service.rs`) or under systemd
+//! (`systemd.rs`).
 
 mod alerts;
 mod apps;
@@ -15,6 +15,8 @@ mod datadir;
 mod history;
 mod installpath;
 mod limits;
+#[cfg(unix)]
+mod localtime;
 mod logfile;
 mod peak;
 mod rates;
@@ -24,6 +26,8 @@ mod server;
 #[cfg(windows)]
 mod service;
 mod sysconf;
+#[cfg(target_os = "linux")]
+mod systemd;
 #[cfg(test)]
 mod testutil;
 mod traffic;
@@ -72,22 +76,25 @@ fn main() -> ExitCode {
         .init();
     log_start();
 
-    let result = match server::runtime() {
-        Ok(runtime) => {
-            let result = runtime.block_on(serve(shutdown_signal(), || {}));
-            // Stray blocking work must not hold up exit.
-            runtime.shutdown_timeout(SHUTDOWN_TIMEOUT);
-            result
-        }
-        Err(e) => Err(anyhow::Error::new(e).context("could not start the async runtime")),
-    };
-    match result {
+    match run_until(shutdown_signal(), || {}) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("sluiced: {e:#}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// [`serve`] in a runtime of its own.
+fn run_until<S>(shutdown: S, on_ready: impl FnOnce()) -> Result<()>
+where
+    S: std::future::Future<Output = Result<()>>,
+{
+    let runtime = server::runtime().context("could not start the async runtime")?;
+    let result = runtime.block_on(serve(shutdown, on_ready));
+    // Stray blocking work must not hold up exit.
+    runtime.shutdown_timeout(SHUTDOWN_TIMEOUT);
+    result
 }
 
 fn env_filter() -> EnvFilter {
@@ -108,9 +115,15 @@ fn service_mode() -> ExitCode {
     ExitCode::from(service::run_as_service())
 }
 
-#[cfg(not(windows))]
+/// Run under systemd (the unit's command line).
+#[cfg(target_os = "linux")]
 fn service_mode() -> ExitCode {
-    eprintln!("sluiced: service mode works on Windows only");
+    ExitCode::from(systemd::run_as_service())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn service_mode() -> ExitCode {
+    eprintln!("sluiced: unsupported operating system");
     ExitCode::from(cli::EXIT_FAILED)
 }
 
@@ -120,9 +133,14 @@ fn manage(command: cli::Command) -> ExitCode {
     ExitCode::from(service::run(command))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn manage(command: cli::Command) -> ExitCode {
+    ExitCode::from(systemd::run(command))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn manage(_command: cli::Command) -> ExitCode {
-    eprintln!("sluiced: service commands work on Windows only");
+    eprintln!("sluiced: unsupported operating system");
     ExitCode::from(cli::EXIT_FAILED)
 }
 
@@ -386,7 +404,7 @@ where
                 let (down, up) = snapshot.apps.iter().fold((0u64, 0u64), |(d, u), a| {
                     (d.saturating_add(a.rate.down_bps), u.saturating_add(a.rate.up_bps))
                 });
-                snapshot.peak_today = peaks.update(peak::today(ms), down, up, ms);
+                snapshot.peak_today = peaks.update(peak::today(), down, up, ms);
                 snapshot.daemon = stats.sample(now);
                 snapshots.send_replace(snapshot);
             }
@@ -430,7 +448,8 @@ where
 
 /// Wait for a request to stop: Ctrl+C, and on Windows also Ctrl+Break or
 /// the console window closing (Windows waits for this handler, so the
-/// capture is still dropped cleanly).
+/// capture is still dropped cleanly). Elsewhere also SIGTERM, which systemd
+/// sends, and SIGHUP, for the terminal closing.
 async fn shutdown_signal() -> Result<()> {
     #[cfg(windows)]
     {
@@ -443,10 +462,17 @@ async fn shutdown_signal() -> Result<()> {
             _ = close.recv() => {}
         }
     }
-    #[cfg(not(windows))]
-    tokio::signal::ctrl_c()
-        .await
-        .context("could not watch for Ctrl+C")?;
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut term = signal(SignalKind::terminate()).context("could not watch for SIGTERM")?;
+        let mut hangup = signal(SignalKind::hangup()).context("could not watch for SIGHUP")?;
+        tokio::select! {
+            r = tokio::signal::ctrl_c() => r.context("could not watch for Ctrl+C")?,
+            _ = term.recv() => {}
+            _ = hangup.recv() => {}
+        }
+    }
     Ok(())
 }
 
@@ -458,11 +484,19 @@ fn bind_error(e: std::io::Error) -> anyhow::Error {
     #[cfg(windows)]
     const PIPE_BUSY: i32 = 231;
     #[cfg(windows)]
-    if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(PIPE_BUSY) {
+    let taken =
+        e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(PIPE_BUSY);
+    #[cfg(not(windows))]
+    let taken = e.kind() == std::io::ErrorKind::AddrInUse;
+    if taken {
         return anyhow::anyhow!(
             "Sluice's connection is already in use by another program \
              (is another sluiced running?)"
         );
+    }
+    #[cfg(not(windows))]
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        return anyhow::anyhow!("sluiced must run as root, for example with sudo");
     }
     anyhow::Error::new(e).context("could not open the IPC endpoint")
 }
@@ -565,10 +599,13 @@ mod tests {
         );
     }
 
-    #[cfg(windows)]
     #[test]
-    fn pipe_taken_says_who_may_hold_it() {
-        let taken = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    fn an_endpoint_in_use_says_who_may_hold_it() {
+        let taken = std::io::Error::from(if cfg!(windows) {
+            std::io::ErrorKind::PermissionDenied
+        } else {
+            std::io::ErrorKind::AddrInUse
+        });
         assert_eq!(
             format!("{:#}", bind_error(taken)),
             "Sluice's connection is already in use by another program (is another sluiced running?)"

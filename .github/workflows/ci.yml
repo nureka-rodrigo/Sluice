@@ -125,6 +125,8 @@ jobs:
         run: cargo test --locked -p sluice-capture-linux --test traffic -- --ignored --nocapture
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+      - name: Run as a systemd service
+        run: cargo build --locked -p sluice-daemon -p sluice-cli && ./scripts/linux-service-check.sh target/debug
 
   # The service and the CLI, to try by hand on a Linux PC. Built on the oldest
   # system that is supported, as programs do not run with an older glibc than
@@ -145,7 +147,7 @@ jobs:
         run: cargo build --release --locked -p sluice-daemon -p sluice-cli
       # An archive, as the upload does not keep programs executable.
       - name: Pack
-        run: tar -czf sluice-linux.tar.gz -C target/release sluiced sluice
+        run: tar -czf sluice-linux.tar.gz -C target/release sluiced sluice -C ../../packaging/linux sluiced.service
       - uses: actions/upload-artifact@v7
         with:
           name: sluice-linux

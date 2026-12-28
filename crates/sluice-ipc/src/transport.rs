@@ -455,26 +455,34 @@ mod windows {
 
 #[cfg(unix)]
 mod unix {
+    use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
     use std::io;
-    use std::path::Path;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
 
     use tokio::net::UnixListener;
 
     use super::ClientConnection;
 
+    const ROOT: u32 = 0;
+
     /// The daemon's end of one client connection.
     pub type Connection = tokio::net::UnixStream;
 
-    /// Limiting is Windows only so far, so nobody counts as an administrator.
     impl super::Caller for Connection {
+        /// Whether the client ran as root when it connected.
         fn is_admin(&self) -> bool {
-            false
+            self.peer_cred().is_ok_and(|peer| peer.uid() == ROOT)
         }
     }
 
     /// The daemon's side of the socket.
+    #[derive(Debug)]
     pub struct Listener {
         inner: UnixListener,
+        path: PathBuf,
+        /// Locked for as long as this daemon runs, however it ends.
+        _lock: File,
     }
 
     impl Listener {
@@ -483,22 +491,40 @@ mod unix {
             Self::bind_at(crate::SOCKET_PATH)
         }
 
-        /// Listen on the socket at `endpoint`, creating its directory and
-        /// replacing a stale socket file left by an earlier run.
+        /// Listen on the socket at `endpoint`, which every local user may
+        /// connect to. Creates its directory, and replaces a socket left by a
+        /// daemon that is gone. Fails with [`io::ErrorKind::AddrInUse`] while
+        /// another one runs.
         ///
         /// Must be called inside a Tokio runtime.
         pub fn bind_at(endpoint: &str) -> io::Result<Self> {
             let path = Path::new(endpoint);
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
+            if let Some(dir) = path.parent().filter(|dir| !dir.is_dir()) {
+                fs::create_dir_all(dir)?;
+                // Whatever the umask: clients have to get to the socket.
+                fs::set_permissions(dir, Permissions::from_mode(0o755))?;
             }
-            match std::fs::remove_file(path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
+            // A socket file says nothing about whether its daemon still runs,
+            // so that is what the lock is for.
+            let lock = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(path.with_extension("lock"))?;
+            lock.try_lock().map_err(|e| match e {
+                TryLockError::WouldBlock => io::ErrorKind::AddrInUse.into(),
+                TryLockError::Error(e) => e,
+            })?;
+            match fs::remove_file(path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
             }
+            let inner = UnixListener::bind(path)?;
+            fs::set_permissions(path, Permissions::from_mode(0o666))?;
             Ok(Self {
-                inner: UnixListener::bind(path)?,
+                inner,
+                path: path.to_owned(),
+                _lock: lock,
             })
         }
 
@@ -509,10 +535,26 @@ mod unix {
         }
     }
 
-    /// Whether the daemon behind `conn` is trusted. Always: the socket sits
-    /// in `/run/sluice`, which only root can write.
-    pub fn server_is_trusted(_conn: &ClientConnection) -> io::Result<bool> {
-        Ok(true)
+    impl Drop for Listener {
+        fn drop(&mut self) {
+            // Still locked here, so it is not another daemon's.
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+
+    /// Whether the daemon behind `conn` is trusted: it runs as root, or as
+    /// the user who asks, who has nothing to fear from their own programs.
+    pub fn server_is_trusted(conn: &ClientConnection) -> io::Result<bool> {
+        let server = conn.peer_cred()?.uid();
+        // Our own end of a new pair belongs to this process.
+        let own = std::os::unix::net::UnixStream::pair()
+            .and_then(|(a, _b)| {
+                a.set_nonblocking(true)?;
+                ClientConnection::from_std(a)
+            })?
+            .peer_cred()?
+            .uid();
+        Ok(server == ROOT || server == own)
     }
 
     /// Connect to the socket at `endpoint`.
