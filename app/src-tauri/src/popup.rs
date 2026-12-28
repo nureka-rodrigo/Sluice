@@ -110,6 +110,14 @@ pub fn on_tray_double_click(app: &AppHandle) {
     crate::window::open_main(app);
 }
 
+/// "Quick look" in the menu of the icon. The popup opens where the pointer is,
+/// or where the desktop puts it if that does not say.
+pub fn on_quick_look(app: &AppHandle) {
+    let at = app.cursor_position().unwrap_or_default();
+    on_tray_press(app);
+    on_tray_click(app, at);
+}
+
 /// A left click on the tray icon at `click`.
 pub fn on_tray_click(app: &AppHandle, click: PhysicalPosition<f64>) {
     let open = app.get_webview_window(LABEL);
@@ -202,7 +210,7 @@ pub fn close(window: &WebviewWindow) {
     }
 }
 
-/// It lost the focus. A prompt of Windows takes it too, and what was asked for
+/// It lost the focus. A prompt for the password or for approval takes it too, and what was asked for
 /// there has yet to be told.
 pub fn on_blur(app: &AppHandle) {
     if !PROMPTS.up() {

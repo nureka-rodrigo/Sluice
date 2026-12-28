@@ -31,6 +31,8 @@ export interface Platform {
   privateNetwork: string;
   wifiAccess: string;
   wifiJoin: string;
+  /** Said when the desktop has no place for the icon. */
+  noTray: string;
 }
 
 export const WINDOWS: Platform = {
@@ -60,6 +62,7 @@ export const WINDOWS: Platform = {
   privateNetwork: "On a network that Windows marks as private, once Sluice has learnt what is on it.",
   wifiAccess: " Windows only lets an app read the Wi-Fi with location access for desktop apps.",
   wifiJoin: "Not on Wi-Fi now. Windows may ask for location access when you join.",
+  noTray: "",
 };
 
 export const LINUX: Platform = {
@@ -88,6 +91,7 @@ export const LINUX: Platform = {
   privateNetwork: "On a network of your own, once Sluice has learnt what is on it.",
   wifiAccess: "",
   wifiJoin: "Not on Wi-Fi now.",
+  noTray: "This desktop has no place for the icon, so closing the window quits Sluice. On GNOME, the AppIndicator extension adds one.",
 };
 
 export const platformOf = (userAgent: string): Platform => (/\bLinux\b/.test(userAgent) ? LINUX : WINDOWS);

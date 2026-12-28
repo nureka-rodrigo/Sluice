@@ -590,6 +590,7 @@ export function createPc(options: { now: number; scene?: Scene }) {
         Object.assign(prefs, { notify_new_app: args.newApp, notify_upload: args.upload, notify_system: args.system, notify_device: args.device, notify_weekly: args.weekly });
         return null;
       case "autostart_state": return autostart;
+      case "tray_is_there": return true;
       case "autostart_set": return (autostart = args.on);
       case "ping_status": return ping(ms);
       case "ping_set":

@@ -6,6 +6,8 @@ mod autostart;
 mod daemon;
 mod elevate;
 mod export;
+#[cfg(target_os = "linux")]
+mod gtk_main;
 mod icons;
 mod limits;
 mod lists;
@@ -62,7 +64,7 @@ fn main() {
                 .is_ok();
             tray::set_shown(app.handle(), keep);
             let args: Vec<String> = std::env::args().collect();
-            if !(icon && window::starts_hidden(&args, keep)) {
+            if !(icon && window::starts_hidden(&args, keep) && tray::is_there_soon()) {
                 window::open_main(app.handle());
             }
             Ok(())
@@ -107,6 +109,7 @@ fn main() {
             window::open_check_done,
             window::prefs_set_keep_in_tray,
             window::open_main_window,
+            tray::tray_is_there,
             popup::close_popup,
             daemon::daemon_status,
             daemon::connections_start,
@@ -136,7 +139,8 @@ fn main() {
         .run(|app, event| {
             if let RunEvent::ExitRequested { code, api, .. } = event {
                 let keep = app.state::<prefs::PrefsState>().get().keep_in_tray;
-                if window::keeps_running(keep, code) {
+                // Without a tray there would be no way back to it.
+                if window::keeps_running(keep, code) && tray::is_there() {
                     api.prevent_exit();
                 }
             }

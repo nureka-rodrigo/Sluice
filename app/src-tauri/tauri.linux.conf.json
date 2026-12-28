@@ -7,7 +7,7 @@
     "linux": {
       "deb": {
         "section": "net",
-        "depends": ["systemd", "pkexec | policykit-1"],
+        "depends": ["systemd", "pkexec | policykit-1", "libssl3", "xdg-utils"],
         "files": {
           "/usr/bin/sluiced": "../../target/release/sluiced",
           "/usr/bin/sluice": "../../target/release/sluice",

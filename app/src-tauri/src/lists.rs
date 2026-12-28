@@ -16,10 +16,8 @@ fn urls(name: &str) -> Option<&'static [&'static str]> {
 }
 
 /// More than any of the files is, so that a wrong answer is not taken in.
-#[cfg(windows)]
 const MOST_BYTES: u64 = 25_000_000;
 
-#[cfg(windows)]
 fn fetch(urls: &[&str]) -> Result<Vec<String>, ureq::Error> {
     use ureq::config::IpFamily;
     // IPv4 first: the addresses are tried one after another, so a network
@@ -27,7 +25,6 @@ fn fetch(urls: &[&str]) -> Result<Vec<String>, ureq::Error> {
     fetch_over(urls, IpFamily::Ipv4Only).or_else(|_| fetch_over(urls, IpFamily::Any))
 }
 
-#[cfg(windows)]
 fn fetch_over(urls: &[&str], family: ureq::config::IpFamily) -> Result<Vec<String>, ureq::Error> {
     use std::time::Duration;
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
@@ -56,11 +53,6 @@ fn fetch_over(urls: &[&str], family: ureq::config::IpFamily) -> Result<Vec<Strin
                 .read_to_string()
         })
         .collect()
-}
-
-#[cfg(not(windows))]
-fn fetch(_urls: &[&str]) -> Result<Vec<String>, &'static str> {
-    Err("only on Windows")
 }
 
 /// Download one list, when the user asks for it.

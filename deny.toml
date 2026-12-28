@@ -39,6 +39,9 @@ allow = [
   "Unicode-DFS-2016",
   "Zlib",
 ]
+# The tray icon on Linux. Into the public domain, so it fits the GPL, but only
+# what was looked at is let in.
+exceptions = [{ allow = ["Unlicense"], crate = "ksni" }]
 
 [bans]
 multiple-versions = "warn"

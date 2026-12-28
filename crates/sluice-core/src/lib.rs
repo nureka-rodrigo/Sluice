@@ -11,7 +11,7 @@ pub mod rate;
 pub mod traits;
 pub mod types;
 
-pub use desktop::DesktopEntry;
+pub use desktop::{DesktopEntry, Programs};
 pub use limit::{
     limitable, lower_path, profile_name_ok, version_key, Limit, Period, Quota, Schedule,
     MAX_CAP_BPS, MAX_PROFILES, MAX_QUOTA, MIN_CAP_BPS, MIN_QUOTA,

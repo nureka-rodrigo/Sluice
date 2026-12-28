@@ -1,7 +1,7 @@
 // What is set once and then left alone. How Sluice looks has a panel of its own, and what goes with a
 // screen is on the bank of that screen.
 import { invoke } from "@tauri-apps/api/core";
-import { createSignal, onMount, Show } from "solid-js";
+import { createResource, createSignal, onMount, Show } from "solid-js";
 import { BedNote } from "../Bed";
 import { CupIcon } from "../icons";
 import ListSettings from "../ListSettings";
@@ -87,12 +87,14 @@ function Window() {
       setTrouble(typeof e === "string" && e ? e : "Could not change the setting.");
     }
   };
+  // Until it is known, as if it were there.
+  const [tray] = createResource(() => invoke<boolean>("tray_is_there").catch(() => true), { initialValue: true });
   return (
     <Matter title="Window">
       <One setting="tray">
         <Toggle
           label={SETTINGS.tray.label}
-          note={TRAY_HELPER}
+          note={tray() ? TRAY_HELPER : PLATFORM.noTray}
           trouble={prefsTrouble("tray")}
           checked={prefs()?.keep_in_tray === true}
           disabled={prefs() === null}
@@ -102,7 +104,7 @@ function Window() {
       <One setting="autostart">
         <Toggle
           label={SETTINGS.autostart.label}
-          note={startupNote(prefs()?.keep_in_tray ?? true)}
+          note={startupNote(tray() && (prefs()?.keep_in_tray ?? true))}
           trouble={trouble()}
           checked={startup() === true}
           disabled={startup() === null}
