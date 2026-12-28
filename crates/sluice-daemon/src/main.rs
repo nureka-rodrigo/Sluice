@@ -14,6 +14,8 @@ mod connections;
 mod datadir;
 mod history;
 mod installpath;
+#[cfg(any(windows, target_os = "linux"))]
+mod limitcmd;
 mod limits;
 #[cfg(unix)]
 mod localtime;
@@ -531,7 +533,23 @@ fn limits_for(history: Option<&History>) -> Option<Limits> {
     })
 }
 
-#[cfg(not(windows))]
+/// Limits need the history database for their list.
+#[cfg(target_os = "linux")]
+fn limits_for(history: Option<&History>) -> Option<Limits> {
+    history.map(|history| {
+        let resolver = sluice_capture_linux::process::ProcAppResolver::default();
+        Limits::new(
+            history.clone(),
+            Box::new(sluice_limit_linux::LinuxLimiter::with_group(
+                limits::firewall_group(datadir::is_default()),
+                Box::new(resolver),
+            )),
+            datadir::is_default(),
+        )
+    })
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn limits_for(_history: Option<&History>) -> Option<Limits> {
     None
 }
@@ -545,7 +563,15 @@ fn joined_networks() -> Vec<(String, String)> {
         .collect()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn joined_networks() -> Vec<(String, String)> {
+    sluice_limit_linux::networks::connected_networks()
+        .into_iter()
+        .map(|n| (n.id, n.name))
+        .collect()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn joined_networks() -> Vec<(String, String)> {
     Vec::new()
 }

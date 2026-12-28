@@ -234,14 +234,17 @@ pub async fn limits_list() -> Result<LimitsReply, String> {
     client::query_limits().await.map_err(|e| e.to_string())
 }
 
-/// What a lockdown of the installed service cuts off now. Read from Windows,
+/// What a lockdown of the installed service cuts off now. Read from the system,
 /// so it is known with the service stopped or gone.
 #[tauri::command]
 pub async fn lockdown_state() -> Result<Lockdown, String> {
     #[cfg(windows)]
     let read = || sluice_limit_win::lockdown_state().map_err(|e| e.to_string());
     #[cfg(not(windows))]
-    let read = || Ok(Lockdown::Off);
+    let read = || {
+        let on = std::path::Path::new(sluice_ipc::LOCKDOWN_MARK).exists();
+        Ok(if on { Lockdown::On } else { Lockdown::Off })
+    };
     tauri::async_runtime::spawn_blocking(read)
         .await
         .map_err(|e| e.to_string())?

@@ -1,6 +1,6 @@
 [package]
 name = "sluice-limit-linux"
-description = "Linux limiter backend (tc, nftables, cgroups). Stub until after Windows v1"
+description = "Linux limiter backend (eBPF via aya)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,12 @@ publish.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 sluice-core.workspace = true
+sluice-ipc.workspace = true
+# Loading the kernel part. 0.15 and later need a newer Rust than the workspace does.
+aya = "0.14"
+# Opening files only to look at them.
+libc = "0.2"
+tracing.workspace = true
 
 [lints]
 workspace = true

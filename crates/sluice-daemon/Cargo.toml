@@ -50,6 +50,8 @@ libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 sluice-capture-linux.workspace = true
+# Blocking apps (limits.rs).
+sluice-limit-linux.workspace = true
 
 [dev-dependencies]
 # Only to break a table under the service's feet, in the limit tests.

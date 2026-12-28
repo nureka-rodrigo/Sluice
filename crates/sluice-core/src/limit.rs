@@ -101,11 +101,75 @@ impl Limit {
 /// own programs.
 const NEVER: [&str; 4] = ["svchost.exe", "sluiced.exe", "sluice-app.exe", "sluice.exe"];
 
+/// The same on Linux, where files have no extension.
+const NEVER_LINUX: [&str; 3] = ["sluiced", "sluice-app", "sluice"];
+
+/// Programs of a Linux system that keep it online and let people sign in. A
+/// limit on one could not be lifted without them.
+const NEEDED: [&str; 31] = [
+    "NetworkManager",
+    "wpa_supplicant",
+    "iwd",
+    "dhclient",
+    "dhcpcd",
+    "dnsmasq",
+    "systemd",
+    "init",
+    "dbus-daemon",
+    "dbus-broker",
+    "dbus-broker-launch",
+    "login",
+    "su",
+    "sudo",
+    "sudo-rs",
+    "pkexec",
+    "polkitd",
+    "polkit-agent-helper-1",
+    "unix_chkpwd",
+    "sssd",
+    "sssd_be",
+    "sshd",
+    "sshd-session",
+    "sshd-auth",
+    "gdm",
+    "gdm3",
+    "gdm-session-worker",
+    "sddm",
+    "sddm-helper",
+    "lightdm",
+    "agetty",
+];
+
+/// Where a Linux system has its own programs.
+const SYSTEM_FOLDERS: [&str; 5] = ["/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/"];
+
+/// Whether `path` is written as on Linux. Paths tell by themselves which
+/// system they are from, so the rules for both are tested on each.
+fn is_unix(path: &str) -> bool {
+    path.starts_with('/')
+}
+
+/// Whether a Linux system cannot do without the program at `path`.
+fn needed(path: &str) -> bool {
+    let system =
+        SYSTEM_FOLDERS.iter().any(|f| path.starts_with(f)) && !path.starts_with("/usr/local/");
+    let file = path.rsplit('/').next().unwrap_or_default();
+    system && (NEEDED.contains(&file) || path.contains("/lib/systemd/"))
+}
+
 /// Whether a rule may name `app`: an ordinary program path on a local drive,
-/// written the one way Windows reports it, that is not on the never list.
+/// written the one way the system reports it, that is not on the never list.
 /// Anything else (System, Unknown, a disguised spelling) is refused.
 pub fn limitable(app: &AppId) -> bool {
     let path = app.0.as_str();
+    if is_unix(path) {
+        return path.chars().count() <= MAX_PATH_CHARS
+            && !path.chars().any(char::is_control)
+            // An empty part, "." and ".." name the same file in another way.
+            && path[1..].split('/').all(|part| !matches!(part, "" | "." | ".."))
+            && !path.rsplit('/').next().is_some_and(|f| NEVER_LINUX.contains(&f))
+            && !needed(path);
+    }
     let mut parts = path.split('\\');
     let drive = parts.next().unwrap_or_default().as_bytes();
     if !(drive.len() == 2 && drive[0].is_ascii_alphabetic() && drive[1] == b':') {
@@ -144,8 +208,12 @@ pub fn profile_name_ok(name: &str) -> bool {
 
 /// `path` in lower case, one character for one. A character whose lower case
 /// would not turn back into it is kept, because Windows takes the result for
-/// another file (İ, the Kelvin sign).
+/// another file (İ, the Kelvin sign). A Linux path is kept as it is, as case
+/// tells files apart there.
 pub fn lower_path(path: &str) -> String {
+    if is_unix(path) {
+        return path.to_owned();
+    }
     path.chars()
         .map(|c| {
             let mut lower = c.to_lowercase();
@@ -161,7 +229,8 @@ pub fn lower_path(path: &str) -> String {
 /// that updates into a new folder is still recognised. The file name is kept.
 pub fn version_key(app: &AppId) -> String {
     let path = app.0.as_str();
-    let Some((folders, file)) = path.rsplit_once('\\') else {
+    let separator = if is_unix(path) { '/' } else { '\\' };
+    let Some((folders, file)) = path.rsplit_once(separator) else {
         return path.to_owned();
     };
     let mut key = String::with_capacity(path.len());
@@ -171,10 +240,10 @@ pub fn version_key(app: &AppId) -> String {
     } else {
         usize::MAX
     };
-    for (depth, folder) in folders.split('\\').enumerate() {
+    for (depth, folder) in folders.split(separator).enumerate() {
         if depth == server {
             key.push_str(folder);
-            key.push('\\');
+            key.push(separator);
             continue;
         }
         // `name_1.2.3_x64` carries the version between underscores.
@@ -184,7 +253,7 @@ pub fn version_key(app: &AppId) -> String {
             }
             push_without_version(&mut key, piece);
         }
-        key.push('\\');
+        key.push(separator);
     }
     key.push_str(file);
     key
@@ -362,6 +431,58 @@ mod tests {
             r"c:\a\*.exe",
         ] {
             assert!(!limitable(&id(no)), "{no:?}");
+        }
+    }
+
+    #[test]
+    fn on_linux_the_system_and_sluice_itself_are_never_limited() {
+        for ok in [
+            "/usr/lib/firefox/firefox",
+            "/opt/google/chrome/chrome",
+            "/snap/firefox/current/usr/lib/firefox/firefox",
+            "/home/nimal/My Apps/Obsidian.AppImage",
+            "/usr/bin/curl",
+            // Only a name that a program gave itself.
+            "/home/nimal/sudo",
+            "/usr/local/bin/systemd",
+        ] {
+            assert!(limitable(&id(ok)), "{ok}");
+        }
+        let long = format!("/{}", "a".repeat(1024));
+        for no in [
+            "/",
+            "/usr/bin/",
+            "/usr//bin/curl",
+            "/usr/bin/../bin/curl",
+            "/./curl",
+            "/a\nb",
+            long.as_str(),
+            "usr/bin/curl",
+            "/usr/bin/sluiced",
+            "/home/nimal/sluice/sluice-app",
+            "/usr/lib/systemd/systemd-resolved",
+            "/lib/systemd/systemd-networkd",
+            "/usr/sbin/NetworkManager",
+            "/usr/bin/NetworkManager",
+            "/usr/bin/sudo",
+            "/usr/lib/polkit-1/polkitd",
+        ] {
+            assert!(!limitable(&id(no)), "{no:?}");
+        }
+    }
+
+    #[test]
+    fn linux_paths_keep_their_case_and_lose_their_version() {
+        assert_eq!(lower_path("/opt/Discord/Discord"), "/opt/Discord/Discord");
+        for (path, key) in [
+            ("/home/a/.config/app-1.0.9/App", "/home/a/.config/app-*/App"),
+            ("/opt/tool/v1.2.3/tool", "/opt/tool/v*/tool"),
+            ("/usr/bin/python3.12", "/usr/bin/python3.12"),
+            ("/usr/lib/python3.12/a", "/usr/lib/python3.12/a"),
+            (r"/opt/a\b-1.2/c", r"/opt/a\b-*/c"),
+            ("/a", "/a"),
+        ] {
+            assert_eq!(version_key(&id(path)), key);
         }
     }
 

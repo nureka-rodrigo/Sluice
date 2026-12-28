@@ -3440,6 +3440,7 @@ dependencies = [
  "sluice-capture-win",
  "sluice-core",
  "sluice-ipc",
+ "sluice-limit-linux",
  "sluice-limit-win",
  "sluice-store",
  "tokio",
@@ -3466,7 +3467,11 @@ dependencies = [
 name = "sluice-limit-linux"
 version = "1.2.0"
 dependencies = [
+ "aya",
+ "libc",
  "sluice-core",
+ "sluice-ipc",
+ "tracing",
 ]
 
 [[package]]

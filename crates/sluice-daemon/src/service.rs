@@ -12,9 +12,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
-use sluice_capture_win::process::normalise_path;
-use sluice_core::{AppId, Limiter, Lockdown};
-use sluice_ipc::{client, Request};
+use sluice_core::{Limiter, Lockdown};
 use sluice_limit_win::WindowsLimiter;
 use windows_service::define_windows_service;
 use windows_service::service::{
@@ -28,9 +26,10 @@ use windows_service::service_control_handler::{
 use windows_service::service_dispatcher;
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
-use crate::cli::{Command, LimitCommand, EXIT_FAILED, EXIT_NEEDS_ADMIN, EXIT_OK, EXIT_USAGE};
+use crate::cli::{Command, EXIT_FAILED, EXIT_NEEDS_ADMIN, EXIT_OK, EXIT_USAGE};
 use crate::installpath::SetupPlan;
-use crate::limits::{firewall_group, group_to_clear};
+use crate::limitcmd::{self, lift_lockdown};
+use crate::limits::group_to_clear;
 use crate::logfile::{RotatingFile, LOG_CAP};
 use crate::{datadir, installpath, server};
 
@@ -526,7 +525,7 @@ pub fn run(command: Command) -> u8 {
             allow_any_path,
             dir,
         } => setup_command(&name, allow_any_path, dir.as_deref()),
-        Command::Limit(limit) => limit_command(limit),
+        Command::Limit(limit) => limitcmd::run(limit),
         Command::Console | Command::Service => return EXIT_USAGE,
     };
     match result {
@@ -536,90 +535,6 @@ pub fn run(command: Command) -> u8 {
             EXIT_FAILED
         }
     }
-}
-
-/// The request for a `sluiced limit` command. The path is spelled the way
-/// capture names apps, so the block meets the app the user sees.
-fn limit_request(limit: LimitCommand) -> Request {
-    match limit {
-        LimitCommand::Block(path) => Request::SetBlocked {
-            app: AppId(normalise_path(&path)),
-            blocked: true,
-        },
-        LimitCommand::Unblock(path) => Request::SetBlocked {
-            app: AppId(normalise_path(&path)),
-            blocked: false,
-        },
-        LimitCommand::Cap(path, rate) => Request::SetCap {
-            app: AppId(normalise_path(&path)),
-            up_bps: Some(rate),
-        },
-        LimitCommand::Uncap(path) => Request::SetCap {
-            app: AppId(normalise_path(&path)),
-            up_bps: None,
-        },
-        LimitCommand::Schedule(path, schedule) => Request::SetSchedule {
-            app: AppId(normalise_path(&path)),
-            schedule,
-        },
-        LimitCommand::Quota(path, quota) => Request::SetQuota {
-            app: AppId(normalise_path(&path)),
-            quota,
-        },
-        LimitCommand::Set(path, limit) => Request::SetLimit {
-            app: AppId(normalise_path(&path)),
-            limit,
-        },
-        LimitCommand::Lockdown(on) => Request::SetLockdown { on },
-        LimitCommand::SaveProfile(name) => Request::SaveProfile { name },
-        LimitCommand::ApplyProfile(name) => Request::ApplyProfile { name },
-        LimitCommand::DeleteProfile(name) => Request::DeleteProfile { name },
-        LimitCommand::BindProfile(name, here) => Request::BindProfile { name, here },
-        LimitCommand::BlockNew(on) => Request::SetBlockNew { on },
-        LimitCommand::Prompt(on) => Request::SetLimitPrompt { on },
-    }
-}
-
-/// Ask the running service to change a limit. It checks the caller itself.
-fn limit_command(limit: LimitCommand) -> Result<()> {
-    let lifts = limit == LimitCommand::Lockdown(false);
-    match ask_service(limit) {
-        // Restoring the network must not depend on a service that is stopped
-        // or cannot read its list.
-        Err(e) if lifts => {
-            eprintln!("sluiced: warning: {e:#}");
-            lift_lockdown(firewall_group(datadir::is_default()))?;
-            println!("The network is restored.");
-            Ok(())
-        }
-        other => other,
-    }
-}
-
-/// Lift a lockdown without the service. Removing the rules needs an
-/// administrator, like any change to the firewall.
-fn lift_lockdown(group: &str) -> Result<()> {
-    // The choice first, so a service that is starting does not cut again.
-    let db = datadir::data_dir().join("history.db");
-    if db.is_file() {
-        if let Err(e) = sluice_store::Store::open(&db).and_then(|s| s.set_lockdown(false)) {
-            eprintln!("sluiced: warning: could not clear the lockdown setting: {e}");
-        }
-    }
-    WindowsLimiter::with_group(group)
-        .set_lockdown(false)
-        .context("could not remove the lockdown rules from Windows Firewall")
-}
-
-fn ask_service(limit: LimitCommand) -> Result<()> {
-    let request = limit_request(limit);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .context("could not start the runtime")?;
-    runtime
-        .block_on(client::change_limits(&request))
-        .map_err(Into::into)
 }
 
 fn install_command(name: &str, allow_any_path: bool) -> Result<()> {
@@ -851,41 +766,6 @@ mod tests {
     use windows_service::service::ServiceState;
 
     use super::*;
-
-    #[test]
-    fn a_limit_command_names_the_app_as_the_service_knows_it() {
-        let app = AppId(r"c:\program files\a\b.exe".into());
-        let typed = r"C:/Program Files/A/B.exe".to_owned();
-        assert_eq!(
-            limit_request(LimitCommand::Block(typed.clone())),
-            Request::SetBlocked {
-                app: app.clone(),
-                blocked: true,
-            }
-        );
-        assert_eq!(
-            limit_request(LimitCommand::Unblock(typed.clone())),
-            Request::SetBlocked {
-                app: app.clone(),
-                blocked: false,
-            }
-        );
-        assert_eq!(
-            limit_request(LimitCommand::Cap(typed.clone(), 125_000)),
-            Request::SetCap {
-                app: app.clone(),
-                up_bps: Some(125_000),
-            }
-        );
-        assert_eq!(
-            limit_request(LimitCommand::Uncap(typed)),
-            Request::SetCap { app, up_bps: None }
-        );
-        assert_eq!(
-            limit_request(LimitCommand::Prompt(false)),
-            Request::SetLimitPrompt { on: false }
-        );
-    }
 
     fn elevated() -> bool {
         crate::testutil::elevated_or_skip()

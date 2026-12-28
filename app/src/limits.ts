@@ -8,9 +8,27 @@ import type { AppStat, Elevated, LimitStatus, LimitsReply, LockdownRules, Profil
 /** As `limitable` in sluice-core. The service decides: this only hides switches. */
 const MAX_PATH_CHARS = 1024;
 const NEVER = ["svchost.exe", "sluiced.exe", "sluice-app.exe", "sluice.exe"];
+const NEVER_LINUX = ["sluiced", "sluice-app", "sluice"];
+/** Programs of a Linux system that keep it online and let people sign in. */
+const NEEDED = new Set(
+  ("NetworkManager wpa_supplicant iwd dhclient dhcpcd dnsmasq systemd init dbus-daemon dbus-broker dbus-broker-launch " +
+    "login su sudo sudo-rs pkexec polkitd polkit-agent-helper-1 unix_chkpwd sssd sssd_be sshd sshd-session sshd-auth " +
+    "gdm gdm3 gdm-session-worker sddm sddm-helper lightdm agetty").split(" "),
+);
+
+const fileOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+function needed(path: string): boolean {
+  const system = /^\/(usr|bin|sbin|lib|lib64)\//.test(path) && !path.startsWith("/usr/local/");
+  return system && (NEEDED.has(fileOf(path)) || path.includes("/lib/systemd/"));
+}
 
 export function limitable(app: string): boolean {
   if ([...app].length > MAX_PATH_CHARS || /\p{Cc}/u.test(app)) return false;
+  if (app.startsWith("/")) {
+    const odd = app.slice(1).split("/").some((p) => p === "" || p === "." || p === "..");
+    return !odd && !NEVER_LINUX.includes(fileOf(app)) && !needed(app);
+  }
   const [drive, ...parts] = app.split("\\");
   if (!/^[a-z]:$/i.test(drive) || parts.length === 0) return false;
   if (parts.some((p) => p === "" || /[. ]$/.test(p) || /["/:*?<>|]/.test(p))) return false;
@@ -23,6 +41,8 @@ export function whyNever(app: string): string | null {
   const exe = app.slice(app.lastIndexOf("\\") + 1).toLowerCase();
   if (app === "system") return PLATFORM.itself;
   if (app === "unknown") return "This program had closed before Sluice could tell which program it was, so there is nothing to limit.";
+  if (needed(app)) return "This PC needs this program to get online or to let you sign in, so Sluice does not limit it.";
+  if (app.startsWith("/") && NEVER_LINUX.includes(fileOf(app))) return "This is Sluice itself, so there is no limit to set.";
   if (exe === "svchost.exe") return "Windows needs the services that share this program, so Sluice does not limit it.";
   if (NEVER.includes(exe)) return "This is Sluice itself, so there is no limit to set.";
   return "Sluice can only limit programs on a drive of this PC.";
@@ -38,12 +58,13 @@ const programs = new Map<string, string>();
 export function programOf(path: string): string {
   let program = programs.get(path);
   if (program === undefined) {
-    const parts = path.split("\\");
+    const separator = path.startsWith("/") ? "/" : "\\";
+    const parts = path.split(separator);
     // The server of `\\server\share` may be an address, not a version. The file keeps its name.
     const server = path.startsWith("\\\\") ? 2 : -1;
     program = parts
       .map((part, i) => (i === parts.length - 1 || i === server ? part : part.split("_").map(withoutVersion).join("_")))
-      .join("\\");
+      .join(separator);
     programs.set(path, program);
   }
   return program;
@@ -294,7 +315,7 @@ export function capDidNothing(reply: LimitsReply | null, app: string): string | 
 }
 
 export const BLOCK_HINT = PLATFORM.blockHint;
-export const STOPPED_NOTE = "Blocked and capped apps stay limited while the service is stopped.";
+export const STOPPED_NOTE = PLATFORM.stoppedNote;
 
 /** A setting in a word, for where there is no room for more. `null` until it is known. */
 export const onOff = (on: boolean | undefined) => (on === undefined ? null : on ? "On" : "Off");

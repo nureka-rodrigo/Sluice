@@ -11,6 +11,8 @@ StateDirectory=sluice
 StateDirectoryMode=0700
 RuntimeDirectory=sluice
 RuntimeDirectoryMode=0755
+# Says that everything is cut off, which stays so while the service is stopped.
+RuntimeDirectoryPreserve=yes
 
 # Root, but only with what it uses: loading and attaching eBPF programs, and
 # reading which program and which sockets each process has.

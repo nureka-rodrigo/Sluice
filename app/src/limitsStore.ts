@@ -18,7 +18,7 @@ export const [hasRules, setHasRules] = createSignal(false);
 /** The app being changed (or `"prompt"`), or `null`. One change at a time. */
 export const [pending, setPending] = createSignal<string | null>(null);
 
-/** What is known of a lockdown. The rules are read from Windows, so they are
+/** What is known of a lockdown. The rules are read from the system, so they are
  * known with the service stopped. */
 export const [lockdown, setLockdown] = createSignal<LockdownView>({ chosen: null, rules: "off", problem: null });
 /** Whether the question before cutting off is showing. */

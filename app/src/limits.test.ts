@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { BLOCK_HINT, blockDidNothing, blockNewHelper, capDidNothing, capFromField, capFromSlider, capRefusal, capText, capToField, changeFailed, lockdownFailed, lockdownText, limitable, limitOf, limitsNote, onOff, programOf, promptFailed, promptHelper, sliderFromCap, STOPPED_NOTE, whyNever, withLimited, profileHelper, profileNameRefusal } from "./limits.ts";
 import type { AppStat, LimitsReply, LimitStatus } from "./types";
@@ -45,6 +46,31 @@ test("only an ordinary program path that is not on the never list is limitable",
   ]) {
     assert.equal(limitable(bad), false, JSON.stringify(bad));
   }
+});
+
+test("on Linux the system and Sluice itself are never limited", () => {
+  for (const ok of ["/usr/lib/firefox/firefox", "/home/nimal/My Apps/Obsidian.AppImage", "/home/nimal/sudo", "/usr/local/bin/systemd"]) {
+    assert.equal(limitable(ok), true, ok);
+  }
+  for (const bad of ["/", "/usr/bin/", "/usr//bin/curl", "/usr/../curl", "/a\nb", "/usr/bin/sluiced", "/lib/systemd/systemd-networkd", "/usr/bin/sudo"]) {
+    assert.equal(limitable(bad), false, JSON.stringify(bad));
+  }
+  assert.match(whyNever("/usr/sbin/NetworkManager")!, /get online/);
+  assert.match(whyNever("/usr/bin/sluice-app")!, /Sluice itself/);
+  assert.equal(whyNever("/usr/bin/curl"), null);
+});
+
+test("the service and the window agree on what a Linux system needs", () => {
+  const rust = readFileSync(new URL("../../crates/sluice-core/src/limit.rs", import.meta.url), "utf8");
+  const list = /const NEEDED: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)![1];
+  const names = [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(names.length > 20);
+  for (const name of names) assert.equal(limitable(`/usr/bin/${name}`), false, name);
+});
+
+test("a Linux path loses its version and keeps its case", () => {
+  assert.equal(programOf("/home/a/.config/app-1.0.9/App"), "/home/a/.config/app-*/App");
+  assert.equal(programOf("/usr/bin/python3.12"), "/usr/bin/python3.12");
 });
 
 test("limited apps are listed even without traffic", () => {
