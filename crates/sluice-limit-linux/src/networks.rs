@@ -1,6 +1,8 @@
 //! The networks this PC is on, from the files of NetworkManager.
 
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::net::IpAddr;
 use std::path::Path;
 
 const DEVICES: &str = "/run/NetworkManager/devices";
@@ -30,6 +32,87 @@ pub struct Network {
 
 /// Every network a device of this PC is on. None without NetworkManager.
 pub fn connected_networks() -> Vec<Network> {
+    let mut on = Vec::new();
+    for (_, network) in joined() {
+        if !on.contains(&network) {
+            on.push(network);
+        }
+    }
+    on
+}
+
+/// Another machine on a network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Device {
+    pub mac: [u8; 6],
+    pub ip: IpAddr,
+}
+
+/// The devices this PC has heard from on those of the networks it is on whose
+/// id is in `ids`. Nothing is sent to find them. The kernel's table is read as
+/// text, which has only the IPv4 addresses.
+pub fn devices_on(ids: &HashSet<String>) -> Vec<(String, Vec<Device>)> {
+    let mut on = joined();
+    on.retain(|(_, network)| ids.contains(&network.id));
+    if on.is_empty() {
+        return Vec::new();
+    }
+    let Ok(table) = fs::read_to_string("/proc/net/arp") else {
+        return Vec::new();
+    };
+    // Its own adapters can hear one another on the same network.
+    let own: Vec<[u8; 6]> = fs::read_dir("/sys/class/net")
+        .into_iter()
+        .flatten()
+        .filter_map(|device| fs::read_to_string(device.ok()?.path().join("address")).ok())
+        .filter_map(|address| mac(address.trim()))
+        .collect();
+    let mut found = BTreeMap::<String, Vec<Device>>::new();
+    for (adapter, device) in heard(&table) {
+        let network = on.iter().find(|(name, _)| name == adapter);
+        if let Some((_, network)) = network.filter(|_| !own.contains(&device.mac)) {
+            found.entry(network.id.clone()).or_default().push(device);
+        }
+    }
+    for devices in found.values_mut() {
+        devices.sort_unstable();
+        devices.dedup_by_key(|d| d.mac);
+    }
+    found.into_iter().collect()
+}
+
+fn mac(text: &str) -> Option<[u8; 6]> {
+    let mut bytes = text.split(':').map(|b| u8::from_str_radix(b, 16));
+    let mut mac = [0; 6];
+    for byte in &mut mac {
+        *byte = bytes.next()?.ok()?;
+    }
+    bytes.next().is_none().then_some(mac)
+}
+
+/// The machines that answered in the text of `/proc/net/arp`, each with the
+/// adapter it was heard on.
+fn heard(table: &str) -> impl Iterator<Item = (&str, Device)> {
+    const ANSWERED: u32 = 2;
+    const BY_HAND: u32 = 4;
+    table.lines().skip(1).filter_map(|line| {
+        let field: Vec<&str> = line.split_whitespace().collect();
+        let [ip, _, flags, address, _, adapter] = field[..] else {
+            return None;
+        };
+        let flags = u32::from_str_radix(flags.strip_prefix("0x")?, 16).ok()?;
+        let device = Device {
+            mac: mac(address)?,
+            ip: ip.parse().ok()?,
+        };
+        // Not one that stands for many machines, or for none.
+        let one = device.mac[0] & 1 == 0 && device.mac != [0; 6];
+        (one && flags & (ANSWERED | BY_HAND) == ANSWERED).then_some((adapter, device))
+    })
+}
+
+/// The adapters of this PC that are on a network, by name.
+fn joined() -> Vec<(String, Network)> {
     let known: Vec<Network> = CONNECTIONS
         .iter()
         .filter_map(|folder| fs::read_dir(folder).ok())
@@ -40,8 +123,9 @@ pub fn connected_networks() -> Vec<Network> {
     for device in fs::read_dir("/sys/class/net").into_iter().flatten() {
         let Ok(device) = device else { continue };
         let found = id_on(&device.path()).and_then(|id| known.iter().find(|n| n.id == id));
-        if let Some(network) = found.filter(|n| !on.contains(*n)) {
-            on.push(network.clone());
+        if let Some(network) = found {
+            let name = device.file_name().to_string_lossy().into_owned();
+            on.push((name, network.clone()));
         }
     }
     on
@@ -119,5 +203,27 @@ mod tests {
         let id = |text| value(text, "device", "connection-uuid");
         assert_eq!(id(state).as_deref(), Some("5b1f"));
         assert_eq!(id("[device]\nmanaged=1\n"), None);
+    }
+
+    #[test]
+    fn only_a_machine_that_answered_is_a_device() {
+        let table =
+            "IP address       HW type     Flags       HW address            Mask     Device\n\
+            192.168.1.1      0x1         0x2         a4:83:e7:01:02:03     *        wlp3s0\n\
+            192.168.1.2      0x1         0x0         00:00:00:00:00:00     *        wlp3s0\n\
+            192.168.1.3      0x1         0x6         a4:83:e7:01:02:04     *        wlp3s0\n\
+            192.168.1.4      0x1         0x2         01:00:5e:00:00:01     *        wlp3s0\n\
+            192.168.1.5      0x1         0x2         a4:83:e7:01:02        *        wlp3s0\n\
+            10.0.0.7         0x1         0x2         02:42:00:00:00:07     *        docker0\n";
+        let found: Vec<_> = heard(table)
+            .map(|(adapter, device)| (adapter, device.ip.to_string(), device.mac[5]))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("wlp3s0", "192.168.1.1".to_owned(), 3),
+                ("docker0", "10.0.0.7".to_owned(), 7)
+            ]
+        );
     }
 }

@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub mod client;
 pub mod transport;
 
-pub const PROTOCOL_VERSION: u32 = 18;
+pub const PROTOCOL_VERSION: u32 = 19;
 
 /// Most connection rows one [`ConnectionsFrame`] carries; the rest are
 /// counted in `omitted`.
@@ -145,6 +145,12 @@ pub enum Request {
         name: String,
         here: bool,
     },
+    /// Mark the network of now as one of the user's own, where new devices
+    /// raise an alert, or no longer. Answered with [`Response::Ok`] or
+    /// [`Response::Error`]. Never needs an elevated caller.
+    SetOwnNetwork {
+        own: bool,
+    },
     /// Lift an app's block and cap. Answered like [`Request::SetBlocked`].
     RemoveLimit {
         app: AppId,
@@ -242,6 +248,9 @@ pub struct LimitsReply {
     pub profiles: Vec<ProfileInfo>,
     /// The name of the network this PC is on.
     pub network: Option<String>,
+    /// Whether the user marked it as their own. `None` without a network, and
+    /// where the system marks them itself.
+    pub own_network: Option<bool>,
     /// Programs are blocked when they first go online.
     pub block_new: bool,
     /// Unix seconds from which they are, while the quiet day after a fresh
@@ -734,6 +743,7 @@ mod tests {
             reply: LimitsReply {
                 profiles: Vec::new(),
                 network: None,
+                own_network: None,
                 rules: vec![LimitStatus {
                     app: r"c:\a.exe".into(),
                     name: "a".into(),
@@ -818,7 +828,7 @@ mod tests {
         let json = serde_json::to_string(&sent).unwrap();
         assert_eq!(
             json,
-            r#"{"type":"version_mismatch","protocol":18,"daemon_version":"1.2.3"}"#
+            r#"{"type":"version_mismatch","protocol":19,"daemon_version":"1.2.3"}"#
         );
     }
 

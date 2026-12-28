@@ -92,6 +92,26 @@ impl Limits {
         lock(&self.network).current = joined.first().cloned();
     }
 
+    /// Whether the network of now is one of the user's own. `None` without a
+    /// network, and on Windows, which marks them itself.
+    pub(super) fn own_network(&self) -> Option<bool> {
+        let (id, _) = lock(&self.network).current.clone()?;
+        if cfg!(windows) {
+            return None;
+        }
+        let own = self.history.with_store(|s| s.own_networks()).ok()?;
+        Some(own.contains(&id))
+    }
+
+    /// Mark the network of now as one of the user's own, or no longer.
+    pub fn set_own_network(&self, own: bool) -> Result<(), String> {
+        let now = lock(&self.network).current.clone();
+        let (id, _) = now.ok_or_else(|| NO_NETWORK.to_owned())?;
+        self.history
+            .with_store(|s| s.set_own_network(&id, own))
+            .map_err(|_| UNSAVED.to_owned())
+    }
+
     /// Switch to `name` whenever the network of now is joined, or no longer.
     pub fn bind_profile(&self, name: &str, here: bool) -> Result<(), String> {
         let network = if here {
@@ -368,6 +388,25 @@ mod tests {
         assert_eq!(limits.apply_profile("Cafe"), Err(NO_PROFILE.to_owned()));
         let (profiles, _) = limits.profile_info();
         assert_eq!(profiles.len(), 2);
+    }
+
+    #[test]
+    fn the_network_of_now_is_marked_and_no_other() {
+        let (limits, _) = setup();
+        assert_eq!(limits.set_own_network(true), Err(NO_NETWORK.to_owned()));
+        limits.note_networks(&[net("home")]);
+        limits.set_own_network(true).unwrap();
+        let own = || limits.history.with_store(|s| s.own_networks()).unwrap();
+        assert_eq!(own(), ["home".to_owned()].into());
+        // Windows says it itself.
+        let told = |own| (!cfg!(windows)).then_some(own);
+        assert_eq!(limits.own_network(), told(true));
+        limits.note_networks(&[net("cafe")]);
+        assert_eq!(limits.own_network(), told(false));
+        limits.set_own_network(false).unwrap();
+        assert_eq!(own(), ["home".to_owned()].into());
+        limits.note_networks(&[]);
+        assert_eq!(limits.own_network(), None);
     }
 
     #[test]

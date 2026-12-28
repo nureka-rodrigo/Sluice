@@ -20,7 +20,7 @@ export const SETTINGS = {
   new_app: { label: "New app online", words: "first time", part: "Notifications", where: "settings" },
   upload: { label: "Unusual upload", words: "sends much data", part: "Notifications", where: "settings" },
   system: { label: "Network settings changed", words: "dns proxy hosts file", part: "Notifications", where: "settings" },
-  device: { label: "New device on your network", words: "local phone", part: "Notifications", where: "settings" },
+  device: { label: "New device on your network", words: "local phone own private home", part: "Notifications", where: "settings" },
   weekly: { label: "Weekly summary", words: "report", part: "Notifications", where: "settings" },
   plan: { label: "Data plan", words: "allowance quota monthly limit cap gb metered", part: "Data plan", where: "settings" },
   wifi: { label: "Look-alike Wi-Fi", words: "wifi wireless evil twin location", part: "Wi-Fi safety", where: "settings" },
