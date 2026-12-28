@@ -112,18 +112,15 @@ Not planned: a custom WFP callout driver (kernel code plus EV signing cost).
 
 ### 6.2 Linux backends (after Windows v1)
 
-Monitoring is designed in `2026-12-27-linux-monitoring-design.md`. Caps and blocking are still a sketch.
+Designed in `2026-12-28-linux-design.md`.
 
 | Need | Approach |
 |---|---|
-| Per-process bytes | eBPF via `aya` (fentry and fexit on TCP/UDP send/receive), summed per PID and per flow in BPF maps. Kernel 5.8+ with BTF, no fallback |
+| Per-process bytes | eBPF via `aya` (fentry and fexit on TCP/UDP send/receive), summed per PID and per flow in BPF maps. Kernel 5.15+ with BTF, no fallback |
 | PID → app | `/proc/<pid>/exe` |
 | Connections | `/proc/net/*` plus `/proc/<pid>/fd` |
-| Egress caps | cgroup v2 slice per app, packets marked by nftables socket-cgroupv2 match or eBPF, shaped by `tc` HTB (or fq with EDT) |
-| Ingress caps | IFB device plus `tc`, or ingress policing |
-| Block app | nftables rule on the app's cgroup |
-
-Privileges: root, or `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN` from the systemd unit. To verify when Linux work starts: the exact nftables/tc recipe on cgroup v2, behaviour under Wayland and containers.
+| Upload caps | A rate limiter in eBPF on the root cgroup, if it proves exact enough |
+| Block app, lockdown | eBPF on the root cgroup, by program file |
 
 ### 6.3 Capability matrix
 
@@ -132,9 +129,9 @@ Privileges: root, or `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN` from the systemd 
 | Per-app live rates | ETW (v1) | eBPF |
 | History and graphs | Shared | Shared |
 | Connections view | Win32 tables (v1) | procfs |
-| Per-app upload cap | QoS (v1), WinDivert (after v1) | tc HTB (later) |
-| Per-app download cap | WinDivert (after v1) | IFB + tc (after v1) |
-| Block app | Firewall / WFP (v1) | nftables (later) |
+| Per-app upload cap | QoS (v1), WinDivert (after v1) | eBPF |
+| Per-app download cap | WinDivert (after v1) | Not designed |
+| Block app | Firewall / WFP (v1) | eBPF |
 
 ### 6.4 IPC
 
@@ -161,9 +158,9 @@ sluice/
 │  ├─ sluice-store/         # SQLite schema, rollups, retention
 │  ├─ sluice-ipc/           # protocol types, framing, transport, shared client
 │  ├─ sluice-capture-win/   # ETW capture, PID → app resolution, Win32 tables
-│  ├─ sluice-capture-linux/ # stub now; aya eBPF + procfs later
+│  ├─ sluice-capture-linux/ # eBPF capture, /proc tables and process names
 │  ├─ sluice-limit-win/     # QoS, firewall/WFP, later WinDivert
-│  ├─ sluice-limit-linux/   # stub now; tc, nftables, cgroups later
+│  ├─ sluice-limit-linux/   # stub now; eBPF on the root cgroup later
 │  ├─ sluice-daemon/        # `sluiced`: wiring, IPC server
 │  └─ sluice-cli/           # `sluice`: scriptable CLI with JSON output (`info`, `top`)
 ├─ app/                     # Tauri 2 app (src-tauri) + SolidJS front end
@@ -360,7 +357,7 @@ Estimates assume part-time work.
 - **Footprint:** RAM and CPU of `sluiced` at idle with ~50 apps, recorded before each feature PR that touches the daemon merges.
 - **Limiter:** measured throughput against the configured cap at several rates.
 - **Windows matrix:** Windows 10 22H2 and Windows 11, with Defender on.
-- **CI (GitHub Actions):** Windows job (fmt, clippy `-D warnings`, tests, ETW smoke test, front-end build and tests), Linux job (core, IPC and stubs), `cargo-deny`. Runs on every pull request.
+- **CI (GitHub Actions):** Windows job (fmt, clippy `-D warnings`, tests, ETW smoke test, front-end build and tests), Linux job (service, CLI and capture, with real traffic as root), `cargo-deny`. Runs on every pull request.
 
 ## 14. Repository, contributions and releases
 
