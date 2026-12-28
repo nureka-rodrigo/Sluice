@@ -215,9 +215,10 @@ fn stored(history: &History) -> Result<Vec<StoredLimit>, String> {
     })
 }
 
-/// Where programs are never blocked for being new: what comes with Windows,
+/// Where programs are never blocked for being new: what comes with the system,
 /// in and out of its folder. A block nobody chose must not stop updates or
-/// the virus scanner. Lower case, ending in a backslash unless a name goes on.
+/// the virus scanner. Lower case on Windows, and ending in a separator unless a
+/// name goes on.
 struct Spare {
     folders: Vec<String>,
     /// Folders inside those that any user can write to.
@@ -225,7 +226,56 @@ struct Spare {
 }
 
 impl Spare {
-    fn new(var: impl Fn(&str) -> Option<String>) -> Self {
+    fn here() -> Self {
+        if cfg!(windows) {
+            Self::windows(|name| std::env::var(name).ok())
+        } else {
+            Self::linux()
+        }
+    }
+
+    /// What people install is in the same folders as the system, so its own
+    /// programs are listed: those that run in the background, that update it,
+    /// and Python and Perl, which some of both are written in.
+    fn linux() -> Self {
+        let folders = [
+            "/usr/sbin/",
+            "/usr/libexec/",
+            "/usr/lib/systemd/",
+            "/usr/lib/apt/",
+            "/usr/lib/dpkg/",
+            "/usr/lib/packagekit",
+            "/usr/lib/snapd/",
+            "/usr/lib/fwupd/",
+            "/usr/lib/NetworkManager/",
+            "/usr/lib/gnome-",
+            "/usr/lib/evolution",
+            "/usr/lib/ubuntu-",
+            "/usr/lib/update-",
+            "/usr/lib/cups/",
+            "/usr/bin/apt",
+            "/usr/bin/dpkg",
+            "/usr/bin/dnf",
+            "/usr/bin/rpm",
+            "/usr/bin/snap",
+            "/usr/bin/flatpak",
+            "/usr/bin/fwupd",
+            "/usr/bin/gnome-",
+            "/usr/bin/update-",
+            "/usr/bin/python3",
+            "/usr/bin/perl",
+            "/usr/bin/freshclam",
+            "/snap/snapd/",
+            "/snap/snap-store/",
+            "/snap/firmware-updater/",
+        ];
+        Self {
+            folders: folders.map(str::to_owned).to_vec(),
+            open: Vec::new(),
+        }
+    }
+
+    fn windows(var: impl Fn(&str) -> Option<String>) -> Self {
         let dir = |name: &str, or: &str| {
             let value = var(name).unwrap_or_else(|| or.to_owned());
             lower_path(value.trim_end_matches('\\'))
@@ -288,6 +338,10 @@ fn versions(rules: &[StoredLimit], app: &AppId) -> Vec<String> {
 
 /// A name for an app history has not seen: the file name without extension.
 fn stem(path: &str) -> String {
+    if let Some((_, file)) = path.rsplit_once('/').filter(|_| path.starts_with('/')) {
+        // A dot is part of the name there, as in `python3.12`.
+        return file.strip_suffix(".AppImage").unwrap_or(file).to_owned();
+    }
     let file = path.rsplit('\\').next().unwrap_or(path);
     file.rsplit_once('.')
         .map_or(file, |(name, _)| name)
@@ -400,7 +454,7 @@ impl Limits {
                 last_lockdown: Lockdown::Off,
             })),
             follow: Arc::default(),
-            spare: Arc::new(Spare::new(|name| std::env::var(name).ok())),
+            spare: Arc::new(Spare::here()),
             holding: Arc::default(),
             owns_rules,
             clock: Arc::new(local_time),
@@ -1716,7 +1770,7 @@ mod tests {
 
     #[test]
     fn what_comes_with_windows_is_spared() {
-        let spare = Spare::new(|_| None);
+        let spare = Spare::windows(|_| None);
         for path in [
             r"c:\windows\system32\curl.exe",
             r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe",
@@ -1738,6 +1792,37 @@ mod tests {
         ] {
             assert!(!spare.covers(path), "{path}");
         }
+    }
+
+    #[test]
+    fn on_linux_the_system_is_spared_and_what_people_install_is_not() {
+        let spare = Spare::linux();
+        for system in [
+            "/usr/lib/apt/methods/https",
+            "/usr/bin/python3.12",
+            "/usr/libexec/goa-daemon",
+            "/usr/bin/gnome-software",
+            "/usr/sbin/chronyd",
+        ] {
+            assert!(spare.covers(system), "{system}");
+        }
+        for installed in [
+            "/usr/lib/firefox/firefox",
+            "/usr/bin/curl",
+            "/usr/share/discord/Discord",
+            "/opt/google/chrome/chrome",
+            "/home/nimal/usr/sbin/tool",
+            "/usr/local/sbin/tool",
+        ] {
+            assert!(!spare.covers(installed), "{installed}");
+        }
+    }
+
+    #[test]
+    fn an_app_is_named_after_its_file() {
+        assert_eq!(stem(r"c:\games\Steam.exe"), "Steam");
+        assert_eq!(stem("/usr/bin/python3.12"), "python3.12");
+        assert_eq!(stem("/home/a/Apps/Obsidian.AppImage"), "Obsidian");
     }
 
     #[test]
