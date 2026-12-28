@@ -40,7 +40,7 @@ zbus = "5"
 # In limits.rs: what a lockdown has cut off.
 sluice-limit-win.workspace = true
 # Toast notifications, in notify.rs.
-tauri-winrt-notification = "0.8"
+tauri-winrt-notification = "0.9"
 # In window.rs: lets the web view rest while minimised. The versions that
 # Tauri uses.
 webview2-com = "0.39"
