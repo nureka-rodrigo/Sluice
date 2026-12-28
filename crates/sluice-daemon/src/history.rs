@@ -342,7 +342,14 @@ impl History {
     /// Read who else is on the private networks and raise alerts for
     /// strangers.
     pub fn watch_devices(&self) {
-        for (network, devices) in crate::sysconf::devices() {
+        let own = match self.lock().own_networks() {
+            Ok(own) => own,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read which networks are the user's own");
+                return;
+            }
+        };
+        for (network, devices) in crate::sysconf::devices(&own) {
             let done = self.lock().note_devices(&network, &devices, unix_secs());
             if let Err(e) = done {
                 tracing::warn!(error = %e, "could not note the devices on a network");

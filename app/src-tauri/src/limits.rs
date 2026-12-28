@@ -234,6 +234,15 @@ pub async fn limits_list() -> Result<LimitsReply, String> {
     client::query_limits().await.map_err(|e| e.to_string())
 }
 
+/// Mark the network in use as the user's own, or no longer. It limits nothing,
+/// so nobody has to approve it.
+#[tauri::command]
+pub async fn own_network_set(own: bool) -> Result<(), String> {
+    client::change_limits(&Request::SetOwnNetwork { own })
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// What a lockdown of the installed service cuts off now. Read from the system,
 /// so it is known with the service stopped or gone.
 #[tauri::command]

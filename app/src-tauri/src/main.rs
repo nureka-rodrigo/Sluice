@@ -130,6 +130,7 @@ fn main() {
             limits::limits_list,
             limits::limits_change,
             limits::lockdown_state,
+            limits::own_network_set,
             autostart::autostart_state,
             autostart::autostart_set,
             prefs::prefs_get,

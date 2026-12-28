@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createResource, createSignal, onMount, Show } from "solid-js";
 import { BedNote } from "../Bed";
 import { CupIcon } from "../icons";
+import { limits, refreshLimits } from "../limitsStore";
 import ListSettings from "../ListSettings";
 import { themeWords } from "../look/look";
 import { look, shown } from "../look/lookStore";
@@ -126,8 +127,34 @@ function Notifications() {
       <Notice setting="upload" kept="notify_upload" note="When an app sends far more than it usually does, and at least 100 MB in 10 minutes." />
       <Notice setting="system" kept="notify_system" note="When a DNS server, a proxy or a line in the hosts file appears that this PC has not had before." />
       <Notice setting="device" kept="notify_device" note={PLATFORM.privateNetwork} />
+      <Show when={PLATFORM.asksOwnNetwork}>
+        <OwnNetwork />
+      </Show>
       <Notice setting="weekly" kept="notify_weekly" note="Once a week, what you used last week and which apps used the most." />
     </Matter>
+  );
+}
+
+/** Which networks are the user's own. Only the one in use can be marked. */
+function OwnNetwork() {
+  const [trouble, setTrouble] = createSignal<string | null>(null);
+  const name = () => limits()?.network;
+  const mark = async (own: boolean) => {
+    setTrouble(null);
+    await invoke("own_network_set", { own }).catch(() => setTrouble("Could not change the setting."));
+    await refreshLimits();
+  };
+  return (
+    <One setting="device">
+      <Toggle
+        label="This is my own network"
+        note={name() ? `You are on ${name()} now. Leave this off where strangers come and go.` : "Join a network to mark it as your own."}
+        trouble={trouble()}
+        checked={limits()?.own_network === true}
+        disabled={typeof limits()?.own_network !== "boolean"}
+        onChange={(own) => void mark(own)}
+      />
+    </One>
   );
 }
 

@@ -306,6 +306,8 @@ export interface LimitsReply {
   profiles?: Profile[];
   /** The name of the network this PC is on. */
   network?: string | null;
+  /** Whether the user marked it as their own. `null` without a network, and on Windows, which marks them itself. */
+  own_network?: boolean | null;
   /** Programs are blocked when they first go online. */
   block_new?: boolean;
   /** Unix seconds from which they are, during the first day. */
