@@ -324,8 +324,9 @@ fn watch_dns(ebpf: &mut Ebpf) -> std::result::Result<(), String> {
         .attach(
             cgroup,
             CgroupSkbAttachType::Ingress,
-            // Beside those that others have there.
-            CgroupAttachMode::AllowMultiple,
+            // No flags, as the kernel refuses any here. It always attaches
+            // these beside the programs that others have there.
+            CgroupAttachMode::Single,
         )
         .map_err(|e| chain(&e))?;
     Ok(())

@@ -211,6 +211,8 @@ fn counts_match_what_was_sent() {
         });
     });
 
+    // A hook that could not be attached is only warned about.
+    tracing_subscriber::fmt().with_ansi(false).init();
     let mut capture = EbpfCapture::new().unwrap();
     let mut resolver = capture.resolver();
     let mut source = capture.connection_source().unwrap();
