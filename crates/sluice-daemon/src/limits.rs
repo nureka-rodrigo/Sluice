@@ -34,7 +34,11 @@ const REFUSED: &str = "This app cannot be limited.";
 const OUT_OF_RANGE: &str = "That cap is out of range.";
 const CAP: &str = "Could not change the upload cap.";
 pub const NEEDS_ADMIN: &str = "Changing limits needs administrator approval.";
-const FIREWALL: &str = "Could not change the firewall.";
+const FIREWALL: &str = if cfg!(windows) {
+    "Could not change the firewall."
+} else {
+    "Could not change the limits in the kernel."
+};
 const UNSAVED: &str = "Could not save the limit.";
 const LIFT_UNSAVED: &str = "The network is back, but this could not be saved.";
 /// Rows kept free of automatic blocks, so the user can still add limits.
@@ -1998,10 +2002,7 @@ mod tests {
     fn a_failed_firewall_change_stores_nothing() {
         let (limits, fake, _) = setup(true);
         fake.state().fail = true;
-        assert_eq!(
-            block(&limits, APP).unwrap_err(),
-            "Could not change the firewall."
-        );
+        assert_eq!(block(&limits, APP).unwrap_err(), FIREWALL);
         assert!(listed(&limits).is_empty());
     }
 

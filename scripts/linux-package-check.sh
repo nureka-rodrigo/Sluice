@@ -70,7 +70,7 @@ update_it
 state_is stopped "after an update while it was stopped"
 
 sudo sluiced start
-sudo sluiced limit block /usr/bin/curl
+sudo sluiced limit block /usr/bin/curl || fail "nothing can be blocked"
 if curl -s -m 5 -o /dev/null https://github.com; then fail "a blocked program is online"; fi
 remove_it
 curl -s -m 10 -o /dev/null https://github.com || fail "removing leaves a program blocked"

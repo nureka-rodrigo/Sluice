@@ -29,6 +29,8 @@ for _ in $(seq 30); do
   case $state in running | degraded) break ;; esac
   sleep 1
 done
+# Limits are kept there. systemd mounts it on a PC, but not in a container.
+docker exec sluice-fedora sh -c 'mountpoint -q /sys/fs/bpf || mount -t bpf -o mode=0700 bpf /sys/fs/bpf'
 echo "Fedora: $(docker exec sluice-fedora cat /etc/fedora-release), $state"
 
 docker exec -u tester -w /home/tester sluice-fedora /work/linux-package-check.sh /work/sluice.rpm
