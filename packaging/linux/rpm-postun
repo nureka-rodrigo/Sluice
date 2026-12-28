@@ -1,0 +1,6 @@
+#!/bin/sh
+# The history in /var/lib/sluice stays. There is no purge as on Debian.
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+fi
+exit 0
