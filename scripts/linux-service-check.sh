@@ -70,7 +70,10 @@ if online "${fetch[@]}"; then fail "stopping the service lifts a block"; fi
 sudo sluiced start
 online "${other[@]}" || fail "starting the service cuts everything off again"
 if online "${fetch[@]}"; then fail "starting the service lifts a block"; fi
+sudo sluiced limit cap /usr/bin/curl 125000
 sudo sluiced limit unblock /usr/bin/curl
+online "${fetch[@]}" || fail "a cap cuts a program off"
+sudo sluiced limit uncap /usr/bin/curl
 online "${fetch[@]}" || fail "a block cannot be lifted"
 if sudo test -e /sys/fs/bpf/sluice; then fail "something stays loaded without a limit"; fi
 
