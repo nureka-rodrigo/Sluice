@@ -8,8 +8,8 @@ version = 2
 yanked = "deny"
 # Remove an entry as soon as a fixed version can be used.
 ignore = [
-  # Must be settled before the first Linux package is released.
-  { id = "RUSTSEC-2026-0724", reason = "zbus 5 comes with tauri-plugin-single-instance, which does not accept the fixed 6.9 yet. Only Linux builds contain it, and none is released" },
+  # app/src-tauri/Cargo.toml asks for 5.19.1 at least, so an older one cannot come back.
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.1 has the fix (z-galaxy/zbus#2264), but the advisory names only 6.9 as fixed so far" },
 ]
 
 [licenses]
