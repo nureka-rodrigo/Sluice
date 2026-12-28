@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "targets": ["deb"],
+    "targets": ["deb", "rpm"],
     "category": "Utility",
     "shortDescription": "See and limit what each app sends and receives",
     "linux": {
@@ -17,6 +17,18 @@
         "postInstallScript": "../../packaging/linux/postinst",
         "preRemoveScript": "../../packaging/linux/prerm",
         "postRemoveScript": "../../packaging/linux/postrm"
+      },
+      "rpm": {
+        "depends": ["systemd", "/usr/bin/pkexec", "libssl.so.3()(64bit)", "xdg-utils"],
+        "files": {
+          "/usr/bin/sluiced": "../../target/release/sluiced",
+          "/usr/bin/sluice": "../../target/release/sluice",
+          "/usr/lib/systemd/system/sluiced.service": "../../packaging/linux/sluiced.service",
+          "/usr/share/polkit-1/actions/io.github.nureka-rodrigo.sluice.policy": "../../packaging/linux/sluice.policy"
+        },
+        "postInstallScript": "../../packaging/linux/rpm-post",
+        "preRemoveScript": "../../packaging/linux/rpm-preun",
+        "postRemoveScript": "../../packaging/linux/rpm-postun"
       }
     }
   }

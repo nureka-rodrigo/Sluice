@@ -1,0 +1,15 @@
+#!/bin/sh
+# $1 is how many versions are installed now: 1 the first time, 2 in an update.
+# An update leaves a service that the user switched off as it is.
+if [ "$1" = 1 ]; then
+  systemctl enable sluiced.service || true
+fi
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+  if [ "$1" = 1 ]; then
+    systemctl start sluiced.service || echo "Sluice: the service did not start. See: journalctl -u sluiced" >&2
+  else
+    systemctl try-restart sluiced.service || true
+  fi
+fi
+exit 0

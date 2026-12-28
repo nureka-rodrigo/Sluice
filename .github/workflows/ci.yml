@@ -137,6 +137,18 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
       - name: Run as a systemd service
         run: cargo build --locked -p sluice-daemon -p sluice-cli && ./scripts/linux-service-check.sh target/debug
+      # For the job on Fedora: what the app asks of rpm can only be tested there.
+      - name: Keep the app's tests
+        run: |
+          tests=$(cargo test --locked -p sluice-app --no-run --message-format=json |
+            jq -r 'select(.target.name? == "sluice-app" and .profile.test and .executable) | .executable')
+          strip -o app-tests "$tests"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sluice-app-tests
+          path: app-tests
+          if-no-files-found: error
+          retention-days: 1
 
   # Built on the oldest system that is supported, as programs do not run with
   # an older glibc than they were built with. The package is attached to the
@@ -170,6 +182,12 @@ jobs:
           path: target/release/bundle/deb/*.deb
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sluice-linux-rpm
+          path: target/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+          retention-days: 14
 
   linux-install:
     name: Linux package (install, update, remove)
@@ -187,6 +205,24 @@ jobs:
       - name: Install, update and remove
         run: ./scripts/linux-package-check.sh package/*.deb
 
+  linux-fedora:
+    name: Linux package (Fedora)
+    needs: [linux, linux-package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: sluice-linux-rpm
+          path: package
+      - uses: actions/download-artifact@v8
+        with:
+          name: sluice-app-tests
+          path: package
+      - name: Install, update and remove on Fedora
+        run: ./scripts/linux-fedora-check.sh package/*.rpm package/app-tests
+
   deny:
     name: Dependencies (cargo-deny)
     runs-on: ubuntu-latest
@@ -199,7 +235,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [windows, installer, linux, linux-package, linux-install, deny]
+    needs: [windows, installer, linux, linux-package, linux-install, linux-fedora, deny]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed
