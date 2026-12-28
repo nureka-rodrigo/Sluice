@@ -1,5 +1,5 @@
 // What the network is doing now: a picture of the last minute, and beside it the apps with their gates.
-import { createMemo, Show } from "solid-js";
+import { createMemo, lazy, Show } from "solid-js";
 import Bed from "../Bed";
 import CutOff from "../CutOff";
 import Facts from "../Facts";
@@ -21,6 +21,8 @@ import Rate from "../Rate";
 import { service } from "../serviceStore";
 import Stage, { table } from "../Stage";
 import { createHistory } from "../useHistory";
+
+const NowMap = lazy(() => import("../map/NowMap"));
 
 /** The headline speaks of these last seconds, in which this many bytes are nothing. */
 const RECENT_S = 10;
@@ -82,6 +84,7 @@ export default function Now() {
 
       <Stage
         scene={scene()}
+        map={(at) => <NowMap at={at} />}
         label="Apps"
         gates
         claims={claims()}

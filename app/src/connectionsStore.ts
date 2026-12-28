@@ -2,9 +2,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
-import { isServiceHost, type Proto, type SortKey, type Where } from "./connections";
+import { inCountry, isServiceHost, type Proto, type SortKey, type Where } from "./connections";
 import { connectionStream } from "./connectionsStream";
 import { connected } from "./liveStore";
+import { go } from "./place";
 import type { Connection, ConnectionsFrame } from "./types";
 
 // How the screen shows them. It lasts until the window closes.
@@ -12,6 +13,12 @@ export const [sorted, setSorted] = createSignal<{ key: SortKey; dir: "asc" | "de
 export const [where, setWhere] = createSignal<Where>("all");
 export const [proto, setProto] = createSignal<Proto>("all");
 export const [grouped, setGrouped] = createSignal(false);
+/** Opens the screen with nothing but what leads to one country. */
+export function showCountry(code: string): void {
+  setProto("all");
+  setWhere(inCountry(code));
+  go("connections");
+}
 /** The groups that are folded away under their header. */
 export const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());
 

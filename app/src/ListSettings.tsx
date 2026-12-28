@@ -17,7 +17,7 @@ export default function ListSettings() {
       <One setting="countries">
         <Row
           name={SETTINGS.countries.label}
-          note="Shows the country of each address. About 11 MB from GitHub, from the public-domain IPtoASN data."
+          note="Shows the country of each address, and fills the map. About 11 MB from GitHub, from the public-domain IPtoASN data."
           list={countryList}
         />
       </One>

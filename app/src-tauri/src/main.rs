@@ -15,6 +15,7 @@ mod ping;
 mod plan;
 mod popup;
 mod prefs;
+mod region;
 mod service;
 mod services;
 mod signature;
@@ -93,6 +94,7 @@ fn main() {
             ping::ping_host,
             services::service_names,
             lists::list_fetch,
+            region::home_country,
             wifi::wifi_status,
             wifi::wifi_check,
             wifi::wifi_set,

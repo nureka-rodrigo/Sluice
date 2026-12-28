@@ -20,6 +20,9 @@ import {
   toggleApp,
   visibleRows,
   whereCounts,
+  countryIn,
+  inCountry,
+  withCountry,
   type Filter,
 } from "./connections.ts";
 import { plainName } from "./names.ts";
@@ -165,6 +168,31 @@ test("each place says how many it would show under the other filters", () => {
   assert.deepEqual(whereCounts(rows, { ...ALL, where: "local" }), { all: 4, internet: 2, local: 1, listening: 1 }, "not under its own");
   assert.deepEqual(whereCounts(rows, { ...ALL, proto: "udp" }), { all: 1, internet: 1, local: 0, listening: 0 });
   assert.deepEqual(whereCounts(rows, { ...ALL, text: "nas" }), { all: 1, internet: 0, local: 1, listening: 0 });
+});
+
+test("one country can be picked, by its code and not by its name", () => {
+  const rows = [
+    conn({ name: "a", scope: "internet", country: "NE" }),
+    conn({ name: "b", scope: "internet", country: "NG" }),
+    conn({ name: "c", scope: "internet", country: "NE", state: "closed" }),
+    conn({ name: "d", scope: "internet" }),
+  ];
+  // What is typed would find Nigeria as well.
+  const q = { ...ALL, where: inCountry("NE") };
+  assert.deepEqual(filterConnections(rows, q).map((c) => c.name), ["a", "c"]);
+  assert.deepEqual(whereCounts(rows, q), { all: 3, internet: 3, local: 0, listening: 0, "in:NE": 1 });
+  assert.equal(whereCounts(rows, { ...ALL, where: inCountry("FR") })["in:FR"], 0);
+  assert.deepEqual([countryIn(q.where), countryIn("internet"), countryIn("all")], ["NE", null, null]);
+});
+
+test("rows get the country of their address, on the internet only", () => {
+  const countries = {
+    v4: { starts: [0], ends: [2 ** 32 - 1], codes: ["IE"] },
+    v6: { starts: [], ends: [], codes: [] },
+  };
+  const rows = [conn({ scope: "internet", remote_ip: "192.0.2.1" }), conn({ scope: "local", remote_ip: "192.168.1.2" }), conn({ remote_ip: null, scope: null })];
+  assert.deepEqual(withCountry(rows, countries).map((c) => c.country), ["IE", undefined, undefined]);
+  assert.equal(withCountry(rows, null), rows);
 });
 
 test("the title counts what is open, and for how many apps", () => {

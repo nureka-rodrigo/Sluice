@@ -212,6 +212,10 @@ export interface ScopeTotals {
 export interface TrafficHost {
   /** DNS name if one was seen, else the IP. */
   host: string;
+  /** The last address seen behind the name of an internet host. Null when `host` is the address, and for older history. */
+  ip: string | null;
+  /** Null where no connection accounted for the bytes. */
+  scope: "internet" | "local" | null;
   /** The app that moved the most bytes to it (empty when unknown). */
   top_app: string;
   top_app_name: string;

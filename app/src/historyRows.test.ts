@@ -13,9 +13,9 @@ const reply: Pick<TrafficReply, "apps" | "hosts" | "kinds"> = {
     { app: "", name: "Other", up: 1, down: 1 },
   ],
   hosts: [
-    { host: "www.example.com", top_app: "chrome.exe", top_app_name: "Chrome", up: 1, down: 9 },
-    { host: "update.example.net", top_app: svchost, top_app_name: "Host Process", up: 1, down: 8 },
-    { host: "10.0.0.2", top_app: "", top_app_name: "", up: 1, down: 1 },
+    { host: "www.example.com", ip: "203.0.113.1", scope: "internet" as const, top_app: "chrome.exe", top_app_name: "Chrome", up: 1, down: 9 },
+    { host: "update.example.net", ip: "203.0.113.2", scope: "internet" as const, top_app: svchost, top_app_name: "Host Process", up: 1, down: 8 },
+    { host: "10.0.0.2", ip: null, scope: "local" as const, top_app: "", top_app_name: "", up: 1, down: 1 },
   ],
   kinds: [{ kind: "Web", up: 2, down: 5 }],
 };
@@ -39,7 +39,7 @@ test("a host says which app it was mostly, and that it is on a list", () => {
 });
 
 test("traffic without a known host says so in plain words, and is still filtered by its own name", () => {
-  const none = { ...reply, hosts: [{ host: "(not attributed)", top_app: "chrome.exe", top_app_name: "Chrome", up: 1, down: 1 }] };
+  const none = { ...reply, hosts: [{ host: "(not attributed)", ip: null, scope: null, top_app: "chrome.exe", top_app_name: "Chrome", up: 1, down: 1 }] };
   assert.deepEqual(rowsOf(none, "hosts").map((r) => [r.key, r.name]), [["(not attributed)", "Host not known"]]);
 });
 
@@ -80,4 +80,27 @@ test("the line above the rows", () => {
   assert.equal(countText(0, "hosts", true), "No host matches");
   assert.equal(countText(0, "types", true), "No type of traffic matches");
   assert.equal(countText(0, "apps", false), "");
+});
+
+const v4 = (from: string, to: string) => [from, to].map((ip) => ip.split(".").reduce((n, p) => n * 256 + Number(p), 0));
+const [a, b] = v4("203.0.113.1", "203.0.113.1");
+const COUNTRIES = { v4: { starts: [a], ends: [b], codes: ["IE"] }, v6: { starts: [], ends: [], codes: [] } };
+
+test("countries are a list of their own, with what cannot be placed at its end", () => {
+  const rows = rowsOf(reply, "countries", undefined, COUNTRIES);
+  assert.deepEqual(rows.map((i) => [i.key, i.name, i.sub, i.down]), [["IE", "Ireland", "1 host", 9], ["", "Not known where", "", 8]]);
+  assert.deepEqual(rowsOf(reply, "countries"), [], "without the country list there is nothing to say");
+  assert.equal(countText(2, "countries", false), "2 countries");
+});
+
+test("a country is asked for by its hosts, always in the same order", () => {
+  const chip = { dim: "country" as const, key: "IE", label: "Ireland" };
+  const hostsIn = (code: string) => (code === "IE" ? ["b.example", "a.example"] : []);
+  assert.deepEqual(askedFor([chip], "apps", null, hostsIn).hosts, ["a.example", "b.example"]);
+  const own = { dim: "host" as const, key: "c.example", label: "c.example" };
+  assert.deepEqual(askedFor([chip, own], "apps", null, hostsIn).hosts, ["a.example", "b.example", "c.example"]);
+  // Nothing there in this time, which is not the same as no filter.
+  assert.deepEqual(askedFor([{ ...chip, key: "FR" }], "apps", null, hostsIn).hosts, [""]);
+  assert.deepEqual(askedFor([], "countries", ["IE"], hostsIn).hosts, ["a.example", "b.example"]);
+  assert.deepEqual(askedFor([own], "apps", null, hostsIn).hosts, ["c.example"]);
 });

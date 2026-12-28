@@ -9,8 +9,14 @@ material, each under its own licence. The full licence texts follow.
 | Ysabeau Office | Headline and figures (self-hosted, latin and extended latin) | SIL Open Font License 1.1 | https://github.com/CatharsisFonts/Ysabeau |
 | Geologica | Text (self-hosted, latin and extended latin) | SIL Open Font License 1.1 | https://github.com/monokromskriftforlag/geologisk |
 | Atkinson Hyperlegible Next | The "High legibility" font choice (self-hosted, latin and extended latin) | SIL Open Font License 1.1 | https://github.com/googlefonts/atkinson-hyperlegible-next |
+| Natural Earth, countries at 1:50m | The outlines of the world map | Public domain | https://www.naturalearthdata.com |
 
-The same texts are kept beside the fonts in the source tree, as
+The outlines of the world map (`app/src/map/world.json`) are made from
+Natural Earth, https://www.naturalearthdata.com, which is in the public
+domain. They are simplified, and show borders as Natural Earth draws them,
+by who controls a place. Sluice takes no position on any border.
+
+The texts of the font licences are kept beside the fonts in the source tree, as
 `app/src/assets/fonts/OFL-<font>.txt`.
 
 ## Ysabeau Office: SIL Open Font License 1.1

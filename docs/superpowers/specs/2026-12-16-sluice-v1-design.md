@@ -33,9 +33,10 @@ Standard PC users who use their PC regularly and want to see their real-time net
 - A polished GUI of its own character that feels native-fast, with themes and settings for how it looks (§8.0).
 - Per-app upload caps and a block toggle, with schedules, quotas, profiles and lockdown.
 - A tray icon, a data plan, alerts and a weekly summary.
+- A world map of the traffic, now and in the past (`2026-12-27-world-map-design.md`).
 - Windows 10/11 x64.
 
-v1 is what had shipped by 1.0.0. Everything else in this document is out of its scope *(user decision, 2026-12-27)*. Section 11 lists it.
+v1 is what had shipped by 1.0.0, and the world map. Everything else in this document is out of its scope *(user decisions, 2026-12-27)*. Section 11 lists it.
 
 ### Non-goals (v1)
 
@@ -43,7 +44,7 @@ v1 is what had shipped by 1.0.0. Everything else in this document is out of its 
 - macOS (needs Network Extension entitlements; revisit later).
 - Limiting by remote address. Limits match the program only.
 - Download caps. On Windows they need a driver, see section 5.
-- Priority mode for calls, ask to connect, the country map and a warning about a changed program.
+- Priority mode for calls, ask to connect and a warning about a changed program.
 - Deep packet inspection or logging of traffic content.
 - Cloud sync, accounts, telemetry.
 - ARM64 builds (file names already carry the architecture, so they can be added later without renaming).
@@ -62,8 +63,8 @@ v1 is what had shipped by 1.0.0. Everything else in this document is out of its 
 | Business model | Fully open source. Revenue from signed builds, support and donations. No licence keys in code |
 | Donations | Buy Me a Coffee: `https://buymeacoffee.com/nureka.rodrigo` (sponsor button via `.github/FUNDING.yml`, README section, a small "Support Sluice" link in Settings) |
 | Licence | GPL-3.0-only (WinDivert's LGPLv3 is compatible) |
-| Platforms | Windows 10/11 x64 first. Linux x64 follows after v1, monitoring first (`2026-12-27-linux-monitoring-design.md`) *(user decision, 2026-12-27)* |
-| v1 | What had shipped by 1.0.0: monitoring, connections, history, limiting (upload caps and block) and phases A to D as listed in section 11. No kernel driver *(user decision, 2026-12-27)* |
+| Platforms | Windows 10/11 x64 first. Linux x64 follows after v1 in phases, and is released once it has all that Windows has (`2026-12-28-linux-design.md`) *(user decision, 2026-12-28)* |
+| v1 | What had shipped by 1.0.0: monitoring, connections, history, limiting (upload caps and block) and phases A to D as listed in section 11. The world map as well. No kernel driver *(user decisions, 2026-12-27)* |
 | After v1 | Everything else, listed in section 11. No order is decided |
 | Footprint | `sluiced` idle with ~50 active apps: under 30 MB RAM, under 1% CPU. Closing the window destroys the webview; the tray stays light |
 | UI stack | Tauri 2 + SolidJS + TypeScript, with its own canvas drawing |
@@ -205,7 +206,7 @@ Until a part's data exists, it is hidden, not shown empty or faked.
 
 ### 8.1 Screens
 
-1. **Now:** the traffic of the last minute and the apps behind it, with a gate for each.
+1. **Now:** the traffic of the last minute and the apps behind it, with a gate for each. One of its pictures is a world map, which History has too (`2026-12-27-world-map-design.md`).
 2. **History:** the same picture from 5 minutes to a year, with filters, hosts, traffic types and export to CSV and JSON (§8.4).
 3. **Connections:** live list with remote host or IP, port, protocol, owning app and state. Host names come from Windows DNS events, with no reverse DNS lookups *(user decision, 2026-12-17)*. Countries come from an optional list. Ping lives here.
 4. **Limits:** every block, cap, time and amount, limit profiles, and blocking of new programs.
@@ -249,7 +250,7 @@ What it covers:
   - **Traffic type:** bytes per protocol or service (HTTPS, DNS, mDNS, SSDP and so on), from protocol and port.
   - Every row has a bar scaled to the largest row and shows its share of download and upload.
 - **WAN and LAN split:** bytes to the internet and bytes to the local network, shown separately.
-- **Countries (optional):** a map or list of traffic by country. It needs the opt-in, offline GeoIP database (rule 3) and stays off without it.
+- **Countries (optional):** a map and a list of traffic by country. They need the opt-in, offline country list (rule 3) and stay empty without it.
 
 What it needs underneath:
 
@@ -262,7 +263,7 @@ What it needs underneath:
 | Traffic type list | Protocol and port per flow, mapped to a service name | Connections (2), then History (3) |
 | WAN/LAN split | Classify the remote address. Loopback flows are dropped and never listed; Local means RFC 1918 private, link-local, multicast, broadcast, CGNAT `100.64.0.0/10`, IPv6 unique-local `fc00::/7` and IPv6 link-local `fe80::/10`; everything else is Internet | Connections (2) |
 | Filters | The same rollups, keyed by app, host and type | History (3) |
-| Countries | Opt-in GeoIP | After History |
+| Countries | Opt-in country list, and an address per host | World map |
 
 Design and decisions: `2026-12-18-traffic-analytics-design.md`. It builds in two PRs: rollups, lists and WAN/LAN first; the scrubber and filters second. History becomes the Traffic screen.
 
@@ -323,15 +324,15 @@ Estimates assume part-time work.
 | B. Deeper control | Lockdown button; profiles that switch by network; schedules; per-app quota with auto block or cap; blocking of new programs | Per item | Done. Designs `2026-12-22-schedules-design.md`, `2026-12-22-quota-design.md`, `2026-12-23-lockdown-design.md`, `2026-12-23-block-new-design.md` and `2026-12-23-profiles-design.md` |
 | C. Deeper insight | `svchost` split by service; click a spike to see the cause; countries (offline GeoIP, opt-in); ping and dropout log; per-app ping; JSON export; history in the CLI | Per item | Done. Designs `2026-12-23-service-names-design.md` and `2026-12-23-countries-design.md` |
 | D. Security watch | Unsigned program warning; DNS, proxy and hosts file change alerts; devices on the network with a new-device alert; look-alike Wi-Fi warning; marking of listed tracker and malware hosts (downloads opt-in, rule 3) | Per item | Done. Designs `2026-12-23-new-device-design.md`, `2026-12-23-blocklist-design.md` and `2026-12-23-wifi-design.md` |
-| Linux | Backends from section 6.2, packages. Design `2026-12-27-linux-monitoring-design.md` | Linux parity with Windows monitoring | In progress, after v1, monitoring first |
+| World map | A fifth picture on Now and History: countries shaded by traffic, live lines to those connected now, a list of countries. Design `2026-12-27-world-map-design.md` | Its numbers agree with Connections and History; footprint budget holds | In progress |
+| Linux | Backends from section 6.2, packages, in eight phases. Design `2026-12-28-linux-design.md` | Everything Windows has works on Linux. No release for any system before that | In progress, after v1 |
 
-**v1 is the phases marked Done above.** The rest comes after it, and none of it is needed to call v1 complete:
+**v1 is the phases marked Done above and the world map.** The rest comes after it, and none of it is needed to call v1 complete:
 
 - Linux.
 - Download caps, with the WinDivert driver that they need on Windows.
 - Priority mode for calls (was Game mode).
 - Ask to connect.
-- The country map.
 - A warning when a known program has changed.
 
 - **Not planned:** remote administration (it would open a LocalSystem service to the network), an own VPN or secure DNS (a different product), inspecting traffic content (already a non-goal).

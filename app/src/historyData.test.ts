@@ -153,12 +153,17 @@ const TRAFFIC: TrafficReply = {
   buckets: REPLY.buckets,
   apps: REPLY.apps,
   hosts: [
-    { host: "cdn.example.com", top_app: "C:\\a.exe", top_app_name: "A", up: 5, down: 500 },
-    { host: "=evil", top_app: "", top_app_name: "", up: 0, down: 1 },
+    { host: "cdn.example.com", ip: "203.0.113.9", scope: "internet", top_app: "C:\\a.exe", top_app_name: "A", up: 5, down: 500 },
+    { host: "=evil", ip: null, scope: null, top_app: "", top_app_name: "", up: 0, down: 1 },
   ],
   kinds: [{ kind: "HTTPS", up: 5, down: 500 }],
   scopes: { internet: { up: 5, down: 500 }, local: { up: 0, down: 0 }, unclassified: { up: 0, down: 1 } },
 };
+
+test("hosts go out as JSON without their address", () => {
+  const out = JSON.parse(viewJson(TRAFFIC, NO_FILTER));
+  assert.deepEqual(out.hosts[0], { host: "cdn.example.com", top_app: "C:\\a.exe", top_app_name: "A", up: 5, down: 500 });
+});
 
 test("a traffic reply adds up like a history reply", () => {
   assert.deepEqual(totals(TRAFFIC), { up: 30, down: 100 });

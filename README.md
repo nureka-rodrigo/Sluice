@@ -30,12 +30,17 @@ Every app is a stream, as thick as its traffic. The streams run to a wall, and e
   <img src="docs/images/table.webp" width="32%" alt="The same traffic as a table: the last minute, down, up and used today for each app">
 </p>
 
-- **Four pictures of the same traffic.** The river is one of them. Chart, Bars and Table are one click away, and Sluice remembers the one you like. Point at any moment for its exact numbers.
+- **Five pictures of the same traffic.** The river is one of them. Chart, Bars, Map and Table are one click away, and Sluice remembers the one you like. Point at any moment for its exact numbers.
+- **A world map.** Lines run from your country to every country something is connected to, as thick as the traffic, with the number of open connections at the end. Countries are darker the more moved today, or in the time you look at in History. Click one to see its connections, or its past traffic alone. It needs the country list below. A country is where an address is registered or routed, which is not always where the server stands.
 - **A page for every app.** Click an app for its speeds, what it used today and this month, who signed it, the hosts it talks to, its open connections, its alerts and its limit.
 - **Connections.** Every open TCP connection and UDP flow, with its app, host, port, state and speed. Search, sort, group by app, and look at the internet or your local network alone.
 - **Names for Windows services.** Windows runs many of them as `svchost`. Connections names each one by the services it runs, and keeps them apart.
-- **Countries and listed hosts.** Download the country list in Settings, and Connections shows where each address is. Download a list of ad and malware hosts, and Connections and History mark what is on it. Nothing is blocked. Both are looked up on your PC.
+- **Countries and listed hosts.** Download the country list, on the map or in Settings, and Sluice shows where each address is. Download a list of ad and malware hosts, and Connections and History mark what is on it. Nothing is blocked. Both are looked up on your PC.
 - **Ping.** Every connection to the internet has a **Ping** button that shows how far away its server is. Turn on **Watch the connection** to see your own ping, the pings lost and each dropout of the last day, with whether your router still answered.
+
+<p align="center">
+  <img src="docs/images/map.webp" width="66%" alt="The same traffic as a world map: lines from the United Kingdom to other countries, each with its number of open connections, and countries shaded by how much moved today">
+</p>
 
 ### Holds apps back
 
@@ -64,7 +69,7 @@ Windows asks for admin approval for each change, unless you switch off **Ask bef
   <img src="docs/images/history.webp" alt="The History screen: a month of traffic as a river, with the apps, how much each used, and the internet and the local network apart">
 </p>
 
-- **5 minutes to a year.** Usage by app, by remote host and by type of traffic, in the same four pictures, with the internet and your local network apart. Drag over the strip at the bottom to zoom, click an app, host or type to see it alone, and save what you see as CSV or JSON.
+- **5 minutes to a year.** Usage by app, by remote host, by country and by type of traffic, in the same five pictures, with the internet and your local network apart. Drag over the strip at the bottom to zoom, click an app, host, country or type to see it alone, and save what you see as CSV or JSON.
 - **What caused a spike.** Click a moment, and the list beside it shows the apps, hosts and types of traffic of just then.
 - **Long memory.** The last day minute by minute, the last 31 days hour by hour and the last 2 years day by day, in a local database.
 - **Data plan.** Set a monthly allowance, the day it resets and the hour. Sluice counts your internet use for the cycle, says when it will run out, and notifies you at 50%, 80% and 100%. Off until you switch it on.
