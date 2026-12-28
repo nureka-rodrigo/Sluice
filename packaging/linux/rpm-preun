@@ -1,0 +1,12 @@
+#!/bin/sh
+# $1 is how many versions stay: none when it is removed, 1 in an update, which
+# has restarted the service already.
+if [ "$1" = 0 ]; then
+  if [ -d /run/systemd/system ]; then
+    systemctl stop sluiced.service || true
+  fi
+  systemctl disable sluiced.service || true
+  # Limits stay in force without the service, so they are lifted here.
+  rm -rf /sys/fs/bpf/sluice /run/sluice
+fi
+exit 0

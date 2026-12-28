@@ -253,10 +253,15 @@ mod tests {
     #[test]
     fn a_program_of_this_system_is_told_from_one_of_our_own() {
         use crate::signature::Signature;
-        // Every system that CI has comes with this one.
-        let system = verify(std::path::Path::new("/usr/bin/apt-get"));
+        // One that this kind of system always has, and its package.
+        let (path, by) = if std::path::Path::new("/var/lib/dpkg/status").exists() {
+            ("/usr/bin/apt-get", "the package apt")
+        } else {
+            ("/usr/bin/rpm", "the package rpm")
+        };
+        let system = verify(std::path::Path::new(path));
         assert_eq!(system.signature, Signature::Signed, "{system:?}");
-        assert_eq!(system.by.as_deref(), Some("the package apt"));
+        assert_eq!(system.by.as_deref(), Some(by));
         let own = std::env::current_exe().unwrap();
         assert!(is_here(own.to_str().unwrap()));
         assert_eq!(verify(&own).signature, Signature::Unsigned);

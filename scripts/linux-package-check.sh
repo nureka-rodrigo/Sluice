@@ -1,11 +1,29 @@
 #!/usr/bin/env bash
-# Installs the .deb, checks what a user gets, updates it and removes it again.
+# Installs the .deb or the .rpm, checks what a user gets, updates it and removes it again.
 # For CI: it changes the system it runs on.
-# Usage: scripts/linux-package-check.sh <file.deb>
+# Usage: scripts/linux-package-check.sh <file.deb or file.rpm>
 set -euo pipefail
 
-deb=$(realpath "$1")
-if dpkg -s sluice > /dev/null 2>&1 || sudo test -e /var/lib/sluice; then
+package=$(realpath "$1")
+case $package in
+  *.deb)
+    show() { dpkg-deb --info "$package" && dpkg-deb --contents "$package"; }
+    install_it() { sudo apt-get install -y "$package"; }
+    update_it() { sudo dpkg -i "$package"; }
+    remove_it() { sudo apt-get remove -y sluice; }
+    ;;
+  *.rpm)
+    show() { rpm -qip --requires --scripts "$package" && rpm -qlp "$package"; }
+    install_it() { sudo dnf install -y "$package"; }
+    update_it() { sudo dnf reinstall -y "$package"; }
+    remove_it() { sudo dnf remove -y sluice; }
+    ;;
+  *)
+    echo "$package is neither a .deb nor a .rpm." >&2
+    exit 1
+    ;;
+esac
+if [ -e /usr/bin/sluiced ] || sudo test -e /var/lib/sluice; then
   echo "Sluice is on this machine already. This is only for one without it." >&2
   exit 1
 fi
@@ -25,10 +43,8 @@ answers() {
   [ -s answer.json ] || fail "$1: the service does not answer an ordinary user"
 }
 
-dpkg-deb --info "$deb"
-dpkg-deb --contents "$deb"
-
-sudo apt-get install -y "$deb"
+show
+install_it
 state_is running "after installing"
 answers "after installing"
 [ "$(systemctl is-enabled sluiced)" = enabled ] || fail "it would not start with the PC"
@@ -44,24 +60,27 @@ cat "$log"
 if grep -q panicked "$log"; then fail "the app panicked"; fi
 
 pid=$(systemctl show sluiced --property=MainPID --value)
-sudo dpkg -i "$deb"
+update_it
 state_is running "after an update"
 [ "$pid" != "$(systemctl show sluiced --property=MainPID --value)" ] || fail "the old service still runs after an update"
 answers "after an update"
 
 sudo sluiced stop
-sudo dpkg -i "$deb"
+update_it
 state_is stopped "after an update while it was stopped"
 
 sudo sluiced start
 sudo sluiced limit block /usr/bin/curl
 if curl -s -m 5 -o /dev/null https://github.com; then fail "a blocked program is online"; fi
-sudo apt-get remove -y sluice
+remove_it
 curl -s -m 10 -o /dev/null https://github.com || fail "removing leaves a program blocked"
 [ ! -e /usr/bin/sluiced ] || fail "removing leaves the service's program"
 if systemctl is-active --quiet sluiced; then fail "removing leaves the service running"; fi
 sudo test -s /var/lib/sluice/history.db || fail "removing deletes the history"
-sudo apt-get purge -y sluice
-if sudo test -e /var/lib/sluice; then fail "purging keeps the history"; fi
+# Only Debian's packages can be purged.
+if [[ $package = *.deb ]]; then
+  sudo apt-get purge -y sluice
+  if sudo test -e /var/lib/sluice; then fail "purging keeps the history"; fi
+fi
 rm -f answer.json "$log"
 echo "The package works."
