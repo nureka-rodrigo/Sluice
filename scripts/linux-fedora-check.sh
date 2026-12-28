@@ -34,5 +34,5 @@ docker exec sluice-fedora sh -c 'mountpoint -q /sys/fs/bpf || mount -t bpf -o mo
 echo "Fedora: $(docker exec sluice-fedora cat /etc/fedora-release), $state"
 
 docker exec -u tester -w /home/tester sluice-fedora /work/linux-package-check.sh /work/sluice.rpm
-# The libraries came with the package and stay, as other packages may.
+# The libraries that came with the package are still there.
 docker exec -u tester sluice-fedora /work/app-tests package:: --nocapture

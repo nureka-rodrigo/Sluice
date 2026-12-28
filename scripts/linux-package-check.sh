@@ -16,7 +16,8 @@ case $package in
     show() { rpm -qip --requires --scripts "$package" && rpm -qlp "$package"; }
     install_it() { sudo dnf install -y "$package"; }
     update_it() { sudo dnf reinstall -y "$package"; }
-    remove_it() { sudo dnf remove -y sluice; }
+    # Not what came with it, which linux-fedora-check.sh needs afterwards.
+    remove_it() { sudo dnf remove -y --setopt=clean_requirements_on_remove=False sluice; }
     ;;
   *)
     echo "$package is neither a .deb nor a .rpm." >&2
