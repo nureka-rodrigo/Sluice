@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.0](https://github.com/nureka-rodrigo/Sluice/compare/v1.2.0...v1.3.0) (2026-12-28)
+
+
+### Features
+
+* **app:** fit in with the Linux desktop ([#119](https://github.com/nureka-rodrigo/Sluice/issues/119)) ([359653d](https://github.com/nureka-rodrigo/Sluice/commit/359653d4b2533914e286de4438f4954cf6abacd6))
+* **app:** open on Linux and install from a .deb ([#115](https://github.com/nureka-rodrigo/Sluice/issues/115)) ([7992e96](https://github.com/nureka-rodrigo/Sluice/commit/7992e9661b19871a4e36657c950aa96ed5586b5d))
+* **app:** package Sluice as an .rpm for Fedora ([#125](https://github.com/nureka-rodrigo/Sluice/issues/125)) ([d93ada5](https://github.com/nureka-rodrigo/Sluice/commit/d93ada58e2536191e05b9241c93317faa01bcf40))
+* **app:** ping, Wi-Fi safety and package checks on Linux ([#122](https://github.com/nureka-rodrigo/Sluice/issues/122)) ([1307bf3](https://github.com/nureka-rodrigo/Sluice/commit/1307bf35bd04a8fe906beb8a12723c961a529c20))
+* **capture:** count traffic per app on Linux ([#112](https://github.com/nureka-rodrigo/Sluice/issues/112)) ([6c12a45](https://github.com/nureka-rodrigo/Sluice/commit/6c12a45b16b736ad88b7d4a29d6fdef0047f5c4b))
+* **limits:** block apps and cut everything off on Linux ([#120](https://github.com/nureka-rodrigo/Sluice/issues/120)) ([7fa5079](https://github.com/nureka-rodrigo/Sluice/commit/7fa507928cdb495dee01a2657b051530a3855730))
+* **limits:** cap uploads on Linux ([#121](https://github.com/nureka-rodrigo/Sluice/issues/121)) ([a6676fc](https://github.com/nureka-rodrigo/Sluice/commit/a6676fcf0b8056a83ed604c97784d6437b39bbc0))
+* **service:** run sluiced under systemd ([#113](https://github.com/nureka-rodrigo/Sluice/issues/113)) ([ad6b7ed](https://github.com/nureka-rodrigo/Sluice/commit/ad6b7edf9e630c03e79b1c4c51c1208ca50e9982))
+* **service:** watch settings and new devices on Linux ([#123](https://github.com/nureka-rodrigo/Sluice/issues/123)) ([ddab88e](https://github.com/nureka-rodrigo/Sluice/commit/ddab88e11573f9e1c15c963d34102b8c3f717a8c))
+
+
+### Bug Fixes
+
+* **app:** take the zbus version with the security fix ([#124](https://github.com/nureka-rodrigo/Sluice/issues/124)) ([63062eb](https://github.com/nureka-rodrigo/Sluice/commit/63062eb3b1a1ac0dac8a6794116e43a9e7f015ad))
+
 ## [1.2.0](https://github.com/nureka-rodrigo/Sluice/compare/v1.1.0...v1.2.0) (2026-12-27)
 
 
