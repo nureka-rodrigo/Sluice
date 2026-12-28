@@ -1,4 +1,4 @@
-// Cuts programs off from the network.
+// Cuts programs off from the network and caps their uploads.
 //
 // Each socket is marked with the program that made or connected it, as its
 // packets are not always sent and received by that process. The layouts of
@@ -18,6 +18,12 @@ char LICENSE[] SEC("license") = "GPL";
 #define AF_INET6 10
 #define IPPROTO_UDP 17
 #define IPPROTO_ICMPV6 58
+#define SOL_SOCKET 1
+#define SO_MAX_PACING_RATE 47
+#define NO_PACING 0xffffffff
+#define NS_PER_S 1000000000ULL
+// How far behind an app may be before its packets are refused.
+#define MAX_BEHIND_NS 200000000ULL
 // In every network namespace.
 #define LOOPBACK_IFINDEX 1
 
@@ -59,6 +65,7 @@ struct socket {
 	struct sock *sk;
 };
 
+struct tcp_sock;
 struct seq_file;
 
 struct bpf_iter_meta {
@@ -77,6 +84,11 @@ struct bpf_iter__task_file {
 	__bpf_md_ptr(struct file *, file);
 };
 
+struct bpf_iter__tcp {
+	__bpf_md_ptr(struct bpf_iter_meta *, meta);
+	__bpf_md_ptr(struct sock_common *, sk_common);
+};
+
 #pragma clang attribute pop
 
 // A file, whatever it is called. The generation tells files apart that have
@@ -87,20 +99,25 @@ struct program {
 	__u64 inode;
 };
 
-#define BLOCKED 1
+struct limit {
+	__u32 blocked;
+	// Which of APPS and QUEUES is its own.
+	__u32 app;
+};
 
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
 	__uint(max_entries, 8192);
 	__uint(map_flags, BPF_F_NO_PREALLOC);
 	__type(key, struct program);
-	__type(value, __u32);
+	__type(value, struct limit);
 } FILES SEC(".maps");
 
 // What the files are for. Only user space reads it, after a restart of the
 // service.
 struct app {
-	__u32 flags;
+	__u64 rate;
+	__u32 blocked;
 	__u32 length;
 	__u8 path[4096];
 };
@@ -112,6 +129,24 @@ struct {
 	__type(key, __u32);
 	__type(value, struct app);
 } APPS SEC(".maps");
+
+// All that an app uploads goes through one queue, however many processes and
+// connections it has.
+struct queue {
+	struct bpf_spin_lock lock;
+	__u32 unused;
+	// Bytes a second, or 0 for no cap.
+	__u64 rate;
+	// When a line of that speed would have sent all that went out so far.
+	__u64 empty_at;
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1024);
+	__type(key, __u32);
+	__type(value, struct queue);
+} QUEUES SEC(".maps");
 
 // Whether everything is cut off.
 struct {
@@ -128,6 +163,14 @@ struct {
 	__type(key, int);
 	__type(value, struct program);
 } OWNER SEC(".maps");
+
+// The connections that were slowed down here.
+struct {
+	__uint(type, BPF_MAP_TYPE_SK_STORAGE);
+	__uint(map_flags, BPF_F_NO_PREALLOC);
+	__type(key, int);
+	__type(value, __u32);
+} PACED SEC(".maps");
 
 static __always_inline bool file_id(struct file *file, struct program *to)
 {
@@ -160,9 +203,23 @@ static __always_inline bool locked_down(void)
 
 static __always_inline bool blocked(const struct program *program)
 {
-	__u32 *flags = bpf_map_lookup_elem(&FILES, program);
+	struct limit *limit = bpf_map_lookup_elem(&FILES, program);
 
-	return flags && (*flags & BLOCKED);
+	return limit && limit->blocked;
+}
+
+// Bytes a second, or 0 for no cap.
+static __always_inline __u32 rate_of(const struct program *program)
+{
+	struct limit *limit = bpf_map_lookup_elem(&FILES, program);
+	struct queue *queue;
+	__u32 app;
+
+	if (!limit)
+		return 0;
+	app = limit->app;
+	queue = bpf_map_lookup_elem(&QUEUES, &app);
+	return queue ? queue->rate : 0;
 }
 
 SEC("cgroup/sock_create")
@@ -253,8 +310,34 @@ static __always_inline bool keeps_address(struct __sk_buff *skb, bool out)
 	return v4 ? client == 68 && server == 67 : client == 546 && server == 547;
 }
 
+// 1 lets a packet go. 2 refuses it and says that the line is full, which is
+// not an error to the program that sent it.
+static __always_inline int queued(struct __sk_buff *skb, __u32 app)
+{
+	struct queue *queue = bpf_map_lookup_elem(&QUEUES, &app);
+	__u64 rate, now, cost;
+	bool pass;
+
+	if (!queue)
+		return 1;
+	rate = queue->rate;
+	if (!rate)
+		return 1;
+	cost = skb->len * NS_PER_S / rate;
+	now = bpf_ktime_get_ns();
+	bpf_spin_lock(&queue->lock);
+	if (queue->empty_at < now)
+		queue->empty_at = now;
+	pass = queue->empty_at - now < MAX_BEHIND_NS;
+	if (pass)
+		queue->empty_at += cost;
+	bpf_spin_unlock(&queue->lock);
+	return pass ? 1 : 2;
+}
+
 static __always_inline int packet(struct __sk_buff *skb, bool out)
 {
+	struct limit *limit;
 	struct program program;
 	struct program *owner;
 	struct bpf_sock *sk;
@@ -274,7 +357,12 @@ static __always_inline int packet(struct __sk_buff *skb, bool out)
 	if (!owner)
 		return 1;
 	program = *owner;
-	return !blocked(&program);
+	limit = bpf_map_lookup_elem(&FILES, &program);
+	if (!limit)
+		return 1;
+	if (limit->blocked)
+		return 0;
+	return out ? queued(skb, limit->app) : 1;
 }
 
 SEC("cgroup_skb/egress")
@@ -287,6 +375,31 @@ SEC("cgroup_skb/ingress")
 int receiving(struct __sk_buff *skb)
 {
 	return packet(skb, false);
+}
+
+// Spreads the packets of a new connection out, so that few are refused.
+SEC("sockops")
+int connected(struct bpf_sock_ops *ops)
+{
+	struct program program;
+	struct program *owner;
+	struct bpf_sock *sk;
+	__u32 rate;
+
+	if (ops->op != BPF_SOCK_OPS_ACTIVE_ESTABLISHED_CB &&
+	    ops->op != BPF_SOCK_OPS_PASSIVE_ESTABLISHED_CB)
+		return 1;
+	sk = ops->sk;
+	if (!sk)
+		return 1;
+	owner = bpf_sk_storage_get(&OWNER, sk, 0, 0);
+	if (!owner)
+		return 1;
+	program = *owner;
+	rate = rate_of(&program);
+	if (rate && !bpf_setsockopt(ops, SOL_SOCKET, SO_MAX_PACING_RATE, &rate, sizeof(rate)))
+		bpf_sk_storage_get(&PACED, sk, &rate, BPF_SK_STORAGE_GET_F_CREATE);
+	return 1;
 }
 
 struct record {
@@ -357,5 +470,39 @@ int open_sockets(struct bpf_iter__task_file *ctx)
 	owner = bpf_sk_storage_get(&OWNER, sk, &me, BPF_SK_STORAGE_GET_F_CREATE);
 	if (owner)
 		*owner = me;
+	return 0;
+}
+
+// The same for the connections that are open when a cap changes. One that was
+// never slowed down here is left as its program wants it.
+SEC("iter/tcp")
+int open_connections(struct bpf_iter__tcp *ctx)
+{
+	struct sock_common *sk = ctx->sk_common;
+	struct program program;
+	struct program *owner;
+	struct tcp_sock *tcp;
+	__u32 *paced;
+	__u32 rate;
+
+	if (!sk)
+		return 0;
+	tcp = bpf_skc_to_tcp_sock(sk);
+	if (!tcp)
+		return 0;
+	owner = bpf_sk_storage_get(&OWNER, tcp, 0, 0);
+	if (!owner)
+		return 0;
+	program = *owner;
+	rate = rate_of(&program);
+	paced = bpf_sk_storage_get(&PACED, tcp, &rate, rate ? BPF_SK_STORAGE_GET_F_CREATE : 0);
+	if (!paced)
+		return 0;
+	*paced = rate;
+	if (!rate) {
+		bpf_sk_storage_delete(&PACED, tcp);
+		rate = NO_PACING;
+	}
+	bpf_setsockopt(tcp, SOL_SOCKET, SO_MAX_PACING_RATE, &rate, sizeof(rate));
 	return 0;
 }

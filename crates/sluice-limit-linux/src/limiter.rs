@@ -1,6 +1,6 @@
 //! The rules, behind the [`Limiter`] the service uses.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -8,17 +8,16 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use sluice_core::{
-    AppId, AppInfo, AppResolver, Applied, Error, Limiter, LimiterCaps, Lockdown, Pid, Problems,
-    Result,
+    AppId, AppInfo, AppResolver, Applied, Limiter, LimiterCaps, Lockdown, Pid, Problems, Result,
 };
 use sluice_ipc::LOCKDOWN_MARK;
 
-use crate::kernel::{Kernel, Pins, Program, Rules};
+use crate::kernel::{Kernel, Pins, Program, Rule, Rules};
 
 /// The rules of the installed service.
 const GROUP: &str = "Sluice";
 
-/// How often the files of the blocked apps are looked for. An update puts a
+/// How often the files of the limited apps are looked for. An update puts a
 /// new one at the same path, and an AppImage has another one at each start.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
@@ -35,7 +34,7 @@ struct State {
     kernel: Option<Kernel>,
     /// The app of each process that has been seen running.
     apps: HashMap<(Pid, Program), String>,
-    /// The file at each blocked path.
+    /// The file at each limited path.
     files: HashMap<String, Program>,
     stamps: HashMap<String, Option<Stamp>>,
     /// Why the last change failed.
@@ -48,7 +47,7 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Blocks apps with eBPF programs on the root cgroup. Rules stay in force
+/// Blocks apps and caps their uploads with eBPF programs on the root cgroup. Rules stay in force
 /// when it is dropped.
 pub struct LinuxLimiter {
     state: Arc<Mutex<State>>,
@@ -88,7 +87,7 @@ impl LinuxLimiter {
             .name("sluice-limits".to_owned())
             .spawn(move || look_for_files(&weak));
         if let Err(e) = started {
-            tracing::warn!(error = %e, "updated apps may get around their block");
+            tracing::warn!(error = %e, "updated apps may get around their limit");
         }
         Self { state }
     }
@@ -98,6 +97,18 @@ impl LinuxLimiter {
         let mut rules = state.rules.clone();
         change(&mut rules);
         state.apply(rules)
+    }
+
+    fn change_app(&self, app: &AppId, change: impl FnOnce(&mut Rule)) -> Result<()> {
+        self.change(|rules| {
+            let mut rule = rules.apps.get(&app.0).copied().unwrap_or_default();
+            change(&mut rule);
+            if rule == Rule::default() {
+                rules.apps.remove(&app.0);
+            } else {
+                rules.apps.insert(app.0.clone(), rule);
+            }
+        })
     }
 }
 
@@ -151,7 +162,7 @@ fn look_for_files(state: &Weak<Mutex<State>>) {
         match state.look() {
             Ok(()) => state.look_failed = false,
             Err(e) if !state.look_failed => {
-                tracing::warn!(error = %e, "updated apps may get around their block");
+                tracing::warn!(error = %e, "updated apps may get around their limit");
                 state.look_failed = true;
             }
             Err(_) => {}
@@ -163,7 +174,7 @@ impl State {
     /// Puts `rules` in force, or leaves everything as it was.
     fn apply(&mut self, rules: Rules) -> Result<()> {
         let before = std::mem::replace(&mut self.rules, rules);
-        let done = self.enforce();
+        let done = self.enforce(&before);
         match &done {
             Ok(()) => {
                 self.problem = None;
@@ -172,7 +183,7 @@ impl State {
                 }
             }
             Err(e) => {
-                self.problem = Some(format!("This PC does not let Sluice cut apps off ({e})."));
+                self.problem = Some(format!("This PC does not let Sluice limit apps ({e})."));
                 self.rules = before;
                 // The same steps, so what was changed goes back.
                 if self.kernel.is_some() {
@@ -183,23 +194,40 @@ impl State {
         done
     }
 
-    fn enforce(&mut self) -> Result<()> {
+    /// `before` is in force now.
+    fn enforce(&mut self, before: &Rules) -> Result<()> {
+        // Connections keep their pace when the rest is gone, so a cap has to
+        // be lifted before that.
+        if !self.rules.is_empty() || before.has_caps() {
+            if self.kernel.is_none() || !self.pins.in_place() {
+                self.load(before)?;
+            }
+            self.write()?;
+        }
         if self.rules.is_empty() {
             self.pins.remove()?;
             self.kernel = None;
             self.apps.clear();
             self.files.clear();
             self.stamps.clear();
-            return Ok(());
         }
-        if self.kernel.is_some() && self.pins.in_place() {
-            return self.write();
-        }
-        self.kernel = Some(Kernel::load()?);
-        let done = self.write().and_then(|()| match &mut self.kernel {
-            Some(kernel) => kernel.install(&self.pins),
-            None => Ok(()),
+        Ok(())
+    }
+
+    /// Takes over from what an earlier service left, with the same rules, so
+    /// that it knows which connections those slowed down.
+    fn load(&mut self, before: &Rules) -> Result<()> {
+        let wanted = std::mem::replace(&mut self.rules, before.clone());
+        let done = Kernel::load().and_then(|kernel| {
+            self.kernel = Some(kernel);
+            self.stamps.clear();
+            self.write()?;
+            match &mut self.kernel {
+                Some(kernel) => kernel.install(&self.pins),
+                None => Ok(()),
+            }
         });
+        self.rules = wanted;
         if done.is_err() {
             self.kernel = None;
         }
@@ -208,44 +236,37 @@ impl State {
 
     fn write(&mut self) -> Result<()> {
         self.find_files()?;
-        let files = self.blocked_files();
-        let Some(kernel) = &mut self.kernel else {
-            return Ok(());
-        };
-        kernel.write_files(files)?;
-        kernel.write_apps(&self.rules.blocked)?;
-        kernel.set_lockdown(self.rules.lockdown)
+        if let Some(kernel) = &mut self.kernel {
+            kernel.write_apps(&self.rules.apps)?;
+            kernel.write_files(
+                &limited_files(&self.rules, &self.apps, &self.files),
+                &self.rules.apps,
+            )?;
+            kernel.set_lockdown(self.rules.lockdown)?;
+        }
+        Ok(())
     }
 
     /// Catches up with programs that were started or replaced.
     fn look(&mut self) -> Result<()> {
-        if self.rules.blocked.is_empty() || self.kernel.is_none() {
+        if self.rules.apps.is_empty() || self.kernel.is_none() {
             return Ok(());
         }
         self.find_files()?;
-        let files = self.blocked_files();
         match &mut self.kernel {
-            Some(kernel) => kernel.write_files(files),
+            Some(kernel) => kernel.write_files(
+                &limited_files(&self.rules, &self.apps, &self.files),
+                &self.rules.apps,
+            ),
             None => Ok(()),
         }
-    }
-
-    /// What to block for the rules: the file at each path, and what the
-    /// processes of these apps run, which can be another one.
-    fn blocked_files(&self) -> HashSet<Program> {
-        let running = self
-            .apps
-            .iter()
-            .filter(|(_, app)| self.rules.blocked.contains(*app))
-            .map(|((_, program), _)| *program);
-        running.chain(self.files.values().copied()).collect()
     }
 
     fn find_files(&mut self) -> Result<()> {
         let Some(kernel) = &mut self.kernel else {
             return Ok(());
         };
-        if self.rules.blocked.is_empty() {
+        if self.rules.apps.is_empty() {
             self.apps.clear();
             self.files.clear();
             self.stamps.clear();
@@ -265,8 +286,8 @@ impl State {
         }
         let stamps: HashMap<String, Option<Stamp>> = self
             .rules
-            .blocked
-            .iter()
+            .apps
+            .keys()
             .map(|path| (path.clone(), stamp(path)))
             .collect();
         if stamps != self.stamps {
@@ -282,30 +303,50 @@ fn stamp(path: &str) -> Option<Stamp> {
     Some((found.dev(), found.ino(), found.ctime(), found.ctime_nsec()))
 }
 
+/// What to limit for the rules: the file at each path, and what the processes
+/// of these apps run, which can be another one. Each with whether it is
+/// blocked and the app whose cap it has.
+fn limited_files<'a>(
+    rules: &'a Rules,
+    apps: &'a HashMap<(Pid, Program), String>,
+    files: &'a HashMap<String, Program>,
+) -> HashMap<Program, (bool, &'a str)> {
+    let running = apps.iter().map(|((_, program), path)| (*program, path));
+    let there = files.iter().map(|(path, program)| (*program, path));
+    let mut limited: HashMap<Program, (bool, &str)> = HashMap::new();
+    // One file can be that of two apps. The lower cap counts then.
+    let cap = |path: &str| {
+        let cap = rules.apps.get(path).and_then(|rule| rule.up_bps);
+        (cap.unwrap_or(u64::MAX), path.to_owned())
+    };
+    for (program, path) in running.chain(there) {
+        let Some(rule) = rules.apps.get(path) else {
+            continue;
+        };
+        let limit = limited.entry(program).or_insert((false, path));
+        limit.0 |= rule.blocked;
+        if cap(path) < cap(limit.1) {
+            limit.1 = path;
+        }
+    }
+    limited
+}
+
 impl Limiter for LinuxLimiter {
     fn capabilities(&self) -> LimiterCaps {
         LimiterCaps {
-            upload: false,
+            upload: true,
             download: false,
             block: true,
         }
     }
 
     fn set_block(&mut self, app: &AppId, blocked: bool) -> Result<()> {
-        self.change(|rules| {
-            if blocked {
-                rules.blocked.insert(app.0.clone());
-            } else {
-                rules.blocked.remove(&app.0);
-            }
-        })
+        self.change_app(app, |rule| rule.blocked = blocked)
     }
 
-    fn set_cap(&mut self, _app: &AppId, up_bps: Option<u64>) -> Result<()> {
-        match up_bps {
-            Some(_) => Err(Error::Unsupported("upload caps on Linux")),
-            None => Ok(()),
-        }
+    fn set_cap(&mut self, app: &AppId, up_bps: Option<u64>) -> Result<()> {
+        self.change_app(app, |rule| rule.up_bps = up_bps)
     }
 
     fn set_lockdown(&mut self, on: bool) -> Result<()> {
@@ -326,35 +367,37 @@ impl Limiter for LinuxLimiter {
     }
 
     fn remove(&mut self, app: &AppId) -> Result<()> {
-        self.set_block(app, false)
+        self.change_app(app, |rule| *rule = Rule::default())
     }
 
-    fn applied(&mut self, _caps: bool) -> Result<Vec<Applied>> {
+    fn applied(&mut self, caps: bool) -> Result<Vec<Applied>> {
         let state = lock(&self.state);
         if !state.pins.in_place() {
             return Ok(Vec::new());
         }
         Ok(state
             .rules
-            .blocked
+            .apps
             .iter()
-            .map(|path| Applied {
+            .map(|(path, rule)| Applied {
                 app: AppId(path.clone()),
-                blocked: true,
-                up_bps: None,
+                blocked: rule.blocked,
+                up_bps: rule.up_bps.filter(|_| caps),
             })
+            .filter(|applied| applied.blocked || applied.up_bps.is_some())
             .collect())
     }
 
     fn owned(&mut self) -> Result<Vec<AppId>> {
         let state = lock(&self.state);
-        Ok(state.rules.blocked.iter().cloned().map(AppId).collect())
+        Ok(state.rules.apps.keys().cloned().map(AppId).collect())
     }
 
-    fn problems(&mut self, _caps: bool) -> Problems {
+    fn problems(&mut self, caps: bool) -> Problems {
+        let problem = lock(&self.state).problem.clone();
         Problems {
-            block: lock(&self.state).problem.clone(),
-            cap: None,
+            cap: problem.clone().filter(|_| caps),
+            block: problem,
         }
     }
 }

@@ -1,5 +1,5 @@
-//! Two programs that talk to another network namespace, with one of them
-//! blocked by the real limiter. Needs root, changes the network setup of the
+//! Programs that talk to another network namespace, blocked and capped by the
+//! real limiter. Needs root, changes the network setup of the
 //! machine and cuts it off for some seconds, so it is ignored by default. CI
 //! runs it with `--ignored`.
 
@@ -12,7 +12,7 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sluice_core::{AppId, AppInfo, AppResolver, Applied, Limiter, Lockdown, Pid};
 use sluice_limit_linux::{lift_lockdown, LinuxLimiter};
@@ -23,6 +23,7 @@ const HERE: [&str; 2] = ["10.213.78.1/24", "fd21:4::1/64"];
 const THERE: [&str; 2] = ["10.213.78.2/24", "fd21:4::2/64"];
 const TCP_PORT: u16 = 7001;
 const UDP_PORT: u16 = 7002;
+const SINK_PORT: u16 = 7003;
 const PATIENCE: Duration = Duration::from_millis(700);
 
 /// Set for the programs that talk.
@@ -124,6 +125,27 @@ fn ask_self() -> std::io::Result<()> {
     ask(&mut stream)
 }
 
+/// Sends as much as it can, on this many connections, until the end.
+fn upload(connections: usize) -> std::io::Result<()> {
+    for _ in 0..connections {
+        let mut stream = TcpStream::connect(there(SINK_PORT)[0])?;
+        std::thread::spawn(move || while stream.write_all(&[0; 16 * 1024]).is_ok() {});
+    }
+    Ok(())
+}
+
+/// About 40 Mbps, as nothing tells it to slow down.
+fn upload_udp() -> std::io::Result<()> {
+    let socket = UdpSocket::bind("0.0.0.0:0")?;
+    std::thread::spawn(move || loop {
+        for _ in 0..5 {
+            let _ = socket.send_to(&[0; 1000], there(SINK_PORT)[0]);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    });
+    Ok(())
+}
+
 /// Not a test of its own: copies of this program run it, to be blocked. It
 /// does what it is told and says whether that worked.
 #[test]
@@ -144,6 +166,9 @@ fn child() {
             "udp4" => ask_udp(there(UDP_PORT)[0]),
             "udp6" => ask_udp(there(UDP_PORT)[1]),
             "self" => ask_self(),
+            "upload1" => upload(1),
+            "upload4" => upload(4),
+            "upload udp" => upload_udp(),
             other => panic!("{other}"),
         };
         match done {
@@ -347,4 +372,98 @@ fn a_blocked_program_is_cut_off_and_others_are_not() {
     mounted.is_online();
     assert!(!Path::new(PINS).exists(), "still loaded without a limit");
     assert!(limits.problems(true).block.is_none());
+}
+
+/// Megabits a second that leave for the other namespace, over 5 seconds.
+fn measured() -> f64 {
+    let sent = || {
+        let read = |what| {
+            let path = format!("/sys/class/net/{LINK}/statistics/tx_{what}");
+            let count: f64 = fs::read_to_string(path).unwrap().trim().parse().unwrap();
+            count
+        };
+        // Without the Ethernet header, which a cap does not count.
+        (Instant::now(), read("bytes") - 14.0 * read("packets"))
+    };
+    let (from, before) = sent();
+    std::thread::sleep(Duration::from_secs(5));
+    let (to, after) = sent();
+    (after - before) * 8.0 / 1e6 / (to - from).as_secs_f64()
+}
+
+#[track_caller]
+fn holds(what: &str, mbps: f64) {
+    // A new cap needs a moment to settle.
+    std::thread::sleep(Duration::from_secs(3));
+    let got = measured();
+    println!("{what}: {got:.2} of {mbps} Mbps");
+    assert!((got / mbps - 1.0).abs() <= 0.1, "{what}: {got:.2} Mbps");
+}
+
+#[test]
+#[ignore = "needs root; CI runs it with --ignored"]
+fn a_cap_holds_and_can_be_lifted() {
+    let net = Net::new();
+    // As far away as a server on the internet.
+    let netem = format!("-n {NAMESPACE} qdisc add dev eth0 root netem delay 20ms");
+    let done = Command::new("tc").args(netem.split(' ')).status().unwrap();
+    assert!(done.success());
+    net.serve(|ready| {
+        let listener = TcpListener::bind(there(SINK_PORT)[0]).unwrap();
+        let _udp = UdpSocket::bind(there(SINK_PORT)[0]).unwrap();
+        let echoes = TcpListener::bind(there(TCP_PORT)[0]).unwrap();
+        std::thread::spawn(move || {
+            for stream in echoes.incoming() {
+                std::thread::spawn(|| echo(stream.unwrap()));
+            }
+        });
+        ready.send(()).unwrap();
+        for stream in listener.incoming() {
+            std::thread::spawn(|| std::io::copy(&mut stream.unwrap(), &mut std::io::sink()));
+        }
+    });
+    let programs = Programs::new();
+    let path = programs.copy("capped");
+    let app = AppId(path.to_string_lossy().into_owned());
+    let mbps = |rate: u64| Some(rate * 125_000);
+    let mut limits = limiter();
+
+    let mut running = Talker::start(&path);
+    assert!(running.can("upload4"));
+    limits.set_cap(&app, mbps(5)).unwrap();
+    holds("4 open connections", 5.0);
+    limits.set_cap(&app, mbps(1)).unwrap();
+    holds("a lower cap", 1.0);
+    // By the next service, which did not slow them down itself.
+    drop(limits);
+    let mut limits = limiter();
+    let held = Applied {
+        app: app.clone(),
+        blocked: false,
+        up_bps: mbps(1),
+    };
+    assert_eq!(limits.applied(true).unwrap(), [held]);
+    limits.set_cap(&app, None).unwrap();
+    assert!(!Path::new(PINS).exists(), "still loaded without a limit");
+    std::thread::sleep(Duration::from_secs(2));
+    let free = measured();
+    println!("without a cap: {free:.2} Mbps");
+    assert!(free > 50.0, "still slow after the cap: {free:.2} Mbps");
+    drop(running);
+
+    limits.set_cap(&app, mbps(20)).unwrap();
+    let mut new = Talker::start(&path);
+    assert!(new.can("upload1"));
+    holds("a new connection", 20.0);
+    drop(new);
+    let mut udp = Talker::start(&path);
+    assert!(udp.can("upload udp"));
+    holds("UDP", 20.0);
+    // Both kinds hold for one app.
+    limits.set_block(&app, true).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    let blocked = measured();
+    assert!(blocked < 0.01, "a block lets {blocked:.2} Mbps through");
+    limits.set_block(&app, false).unwrap();
+    holds("UDP after a block", 20.0);
 }
