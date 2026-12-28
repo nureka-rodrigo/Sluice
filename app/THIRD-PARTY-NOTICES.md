@@ -9,6 +9,7 @@ material, each under its own licence. The full licence texts follow.
 | Ysabeau Office | Headline and figures (self-hosted, latin and extended latin) | SIL Open Font License 1.1 | https://github.com/CatharsisFonts/Ysabeau |
 | Geologica | Text (self-hosted, latin and extended latin) | SIL Open Font License 1.1 | https://github.com/monokromskriftforlag/geologisk |
 | Atkinson Hyperlegible Next | The "High legibility" font choice (self-hosted, latin and extended latin) | SIL Open Font License 1.1 | https://github.com/googlefonts/atkinson-hyperlegible-next |
+| libbpf, its headers for eBPF programs | Compiled into the service on Linux | BSD 2-Clause (or LGPL 2.1) | https://github.com/libbpf/libbpf |
 | Natural Earth, countries at 1:50m | The outlines of the world map | Public domain | https://www.naturalearthdata.com |
 
 The outlines of the world map (`app/src/map/world.json`) are made from
@@ -311,4 +312,32 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+## libbpf: BSD 2-Clause License
+
+```text
+Copyright (c) 2015 The Libbpf Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
 ```

@@ -47,6 +47,7 @@ answers() {
 show
 install_it
 state_is running "after installing"
+[ -s /usr/share/doc/sluice/copyright ] || [ -s /usr/share/licenses/sluice/LICENSE ] || fail "the licence is missing"
 answers "after installing"
 [ "$(systemctl is-enabled sluiced)" = enabled ] || fail "it would not start with the PC"
 pkaction --action-id io.github.nureka-rodrigo.sluice.change --verbose | grep -q '/usr/bin/sluiced' ||

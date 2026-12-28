@@ -27,16 +27,16 @@ body:
     validations:
       required: true
   - type: input
-    id: windows
+    id: system
     attributes:
-      label: Windows version
-      description: Run `winver`.
-      placeholder: Windows 11 24H2 (26100.xxxx)
+      label: System
+      description: On Windows, run `winver`. On Linux, name the distribution, the desktop and the kernel (`uname -r`).
+      placeholder: Windows 11 24H2 (26100.xxxx), or Ubuntu 24.04, GNOME, 6.8.0-xx
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
       label: Logs
-      description: Service logs or screenshots, if any. Remove anything private.
+      description: Service logs or screenshots, if any. On Linux, `journalctl -u sluiced -b` shows the logs of the service. Remove anything private.
       render: text

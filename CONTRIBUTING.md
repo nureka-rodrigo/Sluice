@@ -30,7 +30,22 @@ Thanks for helping. Sluice is licensed under GPL-3.0; by contributing you agree 
 
 `pnpm --filter sluice-app dev` shows the GUI in a browser at `http://localhost:1420`, with a made-up PC and no service. `?demo=stopped` and others in the address pick a state to look at. They are listed at the top of `app/src/demo/start.ts`.
 
-Linux support is being built in phases (`docs/superpowers/specs/2026-12-28-linux-design.md`). It builds there with `clang`, the headers of libbpf (`libbpf-dev` on Debian and Ubuntu, `libbpf-devel` on Fedora) and [what Tauri needs](https://v2.tauri.app/start/prerequisites/#linux). Run `sluiced` as root. Limits do not work on Linux yet, and neither do the ping log, the Wi-Fi watch and the check of publishers.
+## Getting set up (Linux)
+
+1. Install [rustup](https://rustup.rs) (stable), Node.js 22+, pnpm 10, `clang`, the headers of libbpf (`libbpf-dev` on Debian and Ubuntu, `libbpf-devel` on Fedora), and [what Tauri needs](https://v2.tauri.app/start/prerequisites/#linux).
+2. Clone, then:
+
+   ```sh
+   pnpm install
+   cargo build -p sluice-daemon -p sluice-cli
+   cargo test --workspace --exclude sluice-capture-win --exclude sluice-limit-win
+   sudo ./target/debug/sluiced      # the service, in a terminal of its own
+   pnpm app:dev                     # the GUI, as you
+   ```
+
+The tests that need root and real traffic are marked `ignored`. CI runs them, and `.github/workflows/ci.yml` shows how. To build the packages, run `cargo build --release -p sluice-daemon -p sluice-cli` and then `pnpm --filter sluice-app tauri build`.
+
+How Linux differs, and why, is in `docs/superpowers/specs/2026-12-28-linux-design.md`. What only reads text or bytes stays free of `cfg(target_os = "linux")`, so that its tests run on Windows too.
 
 ## Workflow
 

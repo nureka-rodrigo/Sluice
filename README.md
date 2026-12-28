@@ -9,7 +9,7 @@
 [![CI](https://github.com/nureka-rodrigo/Sluice/actions/workflows/ci.yml/badge.svg)](https://github.com/nureka-rodrigo/Sluice/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
-**See which app is using your connection, and shut the gate on it.** Sluice is a light, local, open-source network monitor and limiter for Windows, built in Rust.
+**See which app is using your connection, and shut the gate on it.** Sluice is a light, local, open-source network monitor and limiter for Windows and Linux, built in Rust.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/now-dark.webp">
@@ -18,9 +18,11 @@
 
 Every app is a stream, as thick as its traffic. The streams run to a wall, and each app has a gate in it. Click a gate to block the app, or drag it down to cap its uploads.
 
-[Download Sluice](https://github.com/nureka-rodrigo/Sluice/releases/latest) for Windows 10 or 11 (64-bit), then follow [the install steps](#install). It is free and needs no account.
+[Download Sluice](https://github.com/nureka-rodrigo/Sluice/releases/latest) for Windows 10 or 11, Ubuntu, Debian or Fedora (64-bit), then follow [the install steps](#install). It is free and needs no account.
 
 ## What it does
+
+What follows is for Windows. Linux has all of it, and [some things work in another way there](#on-linux).
 
 ### Shows what every app is doing
 
@@ -101,6 +103,16 @@ The log keeps every alert for 31 days. Each notification can be switched off, an
 - **As much motion as you want.** A flowing river, a calm one, or a picture that changes once a second. Speeds are in bits or bytes.
 - **Everything from the keyboard.** Press **Ctrl+K** to find any app, screen or setting. Sluice follows the contrast themes and the animation setting of Windows.
 
+### On Linux
+
+- **Limits.** Blocks and upload caps work in the kernel (eBPF) and leave your firewall rules alone. A block cuts open connections too. Limits hold while the service is stopped. After a restart of the PC they need the service, which starts with it. Each change asks for your password.
+- **Tray.** The icon shows where the desktop has room for one. Ubuntu does. GNOME on Debian and Fedora needs the AppIndicator extension, and without it closing the window quits Sluice. A click opens a menu, and **Quick look** in it opens the small window.
+- **Names for services.** Programs written in Python, Node, Java and the like are named by the systemd service they belong to.
+- **Who made a program.** There are no publishers' signatures. Sluice says which package, Snap or Flatpak a program is from, or that it is from none, or that its file has changed since it was installed.
+- **New devices.** Linux does not know which networks are private. Switch on **This is my own network** in Settings while you are on one. A device that is only reached over IPv6 is not noticed.
+- **Profiles and Wi-Fi.** Following the network, and the look-alike warning, need NetworkManager.
+- **Not limited:** Sluice itself, systemd, and the programs for the network, sign-in and passwords.
+
 ### Stays small and private
 
 <img src="docs/images/popup.webp" align="right" width="300" alt="The small window next to the clock: a short river, the five busiest apps with their gates, and a button that cuts everything off">
@@ -114,6 +126,8 @@ The log keeps every alert for 31 days. Each notification can be switched off, an
 - **Open source.** GPLv3. Read every line and build it yourself.
 
 ## Install
+
+On Linux, go to [Linux](#linux).
 
 **You need** Windows 10 or 11 (64-bit) and the permission to approve one administrator prompt.
 
@@ -147,6 +161,24 @@ Open **Settings**, then **Apps**, then **Installed apps**, find **Sluice** and c
 
 If you used the portable ZIP, open Sluice's **Settings** and choose **Uninstall** under **The service**, then delete the unpacked folder and `C:\Program Files\Sluice`.
 
+### Linux
+
+**You need** a 64-bit Intel or AMD PC with systemd: Ubuntu 22.04, Debian 12, a current Fedora, or newer. The kernel has to be 5.15 or later, with BTF and cgroup v2, which these have. If something is missing, the service says so in `journalctl -u sluiced` and stops.
+
+1. Download the package from the [latest release](https://github.com/nureka-rodrigo/Sluice/releases/latest): `Sluice_<version>_amd64.deb` for Ubuntu and Debian, `Sluice-<version>-1.x86_64.rpm` for Fedora.
+2. Install it from the folder it is in:
+
+   ```sh
+   sudo apt install ./Sluice_<version>_amd64.deb       # Ubuntu, Debian
+   sudo dnf install ./Sluice-<version>-1.x86_64.rpm    # Fedora
+   ```
+
+3. Open **Sluice** from your apps. The service runs already, and starts with the PC.
+
+**Update** by installing the newer package in the same way. **Remove** Sluice with `sudo apt remove sluice` or `sudo dnf remove sluice`, which lifts every limit and keeps your history in `/var/lib/sluice`. `sudo apt purge sluice` deletes the history too. On Fedora, delete that folder.
+
+The package for Fedora is checked in a container by CI, and has not been tried by hand on a Fedora PC.
+
 ### Verify your download
 
 The downloads are **not code signed**, so check them. Each release has a `SHA256SUMS.txt` and build attestations.
@@ -159,7 +191,7 @@ gh attestation verify .\Sluice_<version>_x64-setup.exe --repo nureka-rodrigo/Slu
 # proves the file was built by this repository's release workflow (needs the GitHub CLI)
 ```
 
-Do the same for the ZIP if you use it.
+Do the same for the ZIP if you use it. On Linux, `sha256sum` prints the hash of a package, and `gh attestation verify` works in the same way.
 
 ## Build from source
 
@@ -176,7 +208,7 @@ pnpm app:dev                   # GUI only, for a service that already runs
 pnpm --filter sluice-app dev   # the GUI in a browser with made-up data, at http://localhost:1420
 ```
 
-To build the same installer and portable ZIP the releases use, run `scripts\package-release.ps1`. It writes them to `target\release\dist`.
+To build the same installer and portable ZIP the releases use, run `scripts\package-release.ps1`. It writes them to `target\release\dist`. For Linux, see [CONTRIBUTING.md](CONTRIBUTING.md#getting-set-up-linux).
 
 <details>
 <summary>Repository layout</summary>
@@ -187,10 +219,12 @@ crates/sluice-store         SQLite history and rollups
 crates/sluice-ipc           daemon <-> client protocol
 crates/sluice-capture-win   ETW + Win32 connection tables
 crates/sluice-limit-win     blocking with Windows Firewall, upload caps with Windows QoS
-crates/sluice-*-linux       Linux backends (in progress, not released)
+crates/sluice-capture-linux eBPF + /proc
+crates/sluice-limit-linux   blocking and upload caps with eBPF
 crates/sluice-daemon        sluiced, the privileged service
 crates/sluice-cli           sluice, scriptable CLI with JSON output
 app/                        Tauri 2 + SolidJS desktop app
+packaging/linux/            the systemd service and the install scripts of the packages
 docs/                       maintainer notes and design docs
 ```
 
