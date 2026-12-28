@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { LINUX } from "./platform.ts";
 import { bannerFor, type Action } from "./serviceBanner.ts";
 import type { DaemonStatus, Elevated, ServiceState } from "./types";
 
@@ -144,4 +145,13 @@ test("no banner text contains a semicolon", () => {
       }
     }
   }
+});
+
+test("where a package brings the service, nothing here offers to install it", () => {
+  const on = (status: DaemonStatus, service: ServiceState, last: { action: Action; result: Elevated } | null = null) =>
+    bannerFor({ status, service, busy: null, last }, LINUX);
+  assert.deepEqual(on(NOT_RUNNING, "not_installed"), { text: LINUX.notInstalled, action: null });
+  assert.deepEqual(on(MISMATCH, "running"), { text: LINUX.older, action: null });
+  assert.equal(on(NOT_RUNNING, "stopped")?.action?.kind, "start");
+  assert.deepEqual(on(NOT_RUNNING, "stopped", { action: "start", result: { result: "no_daemon_exe" } }), { text: LINUX.noDaemon, action: null });
 });

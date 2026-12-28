@@ -1,5 +1,6 @@
 // What the Settings screen says and offers. No Solid or Tauri imports, so
 // Node's type stripping can run the tests without a bundler.
+import { PLATFORM } from "./platform.ts";
 import type { Elevated, ElevatedAction, ServiceState } from "./types";
 
 /** A button on the Service card. Repair and Set up both run `sluiced setup`. */
@@ -7,9 +8,6 @@ export type ServiceAction = "setup" | "start" | "stop" | "repair" | "uninstall";
 
 /** How far back History goes, and how finely. Mirrors the `traffic_*` tables in sluice-store (`traffic.rs`). */
 export const RETENTION_TEXT = "Sluice keeps the last day by the minute, the last 31 days by the hour and the last 2 years by the day.";
-
-/** Where history lives. It is locked to administrators, so this is shown as text, not a link. */
-export const DATA_FOLDER_TEXT = "%ProgramData%\\Sluice";
 
 /** Under the sign-in switch: what signing in does with the tray switch as it is. */
 export function startupNote(keepInTray: boolean): string {
@@ -24,8 +22,16 @@ export function uninstallText(limited: boolean): string {
   return `Nothing is measured until you set it up again${limited ? ", and all your limits are lifted" : ""}.`;
 }
 
-/** The service state in words, and the buttons that fit it. Pending and unknown states offer none. */
-export function serviceCard(state: ServiceState | null): { label: string; actions: ServiceAction[] } {
+/**
+ * The service state in words, and the buttons that fit it. Pending and unknown states offer none, and
+ * where a package brings the service there is nothing to install, repair or remove here.
+ */
+export function serviceCard(state: ServiceState | null, os = PLATFORM): { label: string; actions: ServiceAction[] } {
+  const card = cardOf(state);
+  return os.packaged ? { ...card, actions: card.actions.filter((a) => a === "start" || a === "stop") } : card;
+}
+
+function cardOf(state: ServiceState | null): { label: string; actions: ServiceAction[] } {
   switch (state) {
     case "not_installed":
       return { label: "Not installed", actions: ["setup"] };
@@ -78,7 +84,7 @@ export function actionLabel(action: ServiceAction): string {
 }
 
 /** What to tell the user after a run, or `null` when it worked. */
-export function resultText(action: ServiceAction, result: Elevated): string | null {
+export function resultText(action: ServiceAction, result: Elevated, os = PLATFORM): string | null {
   switch (result.result) {
     case "done":
       return null;
@@ -86,9 +92,9 @@ export function resultText(action: ServiceAction, result: Elevated): string | nu
       return `${LABELS[action]} was cancelled.`;
     case "failed": {
       const word = elevatedAction(action, false);
-      return `${LABELS[action]} failed (code ${result.code}). Run sluiced ${word} from an administrator terminal to see why.`;
+      return `${LABELS[action]} failed (code ${result.code}). ${os.byHand(word)}`;
     }
     case "no_daemon_exe":
-      return "Sluice cannot find sluiced.exe.";
+      return os.noDaemon;
   }
 }

@@ -8,6 +8,7 @@ use crate::prefs::PrefsState;
 /// The Run key: programs listed here start when this user signs in.
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// The value's name.
+#[cfg_attr(not(windows), allow(dead_code))]
 const VALUE: &str = "Sluice";
 
 /// The text stored for `exe`: its path in double quotes, so a path with

@@ -4,6 +4,7 @@ import { keepFocus } from "./focus";
 import { ServiceIcon } from "./icons";
 import { STOPPED_NOTE } from "./limits";
 import { hasRules } from "./limitsStore";
+import { PLATFORM } from "./platform";
 import Question from "./Question";
 import { act, busy, last, service, serviceNote } from "./serviceStore";
 import { actionLabel, elevatedAction, resultText, serviceCard, uninstallText, type ServiceAction } from "./settings";
@@ -57,7 +58,7 @@ export default function ServicePane() {
           </For>
         </div>
       </Show>
-      <p class="service__ended" role="status">{busy() !== null ? "Waiting for Windows." : ended()}</p>
+      <p class="service__ended" role="status">{busy() !== null ? PLATFORM.waiting : ended()}</p>
       <Show when={hasRules()}>
         <p class="note">{STOPPED_NOTE}</p>
       </Show>

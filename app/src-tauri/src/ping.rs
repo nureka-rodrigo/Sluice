@@ -32,6 +32,7 @@ const SAVE_SECS: i64 = 300;
 
 /// What is on the way to the internet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum Route {
     Router(Ipv4Addr),
     /// A way out with no router to ping, as on some VPNs.

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 /// A per-user service carries its session's suffix, as in `Clipboard_4f2a1`.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn without_suffix(name: &str) -> &str {
     match name.rsplit_once('_') {
         Some((stem, end)) if end.len() >= 4 && end.bytes().all(|b| b.is_ascii_hexdigit()) => stem,

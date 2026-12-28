@@ -1,5 +1,6 @@
 // How Sluice looks: what the user picked, where it is kept, and what it comes down to on this PC.
 // No Solid, DOM or Tauri imports, so Node can run the tests. The signal is in lookStore.ts.
+import { PLATFORM } from "../platform.ts";
 import { isHex } from "./colour.ts";
 import { ownPalette } from "./own.ts";
 import { colours, OWN_START, THEMES, themeOf, type Colours, type Mode, type Palette } from "./themes.ts";
@@ -67,8 +68,8 @@ const same = (name: string, family: string, displayScale: number): Font => ({ na
 export const FONTS: Record<string, Font> = {
   sluice: { name: "Sluice", text: `"Geologica", ${SANS}`, display: `"Ysabeau Office", ${SANS}`, displayScale: 1 },
   windows: {
-    name: "Windows",
-    text: `"Segoe UI Variable Text", ${SANS}`,
+    name: PLATFORM.fontName,
+    text: `${PLATFORM.font}, ${SANS}`,
     display: `"Segoe UI Variable Display", ${SANS}`,
     displayScale: 0.86,
   },
@@ -112,7 +113,7 @@ const oneOf = <T extends string>(all: readonly T[], v: unknown, other: T): T => 
 /** The colours of a look, in words. */
 export function themeWords(look: Look): string {
   const theme = look.theme === "own" ? "Your own colours" : themeOf(look.theme).name;
-  return `${theme}, ${look.mode === "windows" ? "light or dark as in Windows" : look.mode}`;
+  return `${theme}, ${look.mode === "windows" ? PLATFORM.lightDark : look.mode}`;
 }
 
 function sizeOf(v: unknown): number {

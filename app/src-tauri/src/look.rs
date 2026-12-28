@@ -113,6 +113,7 @@ pub fn light_taskbar() -> bool {
 
 /// What the title bar is painted with.
 #[derive(Deserialize, Clone, Copy, Debug)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub struct Tint {
     water: Rgb,
     ink: Rgb,

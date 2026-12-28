@@ -10,6 +10,7 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum Signature {
     Signed,
     Unsigned,

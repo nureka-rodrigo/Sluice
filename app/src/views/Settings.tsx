@@ -13,7 +13,8 @@ import PlanSettings from "../PlanSettings";
 import { keepInTray, prefs, prefsTrouble, readPrefs, saveNotify, type Notify } from "../prefsStore";
 import ServicePane from "../ServicePane";
 import { BESIDE, SETTINGS, type SettingId } from "../settingList";
-import { DATA_FOLDER_TEXT, RETENTION_TEXT, startupNote, TRAY_HELPER } from "../settings";
+import { PLATFORM } from "../platform";
+import { RETENTION_TEXT, startupNote, TRAY_HELPER } from "../settings";
 import Split, { Pane, Sign } from "../Split";
 import ThemePicture from "../ThemePicture";
 import { showToast } from "../toastStore";
@@ -61,7 +62,7 @@ export default function Settings() {
         <ListSettings />
         <Matter title="Your history" setting="kept">
           <p class="note">
-            {RETENTION_TEXT} It stays on this PC, in {DATA_FOLDER_TEXT}, which only administrators can open.
+            {RETENTION_TEXT} It stays on this PC, in {PLATFORM.dataFolder}, which {PLATFORM.dataReaders} can open.
           </p>
         </Matter>
         <Updates />
@@ -116,13 +117,13 @@ function Notifications() {
   return (
     <Matter title="Notifications" setting="notifications">
       <p class="note">
-        Windows shows these while Sluice is open or next to the clock. The log has every alert, whatever is chosen here.
+        {PLATFORM.Desktop} shows these while Sluice is open or next to the clock. The log has every alert, whatever is chosen here.
         <Show when={prefsTrouble("notify")}>{(t) => <strong role="status"> {t()}</strong>}</Show>
       </p>
       <Notice setting="new_app" kept="notify_new_app" note="When a program uses the internet for the first time." />
       <Notice setting="upload" kept="notify_upload" note="When an app sends far more than it usually does, and at least 100 MB in 10 minutes." />
       <Notice setting="system" kept="notify_system" note="When a DNS server, a proxy or a line in the hosts file appears that this PC has not had before." />
-      <Notice setting="device" kept="notify_device" note="On a network that Windows marks as private, once Sluice has learnt what is on it." />
+      <Notice setting="device" kept="notify_device" note={PLATFORM.privateNetwork} />
       <Notice setting="weekly" kept="notify_weekly" note="Once a week, what you used last week and which apps used the most." />
     </Matter>
   );
