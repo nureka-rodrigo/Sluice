@@ -555,6 +555,8 @@ export function createPc(options: { now: number; scene?: Scene }) {
         return traffic(args.query);
       case "limits_list": return limitsReply(ms);
       case "limits_change": return change(args.change, ms);
+      // The made-up PC runs Windows, which marks networks itself.
+      case "own_network_set": return null;
       case "lockdown_state": return lockdown ? "on" : "off";
       case "alerts_list": return alerts.map((a) => ({ ...a }));
       case "alerts_muted": return muted;

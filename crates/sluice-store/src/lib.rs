@@ -25,6 +25,7 @@ pub use traffic::{
     MAX_STREAMS, OTHER_HOSTS, UNATTRIBUTED,
 };
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -205,6 +206,8 @@ CREATE TABLE IF NOT EXISTS known_programs (
 
 /// The `settings` key for asking for admin approval to change limits.
 const LIMIT_PROMPT: &str = "limit_prompt";
+/// Followed by a network's id.
+const OWN_NETWORK: &str = "own_network:";
 const LOCKDOWN: &str = "lockdown";
 pub(crate) const BLOCK_NEW: &str = "block_new";
 
@@ -449,6 +452,30 @@ impl Store {
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
             params![LIMIT_PROMPT, if on { "on" } else { "off" }],
         )?;
+        Ok(())
+    }
+
+    /// The ids of the networks that the user calls their own.
+    pub fn own_networks(&self) -> Result<HashSet<String>> {
+        let mut read = self
+            .conn
+            .prepare_cached("SELECT key FROM settings WHERE substr(key, 1, length(?1)) = ?1")?;
+        let keys = read.query_map(params![OWN_NETWORK], |r| r.get::<_, String>(0))?;
+        keys.map(|key| Ok(key?[OWN_NETWORK.len()..].to_owned()))
+            .collect()
+    }
+
+    pub fn set_own_network(&self, id: &str, own: bool) -> Result<()> {
+        let key = format!("{OWN_NETWORK}{id}");
+        if own {
+            self.conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, 'on')",
+                params![key],
+            )?;
+        } else {
+            self.conn
+                .execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        }
         Ok(())
     }
 
@@ -1259,5 +1286,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!((usage.buckets[0].up, usage.buckets[0].down), (3, 30));
+    }
+
+    #[test]
+    fn a_network_is_the_users_own_until_it_is_unmarked() {
+        let s = Store::open_in_memory().unwrap();
+        s.set_lockdown(true).unwrap();
+        assert!(s.own_networks().unwrap().is_empty());
+        for id in ["5b1f", "77aa", "5b1f"] {
+            s.set_own_network(id, true).unwrap();
+        }
+        assert_eq!(
+            s.own_networks().unwrap(),
+            ["5b1f", "77aa"].map(String::from).into()
+        );
+        s.set_own_network("5b1f", false).unwrap();
+        assert_eq!(s.own_networks().unwrap(), ["77aa".to_owned()].into());
     }
 }

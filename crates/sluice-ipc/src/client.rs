@@ -704,6 +704,7 @@ mod tests {
         let reply = LimitsReply {
             profiles: Vec::new(),
             network: None,
+            own_network: None,
             rules: Vec::new(),
             block_new: false,
             block_new_from: None,
