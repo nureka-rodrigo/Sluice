@@ -142,6 +142,34 @@ impl Pins {
             .map_err(|e| failed("open the rules", &e))
     }
 
+    /// Empties the current rules. The kernel lets go of a program some time
+    /// after its pin is gone, and until then it would still cut apps off.
+    fn empty(&self) -> Result<()> {
+        self.end_lockdown()?;
+        let wrong = |e| failed("empty the rules", &e);
+        let mut files: HashMap<_, Program, u32> =
+            HashMap::try_from(self.map("files")?).map_err(wrong)?;
+        let blocked: Vec<Program> = files
+            .keys()
+            .map(|k| k.map_err(wrong))
+            .collect::<Result<_>>()?;
+        for file in blocked {
+            files.remove(&file).map_err(wrong)?;
+        }
+        Ok(())
+    }
+
+    /// Takes the current rules away. Failing to empty them only means that
+    /// they end a moment later.
+    fn remove_current(&self) {
+        if self.in_place() {
+            if let Err(e) = self.empty() {
+                tracing::debug!(error = %e, "the old limits end a moment later");
+            }
+        }
+        let _ = fs::remove_dir_all(self.current());
+    }
+
     fn lockdown(&self) -> Result<Array<MapData, u32>> {
         Array::try_from(self.map("lockdown")?).map_err(|e| failed("open the rules", &e))
     }
@@ -158,6 +186,7 @@ impl Pins {
 
     /// Lifts everything.
     pub fn remove(&self) -> Result<()> {
+        self.remove_current();
         match fs::remove_dir_all(&self.folder) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 Err(failed("remove the rules", &e))
@@ -229,7 +258,7 @@ impl Kernel {
         let done = self.pin_to(&next).and_then(|()| {
             // Only now, as no socket may be made between the two.
             self.run("open_sockets")?;
-            let _ = fs::remove_dir_all(pins.current());
+            pins.remove_current();
             fs::rename(&next, pins.current()).map_err(|e| failed("keep the rules", &e))
         });
         if done.is_err() {
