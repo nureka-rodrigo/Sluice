@@ -20,6 +20,7 @@ import { blockList } from "./listsStore";
 import { connected, snap } from "./liveStore";
 import { plainName } from "./names";
 import { closeApp, go, lookOpen, screen, setQuery } from "./place";
+import { PLATFORM } from "./platform";
 import Rate from "./Rate";
 import { hostItems, markListed, type Chip } from "./trafficData";
 import type { Connection, HistoryQuery, Publisher } from "./types";
@@ -113,7 +114,7 @@ export default function AppPage(props: { app: string; name: string }) {
           <h2 class="about__name">{name}</h2>
           <Show when={signature()}>
             {(s) => (
-              <Show when={s().note} fallback={<Show when={s().by}><p class="about__by">Signed by {s().by}</p></Show>}>
+              <Show when={s().note} fallback={<Show when={s().by}><p class="about__by">{PLATFORM.madeBy(s().by!)}</p></Show>}>
                 <p class="about__by about__by--warn">
                   <WarningIcon size={17} />
                   {s().note}

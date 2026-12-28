@@ -323,6 +323,13 @@ test("a held order keeps every row where it is", () => {
   assert.deepEqual(holdOrder([], ["a"]), ["a"]);
 });
 
+test("on Linux the programs that run others are named by their services", () => {
+  const row = (app: string, pid: number) => conn({ app, name: "x", pid });
+  const rows = [row("/usr/bin/python3.12", 4), row("/usr/bin/node", 5), row("/usr/bin/pythonista", 6), row("/usr/bin/curl", 7)];
+  const named = nameServices(rows, new Map([[4, ["fail2ban"]], [5, []], [6, ["a"]], [7, ["b"]]]));
+  assert.deepEqual(named.map((c) => c.name), ["fail2ban", "x", "x", "x"]);
+});
+
 test("svchost rows are named by their services and grouped by process", () => {
   const svchost = "c:\\windows\\system32\\svchost.exe";
   const rows = [

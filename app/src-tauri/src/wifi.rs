@@ -34,6 +34,7 @@ impl Joined {
 /// What a look at the Wi-Fi gave.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+// Only Windows asks for location access.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub enum Access {
     /// Not looked yet, or it could not be read this time.
@@ -382,14 +383,88 @@ fn read() -> (Access, Vec<Joined>) {
     (access, joined)
 }
 
-#[cfg(not(windows))]
+/// The Wi-Fi networks joined now, from NetworkManager.
+#[cfg(target_os = "linux")]
 fn read() -> (Access, Vec<Joined>) {
-    (Access::NoWifi, Vec::new())
+    match networks() {
+        Ok(found) => found,
+        Err(zbus::Error::MethodError(name, ..))
+            if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown" =>
+        {
+            (Access::NoWifi, Vec::new())
+        }
+        Err(_) => (Access::Unknown, Vec::new()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn networks() -> zbus::Result<(Access, Vec<Joined>)> {
+    use zbus::blocking::{connection::Builder, Proxy};
+    use zbus::zvariant::OwnedObjectPath;
+
+    const MANAGER: &str = "org.freedesktop.NetworkManager";
+    /// NM_DEVICE_TYPE_WIFI and NM_DEVICE_STATE_ACTIVATED.
+    const WIFI: u32 = 2;
+    const ACTIVATED: u32 = 100;
+
+    let bus = Builder::system()?
+        .method_timeout(Duration::from_secs(5))
+        .build()?;
+    let object = |path: OwnedObjectPath, kind: &str| {
+        Proxy::new(&bus, MANAGER, path, format!("{MANAGER}{kind}"))
+    };
+    let manager = Proxy::new(&bus, MANAGER, "/org/freedesktop/NetworkManager", MANAGER)?;
+    let devices: Vec<OwnedObjectPath> = manager.call("GetDevices", &())?;
+    let switched_on: bool = manager.get_property("WirelessEnabled")?;
+    let mut adapters = false;
+    let mut joined = Vec::new();
+    for path in devices {
+        let device = object(path.clone(), ".Device")?;
+        if device.get_property::<u32>("DeviceType")? != WIFI {
+            continue;
+        }
+        adapters = true;
+        if device.get_property::<u32>("State")? != ACTIVATED {
+            continue;
+        }
+        let at: OwnedObjectPath =
+            object(path, ".Device.Wireless")?.get_property("ActiveAccessPoint")?;
+        // None while it changes from one to another.
+        if at.as_str() == "/" {
+            return Ok((Access::Unknown, Vec::new()));
+        }
+        let point = object(at, ".AccessPoint")?;
+        let ssid: Vec<u8> = point.get_property("Ssid")?;
+        if !ssid.is_empty() {
+            let flags =
+                point.get_property::<u32>("WpaFlags")? | point.get_property::<u32>("RsnFlags")?;
+            joined.push(Joined {
+                ssid,
+                secured: proven(flags),
+            });
+        }
+    }
+    let access = if !adapters || !switched_on {
+        Access::NoWifi
+    } else if joined.is_empty() {
+        Access::NotConnected
+    } else {
+        Access::Read
+    };
+    Ok((access, joined))
+}
+
+/// The same as `secured`, from what NetworkManager says of an access point:
+/// a password (PSK or SAE) or a certificate (802.1X, also with Suite B). Not
+/// OWE, which proves nothing.
+#[cfg(any(target_os = "linux", test))]
+fn proven(flags: u32) -> bool {
+    flags & (0x100 | 0x200 | 0x400 | 0x2000) != 0
 }
 
 /// Whether both sides had to prove something: not open, not the old shared
 /// key, and not encryption with no proof (OWE).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn secured(enabled: bool, auth: i32) -> bool {
     // DOT11_AUTH_ALGORITHM: 1 open, 2 shared key, 10 OWE, and WPA from 3.
     enabled && auth >= 3 && auth != 10
@@ -555,5 +630,17 @@ mod tests {
     #[test]
     fn reading_the_wifi_does_not_fail() {
         read();
+    }
+
+    #[test]
+    fn an_access_point_is_secured_by_a_password_or_a_certificate() {
+        // Open, OWE, and OWE beside an open network, each with its ciphers.
+        for flags in [0, 0x88 | 0x800, 0x88 | 0x1000] {
+            assert!(!proven(flags), "{flags:x}");
+        }
+        // PSK, 802.1X, SAE, PSK with SAE, and Suite B.
+        for flags in [0x188, 0x288, 0x488, 0x588, 0x2000] {
+            assert!(proven(flags), "{flags:x}");
+        }
     }
 }

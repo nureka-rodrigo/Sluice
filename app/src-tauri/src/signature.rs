@@ -1,6 +1,6 @@
 //! Whether a program's file carries a publisher's signature, and whose.
 //! Windows checks it with what it holds already: nothing is asked of the
-//! network.
+//! network. Linux has packages instead (`package.rs`).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 
+// Only Windows tells the last kinds apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub enum Signature {
@@ -29,6 +30,12 @@ impl Signature {
     /// What to tell the user, when there is something to tell.
     pub fn note(self) -> Option<&'static str> {
         match self {
+            Self::Unsigned if cfg!(not(windows)) => {
+                Some("It is not from a package of this system.")
+            }
+            Self::Broken if cfg!(not(windows)) => {
+                Some("Its file has changed since it was installed.")
+            }
             Self::Unsigned => Some("It is not signed by a publisher."),
             Self::Broken => Some("Its file has changed since it was signed."),
             Self::Untrusted => Some("It is signed by a publisher Windows does not trust."),
@@ -103,10 +110,8 @@ fn on_this_pc(path: &str) -> bool {
         .all(|step| !std::fs::symlink_metadata(step).is_ok_and(|m| m.is_symlink()))
 }
 
-#[cfg(not(windows))]
-fn on_this_pc(_path: &str) -> bool {
-    false
-}
+#[cfg(target_os = "linux")]
+use crate::package::is_here as on_this_pc;
 
 /// A file kept online, which reading would download.
 #[cfg(windows)]
@@ -186,10 +191,8 @@ pub async fn app_signature(app: String) -> Publisher {
     publisher(app).await.unwrap_or_default()
 }
 
-#[cfg(not(windows))]
-fn verify(_path: &Path) -> Checked {
-    Signature::Unknown.into()
-}
+#[cfg(target_os = "linux")]
+use crate::package::verify;
 
 #[cfg(windows)]
 fn verify(path: &Path) -> Checked {

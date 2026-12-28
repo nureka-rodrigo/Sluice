@@ -88,7 +88,7 @@ export interface Connection {
   listed?: boolean;
   /** Two letters, added by the app from the downloaded list. */
   country?: string;
-  /** Added by the app to a `svchost` row, never sent by the service. */
+  /** Added by the app to the row of a process that runs services, never sent by the service. */
   services?: string[];
 }
 
@@ -362,7 +362,7 @@ export type LimitChange =
 
 /** Mirrors the Tauri backend's Publisher (the command `app_signature`). Both empty means nothing is known. */
 export interface Publisher {
-  /** Who signed the program. */
+  /** Who signed the program, or on Linux what it was installed from. */
   by: string | null;
   /** What is wrong with its signature. */
   note: string | null;
