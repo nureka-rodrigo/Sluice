@@ -2,7 +2,7 @@
 
 Everything that still needs a person, a real PC or administrator rights. CI covers what it can on an elevated runner. Tick an item and add the date and the result, or open an issue when it fails.
 
-The maintainer reported every check dated 2026-12-27 as done on that day, without separate results.
+The maintainer reported every check dated 2026-12-27 or 2026-12-28 as done on that day, without separate results.
 
 Releases from 0.4.0 to the end of the unattended run of 2026-12-22 were published without these checks.
 
@@ -185,14 +185,14 @@ Do these on a PC you can reach in person.
 
 ## World map
 
-- [ ] Updating from 1.1.0 keeps all history, and the window offers **Update the service** until the service has been updated too.
-- [ ] **Map** on Now without the country list offers **Download**, and draws lines and numbers once that is done. Nothing is downloaded before the click.
-- [ ] The lines begin in the country set in Windows under **Region**. With a region that is no country there are numbers without lines.
-- [ ] Speeds and numbers on the map agree with Connections, and a click on a country opens it with only that country.
-- [ ] After a day of traffic, History shades the countries, the Countries list adds up to the internet total, and a click on a country leaves only its traffic.
-- [ ] With Map open for an hour, Sluice uses no more processor time or graphics memory than with River.
-- [ ] Narrator reads the numbers on the map, and `+`, `-`, `0` and the arrow keys work.
-- [ ] After a day with the new service, `sluiced` is still under 30 MB of memory and 1% of the processor.
+- [x] Updating from 1.1.0 keeps all history, and the window offers **Update the service** until the service has been updated too (2026-12-28).
+- [x] **Map** on Now without the country list offers **Download**, and draws lines and numbers once that is done. Nothing is downloaded before the click (2026-12-28).
+- [x] The lines begin in the country set in Windows under **Region**. With a region that is no country there are numbers without lines (2026-12-28).
+- [x] Speeds and numbers on the map agree with Connections, and a click on a country opens it with only that country (2026-12-28).
+- [x] After a day of traffic, History shades the countries, the Countries list adds up to the internet total, and a click on a country leaves only its traffic (2026-12-28).
+- [x] With Map open for an hour, Sluice uses no more processor time or graphics memory than with River (2026-12-28).
+- [x] Narrator reads the numbers on the map, and `+`, `-`, `0` and the arrow keys work (2026-12-28).
+- [x] After a day with the new service, `sluiced` is still under 30 MB of memory and 1% of the processor (2026-12-28).
 
 ## Listed hosts
 
