@@ -28,6 +28,9 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 time = { version = "0.3", features = ["local-offset"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The tray icon sends its picture and its text itself, and hears of clicks. The
+# other way that Tauri has does neither.
+tauri = { version = "2", features = ["linux-ksni"] }
 # Icons of the theme and the fonts. The version that Tauri uses.
 gtk = "0.19"
 # In notify.rs and tray.rs. The version that the single-instance plugin uses.
