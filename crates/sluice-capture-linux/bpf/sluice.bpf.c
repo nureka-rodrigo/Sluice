@@ -36,7 +36,6 @@ struct sock_common {
 	__be32 skc_daddr;
 	__be32 skc_rcv_saddr;
 	__be16 skc_dport;
-	__u16 skc_num;
 	unsigned short skc_family;
 	struct in6_addr skc_v6_daddr;
 	struct in6_addr skc_v6_rcv_saddr;
@@ -44,6 +43,10 @@ struct sock_common {
 
 struct sock {
 	struct sock_common __sk_common;
+};
+
+struct inet_sock {
+	__be16 inet_sport;
 };
 
 struct tcp_sock {
@@ -264,7 +267,9 @@ static __always_inline void count(struct sock *sk, __u32 protocol, const struct 
 
 	key.pid = pid;
 	key.remote = *remote;
-	key.local_port = BPF_CORE_READ(sk, __sk_common.skc_num);
+	// Not `skc_num`: that is cleared when the connection has ended, and there
+	// can still be data to read then.
+	key.local_port = bpf_ntohs(BPF_CORE_READ((struct inet_sock *)sk, inet_sport));
 	key.remote_port = remote_port;
 	key.protocol = protocol;
 	known = bpf_map_lookup_elem(&FLOWS, &key);
