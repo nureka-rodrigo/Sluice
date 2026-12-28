@@ -2,9 +2,10 @@
 //! servers set by hand, each user's proxy, and the hosts file. All of them are
 //! read from this PC, nothing is asked of the network.
 
-// Only Windows is read so far. Elsewhere the tests alone use what is here.
-#![cfg_attr(not(windows), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
+mod linux;
 
+use std::collections::HashSet;
 use std::net::IpAddr;
 
 use sluice_store::{AlertKind, SettingValue};
@@ -315,12 +316,19 @@ fn proxies() -> Vec<Look> {
     looks
 }
 
-#[cfg(windows)]
+fn hosts_path() -> std::path::PathBuf {
+    if cfg!(windows) {
+        let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        std::path::PathBuf::from(windows).join(r"System32\drivers\etc\hosts")
+    } else {
+        "/etc/hosts".into()
+    }
+}
+
 fn hosts() -> Option<Look> {
     use std::io::Read;
 
-    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    let path = std::path::PathBuf::from(windows).join(r"System32\drivers\etc\hosts");
+    let path = hosts_path();
     let (bytes, cut) = match std::fs::File::open(path) {
         Ok(file) => {
             let size = file.metadata().ok()?.len();
@@ -341,15 +349,23 @@ fn hosts() -> Option<Look> {
 
 /// Read them all. One that cannot be read is left out, so that it is not taken
 /// as empty.
-#[cfg(windows)]
 pub fn read() -> Vec<Look> {
+    #[cfg(target_os = "linux")]
+    use linux::{dns, proxies};
     dns().into_iter().chain(proxies()).chain(hosts()).collect()
 }
 
-/// The devices on each private network, told apart by their MAC.
-#[cfg(windows)]
-pub fn devices() -> Vec<(String, Vec<SettingValue>)> {
-    sluice_limit_win::private_devices()
+/// The devices on each private network, told apart by their MAC. Windows knows
+/// which are private. On Linux they are those in `own`, by id.
+pub fn devices(own: &HashSet<String>) -> Vec<(String, Vec<SettingValue>)> {
+    #[cfg(windows)]
+    let found = {
+        let _ = own;
+        sluice_limit_win::private_devices()
+    };
+    #[cfg(target_os = "linux")]
+    let found = sluice_limit_linux::networks::devices_on(own);
+    found
         .into_iter()
         .map(|(network, devices)| {
             let values = devices.iter().map(|d| device_value(d.mac, d.ip)).collect();
@@ -358,22 +374,12 @@ pub fn devices() -> Vec<(String, Vec<SettingValue>)> {
         .collect()
 }
 
-#[cfg(not(windows))]
-pub fn devices() -> Vec<(String, Vec<SettingValue>)> {
-    Vec::new()
-}
-
 fn device_value(mac: [u8; 6], ip: std::net::IpAddr) -> SettingValue {
     let mac = mac.map(|b| format!("{b:02x}")).join(":");
     SettingValue {
         shown: format!("{mac} at {ip}"),
         key: mac,
     }
-}
-
-#[cfg(not(windows))]
-pub fn read() -> Vec<Look> {
-    Vec::new()
 }
 
 #[cfg(test)]
@@ -462,10 +468,11 @@ mod tests {
         assert_eq!(value("k", "a\u{1}b\u{202e}c").shown, "a?b?c");
     }
 
-    #[cfg(windows)]
     #[test]
     fn this_pc_can_be_read() {
         let looks = read();
-        assert!(looks.iter().any(|l| l.kind == AlertKind::DnsChanged));
+        for kind in [AlertKind::DnsChanged, AlertKind::HostsChanged] {
+            assert!(looks.iter().any(|l| l.kind == kind), "{kind:?}");
+        }
     }
 }

@@ -178,6 +178,7 @@ pub async fn serve_client<S: AsyncRead + AsyncWrite + Unpin + Caller>(
             | Request::ApplyProfile { .. }
             | Request::DeleteProfile { .. }
             | Request::BindProfile { .. }
+            | Request::SetOwnNetwork { .. }
             | Request::Limits
             | Request::SetLimitPrompt { .. } => {
                 // Asked here, after reading from the client, as the check
@@ -244,6 +245,11 @@ async fn limit_response(limits: Option<Limits>, request: Request, admin: bool) -
                     limits.note_networks(&crate::joined_networks());
                     limits.bind_profile(&name, here)
                 }),
+            // It only decides which alerts there are, so anyone may.
+            Request::SetOwnNetwork { own } => {
+                limits.note_networks(&crate::joined_networks());
+                limits.set_own_network(own)
+            }
             // The setting itself always needs an administrator.
             Request::SetLimitPrompt { on } => allowed(admin).and_then(|()| limits.set_prompt(on)),
             _ => Err(UNAVAILABLE.to_owned()),
@@ -358,6 +364,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::ApplyProfile { .. } => "ApplyProfile",
         Request::DeleteProfile { .. } => "DeleteProfile",
         Request::BindProfile { .. } => "BindProfile",
+        Request::SetOwnNetwork { .. } => "SetOwnNetwork",
         Request::SetBlockNew { .. } => "SetBlockNew",
         Request::RemoveLimit { .. } => "RemoveLimit",
         Request::Limits => "Limits",

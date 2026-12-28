@@ -1220,6 +1220,7 @@ impl Limits {
         Ok(LimitsReply {
             profiles,
             network,
+            own_network: self.own_network(),
             rules,
             block_new: self.history.with_store(|s| s.block_new()).unwrap_or(false),
             block_new_from: self

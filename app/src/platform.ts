@@ -31,6 +31,8 @@ export interface Platform {
   fontName: string;
   font: string;
   privateNetwork: string;
+  /** The user says which network is their own, as the system does not know. */
+  asksOwnNetwork: boolean;
   /** Who a program is from, for `by` of a `Publisher`. */
   madeBy(by: string): string;
   wifiAccess: string;
@@ -65,6 +67,7 @@ export const WINDOWS: Platform = {
   fontName: "Windows",
   font: '"Segoe UI Variable Text"',
   privateNetwork: "On a network that Windows marks as private, once Sluice has learnt what is on it.",
+  asksOwnNetwork: false,
   madeBy: (by) => `Signed by ${by}`,
   wifiAccess: " Windows only lets an app read the Wi-Fi with location access for desktop apps.",
   wifiJoin: "Not on Wi-Fi now. Windows may ask for location access when you join.",
@@ -95,7 +98,8 @@ export const LINUX: Platform = {
   still: "Full, or still when animations are off in your system.",
   fontName: "System",
   font: "system-ui",
-  privateNetwork: "On a network of your own, once Sluice has learnt what is on it.",
+  privateNetwork: "On a network that you mark as your own, once Sluice has learnt what is on it.",
+  asksOwnNetwork: true,
   madeBy: (by) => `From ${by}`,
   wifiAccess: "",
   wifiJoin: "Not on Wi-Fi now.",
