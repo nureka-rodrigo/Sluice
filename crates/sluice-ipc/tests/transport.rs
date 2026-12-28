@@ -328,3 +328,52 @@ async fn the_caller_is_an_admin_only_when_elevated() {
     assert_eq!(server.is_admin(), elevated);
     assert_eq!(server.is_admin(), elevated); // the thread was reverted
 }
+
+/// A second daemon must not take the first one's clients.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_second_daemon_is_refused_until_the_first_is_gone() {
+    let endpoint = unique_endpoint();
+    let first = Listener::bind_at(&endpoint).unwrap();
+    let refused = Listener::bind_at(&endpoint).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::AddrInUse);
+    // And the first still serves.
+    let (client, server) = tokio::join!(connect_at(&endpoint), first.accept());
+    client.unwrap();
+    server.unwrap();
+
+    drop(first);
+    let gone = connect_at(&endpoint).await.unwrap_err();
+    assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
+    Listener::bind_at(&endpoint).unwrap();
+}
+
+/// What a crash leaves behind: the file, and nobody listening.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_socket_left_behind_is_replaced() {
+    let endpoint = unique_endpoint();
+    std::fs::create_dir_all(std::path::Path::new(&endpoint).parent().unwrap()).unwrap();
+    drop(std::os::unix::net::UnixListener::bind(&endpoint).unwrap());
+    let listener = Listener::bind_at(&endpoint).unwrap();
+    let (client, server) = tokio::join!(connect_at(&endpoint), listener.accept());
+    client.unwrap();
+    server.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn both_ends_know_who_the_other_is() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    use sluice_ipc::transport::{server_is_trusted, Caller};
+
+    let endpoint = unique_endpoint();
+    let listener = Listener::bind_at(&endpoint).unwrap();
+    let socket = std::fs::metadata(&endpoint).unwrap();
+    assert_eq!(socket.permissions().mode() & 0o777, 0o666);
+    let (client, server) = tokio::join!(connect_at(&endpoint), listener.accept());
+    assert!(server_is_trusted(&client.unwrap()).unwrap());
+    // The file's owner is who runs this test.
+    assert_eq!(server.unwrap().is_admin(), socket.uid() == 0);
+}

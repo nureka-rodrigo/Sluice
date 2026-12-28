@@ -20,7 +20,14 @@ use crate::{
 /// Why a client could not connect, subscribe or keep reading.
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
-    #[error("Sluice service is not running (start sluiced as administrator)")]
+    #[cfg_attr(
+        windows,
+        error("Sluice service is not running (start sluiced as administrator)")
+    )]
+    #[cfg_attr(
+        not(windows),
+        error("Sluice service is not running (start it with: sudo sluiced start)")
+    )]
     NotRunning,
     #[error(
         "Sluice service {daemon_version} (protocol {daemon_protocol}) does not match this client {} (protocol {}); run the same build of both",
@@ -38,8 +45,15 @@ pub enum ClientError {
     Disconnected,
     /// The endpoint is not the daemon's: on Windows, a pipe not owned by
     /// Administrators or SYSTEM, made by another program while `sluiced`
-    /// was down.
-    #[error("Another program is using Sluice's connection; restart sluiced as administrator")]
+    /// was down. Elsewhere, a socket of neither root nor this user.
+    #[cfg_attr(
+        windows,
+        error("Another program is using Sluice's connection; restart sluiced as administrator")
+    )]
+    #[cfg_attr(
+        not(windows),
+        error("Another program is using Sluice's connection. Restart sluiced as root")
+    )]
     Untrusted,
     #[error(transparent)]
     Frame(crate::Error),

@@ -194,13 +194,14 @@ fn local_time() -> Now {
     }
 }
 
-/// No limiter runs off Windows yet.
-#[cfg(not(windows))]
+#[cfg(unix)]
 fn local_time() -> Now {
+    let now = crate::localtime::now();
     Now {
-        weekday: 0,
-        minute: 0,
-        day: 1,
+        // Days are counted from Sunday here too.
+        weekday: ((now.tm_wday + 6) % 7) as u8,
+        minute: (now.tm_hour * 60 + now.tm_min) as u16,
+        day: now.tm_mday as u8,
         today: local_date_number(),
     }
 }
