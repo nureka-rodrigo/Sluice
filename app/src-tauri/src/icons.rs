@@ -1,4 +1,5 @@
-//! App icons taken from executables, and the "Support Sluice" command.
+//! App icons taken from executables, or on Linux from the icon theme, and the
+//! "Support Sluice" command.
 //!
 //! Icon paths come from the daemon. The daemon is trusted only as far as
 //! the pipe owner check goes, so `is_allowed_path` is the guard: nothing
@@ -56,10 +57,27 @@ fn icon_worker(rx: mpsc::Receiver<Job>) {
     }
 }
 
+/// Whether an icon may be looked up for `path`.
+pub fn is_allowed_path(path: &str) -> bool {
+    if cfg!(windows) {
+        is_drive_path(path)
+    } else {
+        is_unix_path(path)
+    }
+}
+
+/// An absolute path with no `..` in it. It is only compared with those of
+/// known programs, and never opened.
+fn is_unix_path(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.contains(char::is_control)
+        && path.split('/').all(|part| part != "..")
+}
+
 /// An absolute drive path (`X:\...`) ending in `.exe`. Refuses UNC paths,
 /// device and namespace paths (`\\?\`, `\\.\`), relative paths, `..`
 /// components, stream syntax, wildcards and control characters.
-pub fn is_allowed_path(path: &str) -> bool {
+fn is_drive_path(path: &str) -> bool {
     let b = path.as_bytes();
     // `X:\` plus at least one name character plus `.exe`.
     if b.len() < 8 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
@@ -203,8 +221,14 @@ pub(crate) fn open_url(url: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn open_url(_url: &str) -> Result<(), String> {
-    Err("opening links is only supported on Windows".into())
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
+    let mut opener = std::process::Command::new("xdg-open")
+        .arg(url)
+        .spawn()
+        .map_err(|e| format!("could not open the browser: {e}"))?;
+    // It may stay for as long as the browser does.
+    std::thread::spawn(move || opener.wait());
+    Ok(())
 }
 
 /// Serialises shell icon extraction. `SHGetFileInfoW` and the GDI calls
@@ -395,8 +419,89 @@ mod win {
 }
 
 #[cfg(not(windows))]
-fn icon_for(_path: &str) -> Option<String> {
-    None
+use themed::icon_for;
+
+/// Icons as the desktop shows them: named by `.desktop` files and found in the
+/// icon theme.
+#[cfg(not(windows))]
+mod themed {
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use base64::Engine as _;
+    use gtk::gdk_pixbuf::Pixbuf;
+    use gtk::prelude::IconThemeExt;
+    use sluice_core::Programs;
+
+    use crate::gtk_main::on_main;
+
+    /// Twice what the lists show, for sharp screens.
+    const SIZE: i32 = 48;
+    /// How long the entries are used before they are read again.
+    const ENTRIES_FOR: Duration = Duration::from_secs(600);
+
+    /// The folders with `.desktop` files, those of the user among them.
+    fn entries() -> Vec<PathBuf> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let own = std::env::var_os("XDG_DATA_HOME")
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home.map(|home| home.join(".local/share")));
+        let mut folders: Vec<PathBuf> = [
+            "/usr/share",
+            "/usr/local/share",
+            "/var/lib/flatpak/exports/share",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+        if let Some(own) = own {
+            folders.push(own.join("flatpak/exports/share"));
+            folders.push(own);
+        }
+        let mut folders: Vec<_> = folders
+            .into_iter()
+            .map(|folder| folder.join("applications"))
+            .collect();
+        folders.push("/var/lib/snapd/desktop/applications".into());
+        folders
+    }
+
+    /// The icon named for `path`: a name in the theme, or a file.
+    fn named(path: &str) -> Option<String> {
+        static KNOWN: Mutex<Option<(Instant, Programs<String>)>> = Mutex::new(None);
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if known
+            .as_ref()
+            .is_none_or(|(read, _)| read.elapsed() > ENTRIES_FOR)
+        {
+            let path: Vec<PathBuf> = std::env::var_os("PATH")
+                .map(|path| std::env::split_paths(&path).collect())
+                .unwrap_or_default();
+            let icons = Programs::read(&entries(), &path, |entry| entry.icon);
+            *known = Some((Instant::now(), icons));
+        }
+        known.as_ref()?.1.of(path).cloned()
+    }
+
+    pub fn icon_for(path: &str) -> Option<String> {
+        let icon = named(path)?;
+        let file = if icon.starts_with('/') {
+            PathBuf::from(icon)
+        } else {
+            on_main(move || {
+                gtk::IconTheme::default()?
+                    .lookup_icon(&icon, SIZE, gtk::IconLookupFlags::empty())?
+                    .filename()
+            })?
+        };
+        // A drawing becomes a picture here, so that the page only gets those.
+        let picture = Pixbuf::from_file_at_size(file, SIZE, SIZE).ok()?;
+        let png = picture.save_to_bufferv("png", &[]).ok()?;
+        let text = base64::engine::general_purpose::STANDARD.encode(png);
+        Some(format!("data:image/png;base64,{text}"))
+    }
 }
 
 #[cfg(test)]
@@ -421,9 +526,9 @@ mod tests {
 
     #[test]
     fn allowed_paths() {
-        assert!(is_allowed_path(r"C:\x\y.EXE"));
-        assert!(is_allowed_path(r"d:\Program Files\App\app.exe"));
-        assert!(is_allowed_path(r"C:\Users\Nimal Perera\Diskörd.exe"));
+        assert!(is_drive_path(r"C:\x\y.EXE"));
+        assert!(is_drive_path(r"d:\Program Files\App\app.exe"));
+        assert!(is_drive_path(r"C:\Users\Nimal Perera\Diskörd.exe"));
         for bad in [
             "system",
             "unknown",
@@ -443,7 +548,16 @@ mod tests {
             "C:/x/y.exe",
             r"C:\x/y.exe",
         ] {
-            assert!(!is_allowed_path(bad), "{bad:?} must be refused");
+            assert!(!is_drive_path(bad), "{bad:?} must be refused");
+        }
+    }
+
+    #[test]
+    fn allowed_paths_on_linux() {
+        assert!(is_unix_path("/usr/lib/firefox/firefox"));
+        assert!(is_unix_path("/home/nimal/My Apps/Diskörd..AppImage"));
+        for bad in ["", "system", "usr/bin/a", "/usr/../a", "/a/..", "/a\nb"] {
+            assert!(!is_unix_path(bad), "{bad:?} must be refused");
         }
     }
 

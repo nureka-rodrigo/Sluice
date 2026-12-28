@@ -18,6 +18,7 @@ use crate::window::open_main;
 
 const ID: &str = "sluice";
 const OPEN: &str = "open";
+const QUICK_LOOK: &str = "quick-look";
 const QUIT: &str = "quit";
 
 /// What the icon is showing. Managed state: register `TrayState::default()`.
@@ -149,13 +150,20 @@ fn show(app: &AppHandle, text: &str, graph: Option<Option<Vec<u8>>>) {
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, OPEN, "Open Sluice", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    // Many Linux desktops open the menu on every click, so the popup is in it.
+    let menu = if cfg!(windows) {
+        Menu::with_items(app, &[&open, &quit])?
+    } else {
+        let look = MenuItem::with_id(app, QUICK_LOOK, "Quick look", true, None::<&str>)?;
+        Menu::with_items(app, &[&open, &look, &quit])?
+    };
     let mut tray = TrayIconBuilder::with_id(ID)
         .tooltip("Sluice")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             OPEN => open_main(app),
+            QUICK_LOOK => crate::popup::on_quick_look(app),
             QUIT => app.exit(0),
             _ => {}
         })
@@ -191,6 +199,40 @@ pub fn set_shown(app: &AppHandle, shown: bool) {
             eprintln!("could not show or hide the tray icon: {e}");
         }
     }
+}
+
+/// Whether the desktop has a place for the icon. Windows always does, and GNOME
+/// only with an extension, which Ubuntu brings along.
+#[cfg(windows)]
+pub fn is_there() -> bool {
+    true
+}
+
+#[cfg(not(windows))]
+pub fn is_there() -> bool {
+    let ask = || -> zbus::Result<bool> {
+        let bus = zbus::blocking::Connection::session()?;
+        let name = "org.kde.StatusNotifierWatcher".try_into()?;
+        Ok(zbus::blocking::fdo::DBusProxy::new(&bus)?.name_has_owner(name)?)
+    };
+    ask().unwrap_or(false)
+}
+
+/// [`is_there`], with a little time for a desktop that is still starting.
+pub fn is_there_soon() -> bool {
+    use std::time::Duration;
+    (0..10).any(|_| {
+        is_there() || {
+            std::thread::sleep(Duration::from_millis(500));
+            false
+        }
+    })
+}
+
+/// [`is_there`], for the note in Settings.
+#[tauri::command(async)]
+pub fn tray_is_there() -> bool {
+    is_there()
 }
 
 #[cfg(test)]

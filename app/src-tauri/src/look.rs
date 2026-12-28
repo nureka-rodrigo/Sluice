@@ -82,7 +82,8 @@ impl TrayLook {
 }
 
 /// Whether the taskbar is light. It has a setting of its own, apart from the
-/// one for apps, and is dark where Windows does not say.
+/// one for apps, and is dark where Windows does not say. Linux desktops do not
+/// say at all, and most have a dark one.
 #[cfg(windows)]
 pub fn light_taskbar() -> bool {
     use windows_sys::core::w;
@@ -122,7 +123,8 @@ pub struct Tint {
 }
 
 /// Paints the title bar of the window like the page under it. `None` gives it
-/// back to Windows. Windows 10 only takes light or dark.
+/// back to Windows. Windows 10 only takes light or dark. On Linux the title bar
+/// is the desktop's own.
 #[tauri::command]
 pub fn window_tint(window: tauri::WebviewWindow, tint: Option<Tint>) {
     #[cfg(windows)]
@@ -178,12 +180,15 @@ fn usable(family: &str, charset: u8, kind: u32) -> bool {
         && charset != SYMBOLS
         // All that the old fonts made of lines have.
         && charset != OEM
-        && !family.is_empty()
         // The same font once more, for text from top to bottom.
         && !family.starts_with('@')
         && family.encode_utf16().count() < CUT_OFF
-        // It is put between quotes in a style.
-        && !family.contains(|c: char| c.is_control() || "\"'\\;{}<>".contains(c))
+        && fits_a_style(family)
+}
+
+/// Whether a family can be put between quotes in a style.
+fn fits_a_style(family: &str) -> bool {
+    !family.is_empty() && !family.contains(|c: char| c.is_control() || "\"'\\;{}<>".contains(c))
 }
 
 #[cfg(windows)]
@@ -231,7 +236,17 @@ fn installed_fonts() -> Vec<String> {
 
 #[cfg(not(windows))]
 fn installed_fonts() -> Vec<String> {
-    Vec::new()
+    use gtk::pango::prelude::FontFamilyExt;
+
+    let families = crate::gtk_main::on_main(|| {
+        let fonts = gtk::gdk::pango_context_get()?.list_families();
+        Some(fonts.iter().map(|f| f.name().to_string()).collect())
+    });
+    let mut families: Vec<String> = families.unwrap_or_default();
+    families.retain(|family| fits_a_style(family));
+    families.sort_by_key(|family| family.to_lowercase());
+    families.dedup();
+    families
 }
 
 #[cfg(test)]

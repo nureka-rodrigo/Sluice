@@ -3322,6 +3322,7 @@ name = "sluice-app"
 version = "1.2.0"
 dependencies = [
  "base64 0.23.1",
+ "gtk",
  "png",
  "serde",
  "serde_json",
@@ -3338,6 +3339,7 @@ dependencies = [
  "webview2-com",
  "windows-core 0.62.2",
  "windows-sys 0.101.0",
+ "zbus",
 ]
 
 [[package]]

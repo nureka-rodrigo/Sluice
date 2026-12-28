@@ -2,15 +2,15 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Read};
+use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use sluice_core::{AppId, AppInfo, AppResolver, DesktopEntry, Pid};
+use sluice_core::{AppId, AppInfo, AppResolver, Pid, Programs};
 
-use crate::programs::{app_path, appimage_path, flatpak_path, is_kernel_thread, Found, Names};
+use crate::programs::{app_path, appimage_path, flatpak_path, is_kernel_thread, name_of};
 
 /// Where packages put their `.desktop` files. Not the home folders: the
 /// service would show a name that any program can choose.
@@ -43,7 +43,7 @@ struct Known {
 
 #[derive(Default)]
 struct Processes {
-    names: Names,
+    names: Programs<String>,
     names_read: Option<Instant>,
     known: HashMap<Pid, Known>,
 }
@@ -96,7 +96,7 @@ impl Processes {
         }
         let path = path_of(pid, &exe.to_string_lossy());
         let info = AppInfo {
-            name: self.names.of(&path),
+            name: name_of(&self.names, &path),
             app: AppId(path),
         };
         if self.known.len() < MOST_KNOWN || self.known.contains_key(&pid) {
@@ -114,9 +114,9 @@ impl Processes {
             return;
         }
         self.names_read = Some(Instant::now());
-        self.names = read_names();
+        self.names = Programs::read(&ENTRIES, &PATH, |entry| Some(entry.name));
         for known in self.known.values_mut() {
-            known.info.name = self.names.of(&known.info.app.0);
+            known.info.name = name_of(&self.names, &known.info.app.0);
         }
     }
 }
@@ -148,59 +148,6 @@ fn read_some(path: &Path) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     file.take(MOST_BYTES).read_to_end(&mut bytes).ok()?;
     Some(bytes)
-}
-
-fn read_names() -> Names {
-    let mut names = Names::default();
-    for folder in ENTRIES {
-        let files = match fs::read_dir(folder) {
-            Ok(files) => files,
-            Err(e) => {
-                if e.kind() != ErrorKind::NotFound {
-                    tracing::debug!(folder, error = %e, "could not read the names of apps");
-                }
-                continue;
-            }
-        };
-        for file in files.flatten() {
-            let path = file.path();
-            if path.extension().is_none_or(|e| e != "desktop") {
-                continue;
-            }
-            // Flatpak and others put links here, so these are followed.
-            let Ok(text) = fs::read_to_string(&path) else {
-                continue;
-            };
-            let Some(entry) = DesktopEntry::parse(&text) else {
-                continue;
-            };
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            let program = find(&entry.program);
-            let program = program
-                .as_ref()
-                .and_then(|(path, script)| Some((path.to_str()?, *script)));
-            let found = program.map(|(path, script)| Found { path, script });
-            names.add(&stem, &entry, found);
-        }
-    }
-    names
-}
-
-/// The file that `program` stands for, and whether it is a script.
-fn find(program: &str) -> Option<(PathBuf, bool)> {
-    let path = if program.starts_with('/') {
-        PathBuf::from(program)
-    } else {
-        PATH.iter()
-            .map(|folder| Path::new(folder).join(program))
-            .find(|path| path.is_file())?
-    };
-    let path = fs::canonicalize(path).ok()?;
-    let mut start = [0; 2];
-    let script = File::open(&path)
-        .and_then(|mut file| file.read_exact(&mut start))
-        .is_ok_and(|()| &start == b"#!");
-    Some((path, script))
 }
 
 #[cfg(test)]

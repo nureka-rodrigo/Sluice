@@ -22,16 +22,22 @@ sluice-core.workspace = true
 sluice-ipc.workspace = true
 tokio.workspace = true
 tauri-plugin-single-instance = "2"
+# In lists.rs: the downloads the user asks for, with the system's own TLS.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
 # The data plan counts from a local day and hour.
 time = { version = "0.3", features = ["local-offset"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Icons of the theme and the fonts. The version that Tauri uses.
+gtk = "0.19"
+# In notify.rs and tray.rs. The version that the single-instance plugin uses.
+zbus = "5"
 
 [target.'cfg(windows)'.dependencies]
 # In limits.rs: what a lockdown has cut off.
 sluice-limit-win.workspace = true
 # Toast notifications, in notify.rs.
 tauri-winrt-notification = "0.8"
-# In lists.rs: the downloads the user asks for, with Windows' own TLS.
-ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
 # In window.rs: lets the web view rest while minimised. The versions that
 # Tauri uses.
 webview2-com = "0.39"
